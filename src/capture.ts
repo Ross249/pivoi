@@ -1,9 +1,9 @@
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
-import { chromium, type Browser, type BrowserContext } from "playwright";
+import { chromium, devices, type Browser, type BrowserContext } from "playwright";
 import { installCaptureObserver, type BrowserCaptureEvent, type BrowserSnapshot } from "./capture-observer";
 import { startEgressProxy } from "./egress-proxy";
-import { assertPublicUrl } from "./security";
+import { assertTargetUrl, type TargetPolicy } from "./security";
 import type { AuditConfig, CaptureEvent, CaptureResult, ProgressCallback, SampleFrame } from "./types";
 
 /** Target pages can call exposed bindings directly; accept only observer data. */
@@ -27,13 +27,18 @@ export function parseCaptureEvent(input: unknown, startEpochMs: number, nowEpoch
 export interface CaptureOptions {
   /** Trusted in-process test setup; never exposed through the audit HTTP API. */
   setupContext?: (context: BrowserContext) => Promise<void>;
+  blockedLoopbackPorts?: readonly number[];
 }
 
 /** Captures a new browser session, not a restart of the target web server. */
 export async function capturePage(config: AuditConfig, outputDir: string, onProgress: ProgressCallback = () => {}, options: CaptureOptions = {}): Promise<CaptureResult> {
-  const target = await assertPublicUrl(config.url);
+  const policy: TargetPolicy = { network: config.network, blockedLoopbackPorts: options.blockedLoopbackPorts };
+  const target = await assertTargetUrl(config.url, policy);
   await mkdir(outputDir, { recursive: true });
-  const viewport = config.device === "mobile" ? { width: 390, height: 844 } : { width: 1440, height: 900 };
+  const preset = devices[config.device === "mobile" ? "Pixel 7" : "Desktop Chrome"];
+  const viewport = config.device === "mobile" ? preset.viewport : { width: 1440, height: 900 };
+  const deviceProfile = { name: config.device === "mobile" ? "Pixel 7 (CSS pixels)" : "Desktop Chrome (1440×900)",
+    userAgent: preset.userAgent, isMobile: preset.isMobile, hasTouch: preset.hasTouch, deviceScaleFactor: 1 };
   const frames: SampleFrame[] = [], events: CaptureEvent[] = [];
   const warnings = new Set<string>([
     "Cold start means a fresh browser context with cache disabled; the target server is not restarted.",
@@ -44,28 +49,28 @@ export async function capturePage(config: AuditConfig, outputDir: string, onProg
   let wake: (() => void) | undefined;
   let eventLimitReached = false;
   let navigationError: string | undefined;
-  const proxy = await startEgressProxy(() => warnings.add("A redirect or network connection to an invalid/private destination, or a plaintext WebSocket, was blocked."));
+  let httpStatus: number | undefined;
+  const proxy = await startEgressProxy(() => warnings.add("A redirect or network connection outside the chosen network mode, to the audit server, or a plaintext WebSocket was blocked."), policy);
   let browser: Browser | undefined;
   try {
     browser = await chromium.launch({ headless: true, timeout: 20_000,
       proxy: { server: proxy.url, bypass: "<-loopback>" },
       args: ["--disable-quic", "--force-webrtc-ip-handling-policy=disable_non_proxied_udp"] });
-    const context = await browser.newContext({ viewport, screen: viewport, deviceScaleFactor: 1,
-      isMobile: config.device === "mobile", hasTouch: config.device === "mobile",
-      ...(config.device === "mobile" ? { userAgent: "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36" } : {}),
+    const context = await browser.newContext({ viewport, screen: viewport,
+      deviceScaleFactor: deviceProfile.deviceScaleFactor, isMobile: deviceProfile.isMobile, hasTouch: deviceProfile.hasTouch, userAgent: deviceProfile.userAgent,
       serviceWorkers: "block", acceptDownloads: false });
     await context.route("**/*", async route => {
       try {
-        await assertPublicUrl(route.request().url());
+        await assertTargetUrl(route.request().url(), policy);
         await route.continue();
       } catch {
-        warnings.add("One or more requests to non-public or invalid addresses were blocked.");
+        warnings.add("One or more requests outside the chosen network mode or to invalid addresses were blocked.");
         await route.abort("blockedbyclient").catch(() => {});
       }
     });
     await context.routeWebSocket("**/*", async socket => {
       try {
-        await assertPublicUrl(socket.url().replace(/^ws/, "http"));
+        await assertTargetUrl(socket.url().replace(/^ws/, "http"), policy);
         socket.connectToServer();
       } catch {
         warnings.add("A WebSocket to a non-public or invalid address was blocked.");
@@ -74,6 +79,9 @@ export async function capturePage(config: AuditConfig, outputDir: string, onProg
     });
     if (options.setupContext) await options.setupContext(context);
     const page = await context.newPage();
+    page.on("response", response => {
+      if (response.request().isNavigationRequest() && response.frame() === page.mainFrame()) httpStatus = response.status();
+    });
     page.on("dialog", dialog => { void dialog.dismiss().catch(() => {}); });
     context.on("page", popup => { if (popup !== page) void popup.close().catch(() => {}); });
     await context.exposeBinding("__vaiEvent", (source, input: BrowserCaptureEvent) => {
@@ -165,12 +173,20 @@ export async function capturePage(config: AuditConfig, outputDir: string, onProg
     if (navigationError) warnings.add(`Navigation did not finish normally: ${navigationError.split("\n")[0]}`);
     if (eventLimitReached) warnings.add("Event recording reached the 3,000 event limit.");
     if (frames.length >= 160) warnings.add("Recording reached the 160 frame limit.");
+    let pageTitle = "";
+    try {
+      const title = await cdp.send("Runtime.evaluate", { expression: "document.title", returnByValue: true }, { timeout: 1000 });
+      if (typeof title.result.value === "string") pageTitle = title.result.value.trim().slice(0, 300);
+    } catch { warnings.add("The final page title was unavailable."); }
+    const looksLikeChallenge = /^(just a moment[.!…]*|checking your browser(?:\b.*)?|verify (?:you are|you're) human(?:\b.*)?|attention required(?:[! |].*)?)$/i.test(pageTitle);
+    const pageAccess = looksLikeChallenge ? "challenge" : httpStatus && httpStatus >= 400 ? "http-error" : "ok";
+    if (pageAccess === "challenge") warnings.add("The captured page appears to be a browser verification challenge, not the requested site's content.");
     events.sort((a, b) => a.timestampMs - b.timestampMs);
     for (let index = 0; index < frames.length; index++) {
       const previous = index ? frames[index - 1].timestampMs : -1;
       frames[index].eventIds = events.filter(event => event.timestampMs > previous && (event.timestampMs <= frames[index].timestampMs || index === frames.length - 1)).map(event => event.id);
     }
-    return { frames, events, finalUrl: page.url(), durationMs: Date.now() - startedAt, viewport, readyReached, warnings: [...warnings] };
+    return { frames, events, finalUrl: page.url(), durationMs: Date.now() - startedAt, viewport, readyReached, warnings: [...warnings], deviceProfile, httpStatus, pageTitle, pageAccess };
   } finally {
     wake = undefined;
     try { await browser?.close(); } finally { await proxy.close(); }

@@ -78,12 +78,12 @@ describe("fresh browser capture", () => {
     const html = `<h1 id="wide" style="margin:0;width:900px;height:100px;background:red">Mobile fixture</h1><script>window.appReady=true</script>`;
     const result = await capturePage({ ...config, device: "mobile", ready: { type: "window-flag", name: "appReady" } }, join(directory, "mobile"), undefined, routeFixture(html));
     expect(result.readyReached).toBe(true);
-    expect(result.viewport.width).toBe(390);
+    expect(result.viewport.width).toBe(412);
     const region = result.frames.at(-1)!.regions.find(item => item.selector === "#wide")!;
-    expect(region.bbox.width).toBeLessThanOrEqual(390);
+    expect(region.bbox.width).toBeLessThanOrEqual(result.viewport.width);
     expect(region.bbox.width).toBeGreaterThan(300);
     const dimensions = await sharp(join(directory, "mobile", result.frames.at(-1)!.screenshot)).metadata();
-    expect(dimensions.width).toBe(390);
+    expect(dimensions.width).toBe(result.viewport.width);
   }, 15_000);
 
   test("unreached readiness is reported and private subresource traffic is blocked", async () => {
@@ -113,5 +113,36 @@ describe("fresh browser capture", () => {
       expect(privateHits).toBe(0);
       expect(result.warnings.some(warning => warning.includes("redirect") && warning.includes("blocked"))).toBe(true);
     } finally { privateServer.stop(true); }
+  }, 15_000);
+
+  test("local sites on arbitrary ports follow redirects and use distinct mobile/desktop browser profiles", async () => {
+    const userAgents: string[] = [];
+    const site = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch(request) {
+      const url = new URL(request.url);
+      if (url.pathname === "/redirect") return Response.redirect(new URL("/app#/dashboard", url), 302);
+      userAgents.push(request.headers.get("user-agent") ?? "");
+      return new Response(`<meta name="viewport" content="width=device-width,initial-scale=1"><title>Development dashboard</title><h1 id="profile"></h1><script>document.querySelector('h1').textContent=innerWidth+':'+navigator.maxTouchPoints;window.appReady=true</script>`, { headers: { "content-type": "text/html" } });
+    } });
+    try {
+      const results = [];
+      for (const device of ["desktop", "mobile"] as const) results.push(await capturePage({ ...config, device, url: new URL("/redirect", site.url).href, network: "local", ready: { type: "window-flag", name: "appReady" } }, join(directory, `local-${device}`)));
+      expect(results.map(result => result.viewport.width)).toEqual([1440, 412]);
+      expect(results.map(result => result.deviceProfile?.hasTouch)).toEqual([false, true]);
+      expect(results.every(result => result.deviceProfile?.deviceScaleFactor === 1)).toBe(true);
+      expect(results.every(result => result.finalUrl.endsWith("/app#/dashboard"))).toBe(true);
+      expect(results.every(result => result.httpStatus === 200 && result.pageTitle === "Development dashboard" && result.pageAccess === "ok")).toBe(true);
+      expect(userAgents.some(agent => agent.includes("Mobile"))).toBe(true);
+      expect(userAgents.some(agent => agent.includes("Windows") && !agent.includes("Mobile"))).toBe(true);
+      await expect(capturePage({ ...config, url: site.url.href, network: "local" }, join(directory, "self-server"), undefined, { blockedLoopbackPorts: [site.port!] })).rejects.toThrow("audit server");
+    } finally { site.stop(true); }
+  }, 15_000);
+
+  test("reports HTTP errors and recognizable browser challenges instead of claiming normal content", async () => {
+    const result = await capturePage(config, join(directory, "challenge"), undefined, { setupContext: async context => {
+      await context.route("https://93.184.216.34/**", route => route.fulfill({ status: 403, contentType: "text/html", body: "<title>Just a moment...</title><h1>Verify you are human</h1>" }));
+    } });
+    expect(result.httpStatus).toBe(403);
+    expect(result.pageAccess).toBe("challenge");
+    expect(result.warnings.some(warning => warning.includes("verification challenge"))).toBe(true);
   }, 15_000);
 });
