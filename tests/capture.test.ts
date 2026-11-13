@@ -151,6 +151,9 @@ describe("fresh browser capture", () => {
     const deepSources = sources.filter(source => source.name === "Deep action");
     expect(deepSources).toHaveLength(2);
     expect(deepSources.every(source => /^#deep-(anchor|other) > /.test(source.selector))).toBe(true);
+    const deepRegions = result.frames.at(-1)!.regions.filter(region => region.name === "Deep action");
+    expect(deepRegions).toHaveLength(2);
+    expect(deepRegions.every(region => region.selector === deepSources.find(source => source.id === region.id)?.selector)).toBe(true);
     const sameId = result.frames.flatMap(frame => frame.domSources ?? []).filter(source => source.selector === "#ordinary").map(source => source.id);
     expect(new Set(sameId).size).toBe(1);
   }, 15_000);

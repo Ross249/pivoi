@@ -283,20 +283,6 @@ export function installCaptureObserver(viewport: { width: number; height: number
       if (!buckets.has(cell)) buckets.set(cell, []);
       buckets.get(cell)!.push(candidate);
     }
-    const groups = [...buckets.values()].sort((a, b) => b[0].priority - a[0].priority);
-    const regions: Region[] = [];
-    const snippets = new WeakMap<Element, ReturnType<typeof domSnippet>>();
-    const snippetFor = (element: Element) => {
-      let snippet = snippets.get(element);
-      if (!snippet) { snippet = domSnippet(element); snippets.set(element, snippet); }
-      return snippet;
-    };
-    for (let round = 0; regions.length < 80 && groups.some(group => group.length > round); round++) {
-      for (const group of groups) if (group[round] && regions.length < 80) {
-        const candidate = group[round];
-        regions.push({ ...candidate.region, ...snippetFor(candidate.element) });
-      }
-    }
     const sourcePaths = new WeakMap<Element, string | undefined>();
     const sourceSelector = (element: Element): string | undefined => {
       if (sourcePaths.has(element)) return sourcePaths.get(element);
@@ -327,7 +313,7 @@ export function installCaptureObserver(viewport: { width: number; height: number
       sourcePaths.set(element, result);
       return result;
     };
-    const scopedSelector = (element: Element, scope: Scope): string | undefined => {
+    const scopedSelector = (element: Element, frameDepth = 0): string | undefined => {
       let path = sourceSelector(element), root = element.getRootNode();
       if (!path) return;
       for (let depth = 0; depth < 5 && "host" in root; depth++) {
@@ -338,9 +324,33 @@ export function installCaptureObserver(viewport: { width: number; height: number
         root = host.getRootNode();
       }
       if ("host" in root) return;
-      const qualified = scope.selectorPrefix + path;
-      return qualified.length <= 4096 ? qualified : undefined;
+      const frame = element.ownerDocument.defaultView?.frameElement;
+      if (frame) {
+        if (frameDepth >= 4) return;
+        const framePath = scopedSelector(frame, frameDepth + 1);
+        if (!framePath) return;
+        path = `${framePath} ::frame ${path}`;
+      }
+      return path.length <= 4096 ? path : undefined;
     };
+    const groups = [...buckets.values()].sort((a, b) => b[0].priority - a[0].priority);
+    const regions: Region[] = [];
+    const snippets = new WeakMap<Element, ReturnType<typeof domSnippet>>();
+    const snippetFor = (element: Element) => {
+      let snippet = snippets.get(element);
+      if (!snippet) { snippet = domSnippet(element); snippets.set(element, snippet); }
+      return snippet;
+    };
+    for (let round = 0; regions.length < 80 && groups.some(group => group.length > round); round++) {
+      for (const group of groups) if (group[round] && regions.length < 80) {
+        const candidate = group[round];
+        const region = { ...candidate.region, ...snippetFor(candidate.element) };
+        const path = scopedSelector(candidate.element);
+        if (path) region.selector = path;
+        else delete region.selector;
+        regions.push(region);
+      }
+    }
     const sourceAt = (point: { x: number; y: number }, scope: Scope): { element: Element; scope: Scope; bbox: Region["bbox"] } | undefined => {
       const x = (point.x - scope.x) / scope.sx, y = (point.y - scope.y) / scope.sy;
       for (const element of new Set(hitStack(scope.root, x, y))) {
@@ -353,7 +363,7 @@ export function installCaptureObserver(viewport: { width: number; height: number
           const frame = element as HTMLIFrameElement;
           try {
             const doc = frame.contentDocument, view = frame.contentWindow;
-            const path = scopedSelector(element, scope);
+            const path = scopedSelector(element);
             if (doc && view && path && frame.clientWidth && frame.clientHeight) {
               const sx = scope.sx * rect.width / (frame.offsetWidth || frame.clientWidth), sy = scope.sy * rect.height / (frame.offsetHeight || frame.clientHeight);
               const child = sourceAt(point, { root: doc, view, x: scope.x + rect.x * scope.sx + frame.clientLeft * sx, y: scope.y + rect.y * scope.sy + frame.clientTop * sy,
@@ -377,7 +387,7 @@ export function installCaptureObserver(viewport: { width: number; height: number
         if (!hit) continue;
         let source = sources.get(hit.element);
         if (!source && sources.size < 128) {
-          const path = scopedSelector(hit.element, hit.scope);
+          const path = scopedSelector(hit.element);
           if (!path) continue;
           const tag = hit.element.tagName.toLowerCase();
           let text = "", children = 0;
