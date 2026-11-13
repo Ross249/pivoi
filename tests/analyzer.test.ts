@@ -311,3 +311,22 @@ test("chromatic transitions receive candidates while text edges are not duplicat
   expect(candidates.some(region => region.kind === "text")).toBe(true);
   expect(candidates.filter(region => region.kind === "image-patch").every(region => region.bbox.y < 250)).toBe(true);
 });
+
+test("text-parent coverage chooses a large visible run before smaller or clipped siblings", () => {
+  const f = frame("text-representative", 500);
+  const sibling = (id: string, bbox: SampleFrame["regions"][number]["bbox"]) => ({ id, name: id, type: "dom" as const, kind: "text" as const, tag: "h1", parentId: "heading", bbox });
+  f.regions = [
+    sibling("bottom-clipped", { x: 50, y: 550, width: 280, height: 170 }),
+    sibling("already-clipped", { x: 400, y: 510, width: 280, height: 90 }),
+    sibling("right-clipped", { x: 750, y: 200, width: 280, height: 170 }),
+    sibling("smaller-word", { x: 50, y: 200, width: 140, height: 170 }),
+    sibling("visible-large-word", { x: 220, y: 200, width: 280, height: 170 }),
+    sibling("whole-heading", { x: 0, y: 0, width: 800, height: 600 }),
+    ...Array.from({ length: 8 }, (_, index) => ({ id: `control-${index}`, name: "Action", type: "dom" as const, kind: "control" as const, bbox: { x: index * 90, y: 20, width: 80, height: 30 } })),
+  ];
+  const candidates = selectRegions(f, raster());
+  expect(candidates).toHaveLength(8);
+  expect(candidates.filter(region => region.kind === "text").map(region => region.id)).toEqual(["visible-large-word"]);
+  expect(candidates.find(region => region.id === "visible-large-word")?.bbox).toEqual({ x: 220, y: 200, width: 280, height: 170 });
+  expect(candidates.some(region => region.id === "whole-heading")).toBe(false);
+});
