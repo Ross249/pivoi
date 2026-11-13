@@ -1,5 +1,6 @@
 import type { Annotation, Audit, Box, Device, SampleFrame, VisualChangeRegion } from "../src/types";
 import { api, color, domain, element, screenshot, seconds } from "./ui";
+import { createCarousel } from "./carousel";
 
 export function createInspector(root: HTMLElement, device: Device, toast: (message: string) => void) {
   const $ = <T extends HTMLElement>(role: string): T => {
@@ -17,18 +18,21 @@ export function createInspector(root: HTMLElement, device: Device, toast: (messa
   let annotating = false;
   let active = true;
   let cancelAnnotationDrag = () => {};
+  const carousel = createCarousel($("filmstrip"), $<HTMLButtonElement>("filmstrip-back"), $<HTMLButtonElement>("filmstrip-forward"));
   root.dataset.device = device;
 
   function setActive(value: boolean): void {
     if (active === value) return;
     active = value;
     if (!value) {
+      carousel.cancel();
       stopPlayback();
       toggleAnnotation(false);
       $<HTMLDetailsElement>("tip").open = false;
     }
     root.hidden = !value;
     if (value && current?.capture?.frames.length && !$("report-content").hidden) selectFrame(frameIndex);
+    carousel.refresh();
   }
 
   function stopPlayback(): void {
@@ -39,6 +43,7 @@ export function createInspector(root: HTMLElement, device: Device, toast: (messa
   }
 
   function showState(message: string, loading = false): void {
+    carousel.cancel();
     stopPlayback();
     toggleAnnotation(false);
     $("report-content").hidden = true;
@@ -126,6 +131,7 @@ export function createInspector(root: HTMLElement, device: Device, toast: (messa
       img.src = screenshot(audit, frame);
       img.alt = "";
       img.loading = "lazy";
+      img.draggable = false;
       button.append(img, element("span", "", seconds(frame.timestampMs)));
       button.addEventListener("click", () => { stopPlayback(); selectFrame(index); });
       filmstrip.append(button);
@@ -184,6 +190,7 @@ export function createInspector(root: HTMLElement, device: Device, toast: (messa
     }
     $<HTMLButtonElement>("previous").disabled = frameIndex === 0;
     $<HTMLButtonElement>("next").disabled = frameIndex === frames.length - 1;
+    carousel.refresh();
     renderFrameDetails(frame);
     renderOverlay(frame);
   }
@@ -526,6 +533,6 @@ export function createInspector(root: HTMLElement, device: Device, toast: (messa
 
   setupAnnotation();
   reset();
-  return { update, reset, setActive, destroy() { stopPlayback(); cancelAnnotationDrag(); } };
+  return { update, reset, setActive, destroy() { stopPlayback(); cancelAnnotationDrag(); carousel.destroy(); } };
 }
 export type Inspector = ReturnType<typeof createInspector>;
