@@ -39,12 +39,15 @@ export async function acquireOwnership(directory: string): Promise<{ release(): 
       await unlink(recoveryPath).catch(() => {});
     }
   }
+  let releasePromise: Promise<void> | undefined;
   return {
-    async release() {
+    release() {
+      return releasePromise ??= (async () => {
       try {
         const owner = JSON.parse(await readFile(path, "utf8")) as { token?: string };
         if (owner.token === token) await unlink(path);
       } catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
+      })();
     },
   };
 }

@@ -20,7 +20,14 @@ try {
   routes: { "/": homepage },
   fetch: api,
   });
-  const shutdown = async () => { await server.stop(true); await ownership.release(); process.exit(0); };
+  let shuttingDown = false;
+  const shutdown = async () => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    // Retain the PID record until process death: stopping HTTP does not cancel
+    // background browser jobs. The next process safely recovers the dead owner.
+    try { await server.stop(true); } finally { process.exit(0); }
+  };
   process.once("SIGINT", () => { void shutdown(); });
   process.once("SIGTERM", () => { void shutdown(); });
   console.log(`Visual Attention Insights: ${server.url}`);

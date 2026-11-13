@@ -17,7 +17,9 @@ test("a live writer excludes second startup and releases ownership", async () =>
   const path = await directory();
   const first = await acquireOwnership(path);
   await expect(acquireOwnership(path)).rejects.toThrow("Another VAI server or CLI");
-  await first.release();
+  const release = first.release();
+  expect(first.release()).toBe(release);
+  await release;
   const second = await acquireOwnership(path);
   await first.release(); // Old owners cannot release the new generation.
   await expect(acquireOwnership(path)).rejects.toThrow("Another VAI server or CLI");
