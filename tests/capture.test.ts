@@ -4,6 +4,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import sharp from "sharp";
 import { capturePage, parseCaptureEvent, type CaptureOptions } from "../src/capture";
+import { scoreWithJev } from "../src/jev";
 import type { AuditConfig } from "../src/types";
 
 let directory: string;
@@ -191,6 +192,41 @@ describe("fresh browser capture", () => {
     expect(regions.some(region => region.selector === "#clear-title" && region.kind === "text")).toBe(true);
     expect(regions.some(region => region.selector === "#hidden-title")).toBe(false);
     expect(regions.some(region => region.name.includes("Invisible interceptor"))).toBe(false);
+  }, 15_000);
+
+  test("captures bounded inert DOM snippets without changing the page or sending markup to Jev", async () => {
+    const html = `<style>body{font:22px Arial}#source{width:400px;padding:12px;background:#eee}input,textarea,select{display:block;width:200px}count-runs{display:block;padding:10px}</style>
+      <h1 id="heading" data-testid="SNIPPET_ONLY_SENTINEL">Safe &lt;preview&gt; &amp; text</h1>
+      <div id="source" role="button" onclick="window.eventHandlerSentinel=1"><span>Source control</span><input id="secret" type="password" value="FORM_VALUE_SENTINEL" onfocus="window.eventHandlerSentinel=2"><textarea>TEXTAREA_VALUE_SENTINEL</textarea><select><option selected>SELECT_VALUE_SENTINEL</option></select><a href="javascript:window.eventHandlerSentinel=3">Unsafe link</a><script>window.scriptSentinel='SCRIPT_VALUE_SENTINEL'</script></div>
+      <button id="long" style="display:block;width:220px;height:40px;overflow:hidden" title="${"x".repeat(3000)}">Long attribute ${"&amp;".repeat(600)}</button><count-runs role="button">Custom control</count-runs>
+      <script>window.constructed=0;customElements.define('count-runs',class extends HTMLElement{constructor(){super();window.constructed++}});const original=document.querySelector('#source').outerHTML;let mutations=0;new MutationObserver(records=>mutations+=records.length).observe(document.querySelector('#source'),{subtree:true,attributes:true,childList:true,characterData:true});setTimeout(()=>{window.appReady=mutations===0&&document.querySelector('#source').outerHTML===original&&document.querySelector('#secret').value==='FORM_VALUE_SENTINEL'&&window.constructed===1},600)</script>`;
+    const output = join(directory, "snippets");
+    const capture = await capturePage({ ...config, ready: { type: "window-flag", name: "appReady" } }, output, undefined, routeFixture(html));
+    expect(capture.readyReached).toBe(true);
+    const frame = capture.frames.at(-1)!;
+    expect(frame.regions.every(region => typeof region.snippet === "string" && region.snippet.length <= 1500)).toBe(true);
+    const source = frame.regions.find(region => region.selector === "#source")!;
+    expect(source.snippet).toContain('<div id="source" role="button">');
+    expect(source.snippet).toContain("<span>Source control</span>");
+    for (const forbidden of ["onclick", "onfocus", "javascript:", "<script", "FORM_VALUE_SENTINEL", "TEXTAREA_VALUE_SENTINEL", "SELECT_VALUE_SENTINEL", "SCRIPT_VALUE_SENTINEL"]) expect(source.snippet).not.toContain(forbidden);
+    const heading = frame.regions.find(region => region.selector === "#heading")!;
+    expect(heading.snippet).toContain("Safe &lt;preview&gt; &amp; text");
+    expect(heading.snippet).toContain("SNIPPET_ONLY_SENTINEL");
+    const long = frame.regions.find(region => region.selector === "#long")!;
+    expect(long.snippetTruncated).toBe(true);
+    expect(long.snippet!.length).toBeGreaterThan(1400);
+    expect(long.snippet).toEndWith("</button>");
+    let calls = 0;
+    await scoreWithJev(frame, [heading], undefined, output, { apiKey: "test-only", refineLimit: 1, fetch: async (_url, init) => {
+      calls++;
+      const body = String(init.body);
+      expect(body).not.toContain("SNIPPET_ONLY_SENTINEL");
+      expect(body).not.toContain("snippet");
+      const payload = JSON.parse(body);
+      return Response.json(payload.questions.score_0 ? { model: "jev-1.14.0", answers: { score_0: { type: "score", score: 3 }, reason_0: { type: "choice", choice: "content" } } }
+        : { model: "jev-1.14.0", answers: { box_0: { type: "box", box: { left: 0.1, right: 0.8, top: 0.1, bottom: 0.8 }, confidence: 0.9 }, visible_0: { type: "noul", noul: 0.9 } } });
+    } });
+    expect(calls).toBe(2);
   }, 15_000);
 
   test("local WebSockets complete a real handshake and render live data", async () => {
