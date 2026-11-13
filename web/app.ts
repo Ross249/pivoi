@@ -74,7 +74,7 @@ function screenshot(audit: Audit, frame: SampleFrame): string {
 function updateMethodNote(): void {
   $("method-note").textContent = field("analyzer").value === "jev"
     ? "Jev analyzes a bounded selection of captured frames. Screenshots and candidate regions are sent to Jev; prominence ratings are experimental."
-    : "Heuristic mode uses local geometric and visual signals. It does not call Jev and is not an AI prediction of human attention.";
+    : "Heuristic mode uses local geometry only. It does not call Jev and is not an AI prediction of human attention.";
 }
 
 function updateReadyField(): void {
@@ -139,8 +139,10 @@ function stopWatching(): void {
 function receiveAudit(audit: Audit): void {
   const changedAudit = current?.id !== audit.id;
   current = audit;
-  if (changedAudit) { frameIndex = 0; selectedRegion = undefined; stopPlayback(); }
+  if (changedAudit) { frameIndex = 0; selectedRegion = undefined; stopPlayback(); toggleAnnotation(false); }
   const running = !["complete", "failed"].includes(audit.status);
+  $<HTMLButtonElement>("annotate").disabled = audit.status !== "complete";
+  if (audit.status !== "complete") toggleAnnotation(false);
   setBusy(running);
   $("progress-panel").hidden = !running;
   $("progress-status").textContent = audit.status;
@@ -148,11 +150,11 @@ function receiveAudit(audit: Audit): void {
   for (const step of document.querySelectorAll<HTMLElement>("[data-step]")) step.dataset.active = String(step.dataset.step === audit.status);
   if (!running) stopWatching();
   if (audit.status === "failed") showError(audit.error || "This analysis failed. Please try again.");
-  const hasFrames = Boolean(audit.capture?.frames.length);
-  document.body.classList.toggle("has-report", hasFrames);
-  $("report").hidden = !hasFrames;
-  $("how-it-works").hidden = hasFrames;
-  if (hasFrames && !running) renderReport(audit);
+  const showReport = Boolean(audit.capture?.frames.length) && !running;
+  document.body.classList.toggle("has-report", showReport);
+  $("report").hidden = !showReport;
+  $("how-it-works").hidden = showReport;
+  if (showReport) renderReport(audit);
   if (!running) void loadRecent();
 }
 
@@ -183,6 +185,7 @@ async function openAudit(id: string, changeLocation = true): Promise<void> {
   const version = ++selectionVersion;
   stopWatching();
   stopPlayback();
+  toggleAnnotation(false);
   try {
     const audit = await api<Audit>(`/api/audits/${encodeURIComponent(id)}`);
     if (version !== selectionVersion) return;
@@ -250,6 +253,7 @@ function renderReport(audit: Audit): void {
 function selectFrame(index: number): void {
   const frames = current?.capture?.frames;
   if (!current || !frames?.length) return;
+  cancelAnnotationDrag();
   frameIndex = Math.max(0, Math.min(index, frames.length - 1));
   const frame = frames[frameIndex];
   $<HTMLInputElement>("timeline").value = String(frameIndex);
@@ -353,6 +357,7 @@ function renderHumanMarks(frame: SampleFrame): void {
     const row = element("div", "human-item");
     const remove = element("button", "", "Remove");
     remove.type = "button";
+    remove.disabled = current?.status !== "complete";
     remove.setAttribute("aria-label", `Remove ${annotation.note}`);
     remove.addEventListener("click", () => { void removeAnnotation(annotation, remove); });
     row.append(element("span", "", annotation.note || "Human mark"), remove);
@@ -362,7 +367,7 @@ function renderHumanMarks(frame: SampleFrame): void {
 
 async function removeAnnotation(annotation: Annotation, button: HTMLButtonElement): Promise<void> {
   const audit = current;
-  if (!audit) return;
+  if (!audit || audit.status !== "complete") return;
   button.disabled = true;
   try {
     await api(`/api/audits/${encodeURIComponent(audit.id)}/annotations/${encodeURIComponent(annotation.id)}`, { method: "DELETE" });
@@ -444,6 +449,7 @@ async function loadRecent(): Promise<void> {
 }
 
 function toggleAnnotation(value: boolean): void {
+  value = value && current?.status === "complete";
   annotating = value;
   if (!value) cancelAnnotationDrag();
   if (value) stopPlayback();
@@ -457,9 +463,10 @@ function setupAnnotation(): void {
   const stage = $("frame-stage");
   let drag: { x: number; y: number; frame: SampleFrame; audit: Audit; node: HTMLElement; pointerId: number } | undefined;
   cancelAnnotationDrag = () => {
-    if (drag && stage.hasPointerCapture(drag.pointerId)) stage.releasePointerCapture(drag.pointerId);
-    drag?.node.remove();
+    const cancelled = drag;
     drag = undefined;
+    if (cancelled && stage.hasPointerCapture(cancelled.pointerId)) stage.releasePointerCapture(cancelled.pointerId);
+    cancelled?.node.remove();
   };
   const point = (event: PointerEvent, frame: SampleFrame) => {
     const rect = stage.getBoundingClientRect();
@@ -472,7 +479,7 @@ function setupAnnotation(): void {
   };
   stage.addEventListener("pointerdown", event => {
     const frame = current?.capture?.frames[frameIndex];
-    if (!annotating || !current || !frame || event.button !== 0) return;
+    if (!annotating || current?.status !== "complete" || !frame || event.button !== 0) return;
     event.preventDefault();
     const start = point(event, frame);
     const node = element("div", "draft-box");
@@ -519,6 +526,7 @@ $("audit-form").addEventListener("submit", event => {
   setBusy(true);
   stopWatching();
   stopPlayback();
+  toggleAnnotation(false);
   const version = ++selectionVersion;
   void (async () => {
     try {
