@@ -20,11 +20,6 @@
           <div class="run-bar">
             <label for="url" class="sr-only">Website URL</label>
             <input id="url" name="url" type="text" inputmode="url" placeholder="https://website.com" required autocomplete="url" spellcheck="false" />
-            <input id="device" name="device" type="hidden" value="desktop" />
-            <div class="segmented capture-devices" role="group" aria-label="Device for next analysis">
-              <button type="button" data-capture-device="desktop" aria-pressed="true">Desktop</button>
-              <button type="button" data-capture-device="mobile" aria-pressed="false">Mobile</button>
-            </div>
             <button id="analyze" class="button primary" type="submit">Analyze ↗</button>
             <button id="advanced-toggle" class="square-button" type="button" title="Settings" aria-label="Settings" aria-expanded="false" aria-controls="advanced">⋯</button>
           </div>
@@ -33,7 +28,6 @@
             <label>Interval<select id="interval"><option value="250">250 ms</option><option value="500" selected>500 ms</option><option value="1000">1 second</option></select></label>
             <label>Focus regions<select id="top-n"><option value="1">Top 1</option><option value="3" selected>Top 3</option><option value="5">Top 5</option></select></label>
             <label>Analyzer<select id="analyzer"><option value="jev">Jev</option><option value="heuristic">Local heuristic</option></select></label>
-            <label>Network<select id="network"><option value="public">Public</option><option value="local">Local</option></select></label>
             <label>Stop when<select id="ready-type"><option value="timeout">Duration ends</option><option value="selector">Selector is ready</option><option value="window-flag">Window flag is true</option></select></label>
             <label id="ready-value-field" hidden><span id="ready-value-label">CSS selector</span><input id="ready-value" placeholder="#app-ready" /></label>
             <p id="method-note" class="setting-note wide"></p>
@@ -42,47 +36,50 @@
         </form>
         <p id="form-error" class="error-message" role="alert" hidden></p>
       </section>
-      <section id="progress-panel" class="progress-panel" aria-live="polite" hidden><div class="progress-top"><span id="progress-status" class="badge"></span><span id="progress-message">Preparing…</span></div><div class="progress-track"><span></span></div></section>
-      <section id="report" hidden aria-label="Attention report">
+      <div id="reports" class="paired-reports" hidden></div>
+      <template id="report-template">
+      <section class="report-panel" tabindex="0">
         <div class="report-heading">
-          <div class="report-identity"><h2 id="report-domain"></h2><p id="report-meta" class="subtle"></p></div>
-          <div class="report-actions"><span id="report-device" class="device-badge"></span><a id="export" class="square-button" title="Export JSON" aria-label="Export JSON" download>↓</a></div>
+          <div class="report-identity"><h2 data-role="report-domain"></h2><p data-role="report-meta" class="subtle"></p></div>
+          <div class="report-actions"><span data-role="report-device" class="device-badge"></span><details data-role="tip" class="tip"><summary title="About this report">Tip</summary><div class="tip-popover"><p>Experimental prominence 0–4, not measured gaze. Changes show local pixel differences.</p><details><summary>Details</summary><ul data-role="report-notes"></ul></details></div></details><a data-role="export" class="square-button" title="Export JSON" aria-label="Export JSON" download>↓</a></div>
         </div>
-        <p id="report-warning" class="notice" hidden></p>
-        <div id="metrics" class="metrics"></div>
-        <section class="inspector card" aria-labelledby="inspector-heading">
+        <div data-role="panel-state" class="panel-state" role="status"><div class="skeleton" aria-hidden="true"><span></span><span></span><span></span></div><p data-role="state-message">Not captured</p></div>
+        <div data-role="report-content" hidden>
+        <div data-role="metrics" class="metrics"></div>
+        <section class="inspector card" aria-label="Frame inspector">
           <div class="panel-heading">
-            <h3 id="inspector-heading">Frames</h3>
+            <h3 data-role="inspector-heading">Frames</h3>
             <div class="inspector-options">
-              <div class="segmented overlay-modes" role="group" aria-label="Overlay mode"><button type="button" data-overlay-mode="focus" aria-pressed="true">Focus</button><button type="button" data-overlay-mode="changes" aria-pressed="false">Changes <span id="change-count">0</span></button></div>
-              <label class="check-label" title="Show the selected overlay"><input id="show-labels" type="checkbox" checked /> Boxes</label>
-              <button id="annotate" type="button" class="square-button" aria-label="Mark a region" title="Mark a region" aria-pressed="false">＋</button>
-              <details class="overlay-settings"><summary class="square-button" aria-label="More overlays" title="More overlays">⋯</summary><div><label class="check-label"><input id="show-human" type="checkbox" checked /> Human marks</label></div></details>
+              <div class="segmented overlay-modes" role="group" aria-label="Overlay mode"><button type="button" data-overlay-mode="focus" aria-pressed="true">Focus</button><button type="button" data-overlay-mode="changes" aria-pressed="false">Changes <span data-role="change-count">0</span></button></div>
+              <label class="check-label" title="Show the selected overlay"><input data-role="show-labels" type="checkbox" checked /> Boxes</label>
+              <button data-role="annotate" type="button" class="square-button" aria-label="Mark a region" title="Mark a region" aria-pressed="false">＋</button>
+              <details class="overlay-settings"><summary class="square-button" aria-label="More overlays" title="More overlays">⋯</summary><div><label class="check-label"><input data-role="show-human" type="checkbox" checked /> Human marks</label></div></details>
             </div>
           </div>
           <div class="inspector-grid">
             <div class="frame-column">
-              <div class="frame-toolbar"><span id="frame-position"></span><span><span id="frame-pixel-change"></span><span id="frame-time"></span></span></div>
-              <div id="frame-well" class="frame-well"><div id="frame-stage" class="frame-stage"><img id="frame-image" alt="Captured page frame" draggable="false" /><div id="overlay" class="overlay"></div></div></div>
-              <p id="annotation-help" class="annotation-help" hidden>Drag to mark · Esc to exit</p>
-              <div class="timeline-controls"><button id="play" class="icon-button" type="button" aria-label="Play frames">▶</button><button id="previous" class="icon-button" type="button" aria-label="Previous frame">‹</button><input id="timeline" type="range" min="0" max="0" value="0" step="1" aria-label="Frame timeline" /><button id="next" class="icon-button" type="button" aria-label="Next frame">›</button></div>
-              <div class="timeline-endpoints"><span>0s</span><span id="capture-end"></span></div>
-              <div id="filmstrip" class="filmstrip" aria-label="Captured frames"></div>
+              <div class="frame-toolbar"><span data-role="frame-position"></span><span><span data-role="frame-pixel-change"></span><span data-role="frame-time"></span></span></div>
+              <div data-role="frame-well" class="frame-well"><div data-role="frame-stage" class="frame-stage"><img data-role="frame-image" alt="Captured page frame" draggable="false" /><div data-role="overlay" class="overlay"></div></div></div>
+              <p data-role="annotation-help" class="annotation-help" hidden>Drag to mark · Esc to exit</p>
+              <div class="timeline-controls"><button data-role="play" class="icon-button" type="button" aria-label="Play frames">▶</button><button data-role="previous" class="icon-button" type="button" aria-label="Previous frame">‹</button><input data-role="timeline" type="range" min="0" max="0" value="0" step="1" aria-label="Frame timeline" /><button data-role="next" class="icon-button" type="button" aria-label="Next frame">›</button></div>
+              <div class="timeline-endpoints"><span>0s</span><span data-role="capture-end"></span></div>
+              <div data-role="filmstrip" class="filmstrip" aria-label="Captured frames"></div>
             </div>
             <aside class="frame-details">
-              <div class="detail-heading"><h4 id="regions-heading">Focus</h4><span id="label-count" class="count"></span></div>
-              <div id="frame-labels"></div><div id="frame-changes" hidden></div>
-              <div id="human-marks"></div>
-              <details id="events-disclosure" class="compact-details"><summary>Events <span id="event-count" class="count"></span></summary><div id="frame-events"></div></details>
+              <div class="detail-heading"><h4 data-role="regions-heading">Focus</h4><span data-role="label-count" class="count"></span></div>
+              <div data-role="frame-labels"></div><div data-role="frame-changes" hidden></div>
+              <div data-role="human-marks"></div>
+              <details data-role="events-disclosure" class="compact-details"><summary>Events <span data-role="event-count" class="count"></span></summary><div data-role="frame-events"></div></details>
             </aside>
           </div>
         </section>
         <div class="report-details">
-          <details id="timeline-disclosure" class="compact-details"><summary>Labels <span id="timeline-count" class="count"></span></summary><div id="label-timelines"></div></details>
-          <details id="diagnostics-disclosure" class="compact-details"><summary>Diagnostics <span id="diagnostic-count" class="count"></span></summary><div id="diagnostics"></div></details>
-          <details class="methodology compact-details"><summary>Method <span aria-hidden="true">＋</span></summary><p>Experimental visual prominence, not measured gaze. Correlation does not imply causation.</p><ul id="report-notes"></ul></details>
+          <details data-role="timeline-disclosure" class="compact-details"><summary>Labels <span data-role="timeline-count" class="count"></span></summary><div data-role="label-timelines"></div></details>
+          <details data-role="diagnostics-disclosure" class="compact-details"><summary>Diagnostics <span data-role="diagnostic-count" class="count"></span></summary><div data-role="diagnostics"></div></details>
+        </div>
         </div>
       </section>
+      </template>
 
     </main>
     <div id="toast" class="toast" role="status" hidden></div>
