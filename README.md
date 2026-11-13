@@ -15,7 +15,7 @@ bunx playwright install chromium
 bun start
 ```
 
-Open http://127.0.0.1:3000. The server binds to loopback only. `bun dev` restarts on source changes.
+Open http://127.0.0.1:3000. The server binds to loopback only. `bun dev` is a local development alias: frontend assets use Bun's HTML hot reload; restart the process after backend edits. Backend watch mode is intentionally disabled because Bun reuses its PID and would conflict with report ownership recovery.
 
 Enter a public HTTP(S) website, such as https://typesafe.ai or https://paper.design/. Advanced settings select desktop/mobile, observation duration, sample interval, Top N, analyzer, and optional ready condition. A fixed observation deadline does **not** mean the page is interactive. Explicit readiness checks either an enabled visible selector or `window.appReady === true` (using your chosen property name).
 
