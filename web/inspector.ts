@@ -12,7 +12,7 @@ function focusSummary(label: AttentionLabel): string {
     appeared: "newly observed", pixels: "pixel change", "dom-change": "DOM change",
     displacement: "moved", "layout-shift": "layout shift", animation: "visible animation",
   })[value]).join(", ");
-  return `Active ${label.attention.score.toFixed(1)}/4 · ${prominence} ${label.score.toFixed(1)}/4${measured} · ${evidence || `unchanged ${seconds(label.attention.unchangedMs)}`}`;
+  return `Active ${label.attention.score.toFixed(1)}/4 · ${prominence} ${label.score.toFixed(1)}/4${measured} · ${evidence || (label.tracking ? "not rescored" : `unchanged ${seconds(label.attention.unchangedMs)}`)}`;
 }
 export function createInspector(root: HTMLElement, device: Device, toast: (message: string) => void) {
   const $ = <T extends HTMLElement>(role: string): T => {
