@@ -1,11 +1,11 @@
 import { createServer, request, type IncomingHttpHeaders, type IncomingMessage, type ServerResponse } from "node:http";
 import { connect, type Socket } from "node:net";
 import type { Duplex } from "node:stream";
-import { resolvePublicTarget } from "./security";
+import { resolveTarget, type TargetPolicy } from "./security";
 
 /** Browser-level routing skips redirect hops. This proxy validates and pins each
  * network destination while preserving HTTP streams and encrypted TLS tunnels. */
-export async function startEgressProxy(onBlocked: () => void = () => {}) {
+export async function startEgressProxy(onBlocked: () => void = () => {}, policy: TargetPolicy = {}) {
   const sockets = new Set<Duplex>();
   const track = <T extends Duplex>(socket: T): T => {
     sockets.add(socket);
@@ -14,9 +14,9 @@ export async function startEgressProxy(onBlocked: () => void = () => {}) {
     return socket;
   };
   const forward = async (incoming: IncomingMessage, response: ServerResponse) => {
-    let target: Awaited<ReturnType<typeof resolvePublicTarget>>;
+    let target: Awaited<ReturnType<typeof resolveTarget>>;
     try {
-      target = await resolvePublicTarget(incoming.url ?? "");
+      target = await resolveTarget(incoming.url ?? "", policy);
       if (target.url.protocol !== "http:") throw new Error("HTTP proxy requests require HTTP URLs.");
     } catch {
       onBlocked();
@@ -44,8 +44,8 @@ export async function startEgressProxy(onBlocked: () => void = () => {}) {
     incoming.pipe(upstream);
   };
   const tunnel = async (incoming: IncomingMessage, client: Duplex, head: Buffer) => {
-    let target: Awaited<ReturnType<typeof resolvePublicTarget>>;
-    try { target = await resolvePublicTarget(`https://${incoming.url ?? ""}`); }
+    let target: Awaited<ReturnType<typeof resolveTarget>>;
+    try { target = await resolveTarget(`https://${incoming.url ?? ""}`, policy); }
     catch { onBlocked(); client.end("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n"); return; }
     if (client.destroyed) return;
     const remote = track(connect({ host: target.address, port: Number(target.url.port) || 443 }));

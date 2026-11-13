@@ -1,6 +1,56 @@
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
 
+export interface TargetPolicy {
+  network?: "public" | "local";
+  /** Trusted server-owned ports, never accepted from an audit request body. */
+  blockedLoopbackPorts?: readonly number[];
+}
+
+function normalizedAddress(address: string): string {
+  const ip = address.toLowerCase().replace(/^\[|\]$/g, "");
+  if (isIP(ip) !== 6) return ip;
+  const canonical = new URL(`http://[${ip}]/`).hostname.slice(1, -1);
+  const mapped = /^::ffff:([\da-f]+):([\da-f]+)$/.exec(canonical);
+  if (!mapped) return canonical;
+  const upper = Number.parseInt(mapped[1], 16), lower = Number.parseInt(mapped[2], 16);
+  return `${upper >> 8}.${upper & 255}.${lower >> 8}.${lower & 255}`;
+}
+
+export function isLoopbackAddress(address: string): boolean {
+  const ip = normalizedAddress(address);
+  return ip === "::1" || (isIP(ip) === 4 && ip.startsWith("127."));
+}
+
+export function isLocalAddress(address: string): boolean {
+  const ip = normalizedAddress(address);
+  if (isLoopbackAddress(ip)) return true;
+  if (isIP(ip) === 4) {
+    const [a, b] = ip.split(".").map(Number);
+    return a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
+  }
+  return isIP(ip) === 6 && /^f[cd]/.test(ip);
+}
+
+const portOf = (url: URL) => Number(url.port) || (url.protocol === "https:" ? 443 : 80);
+function assertNotBlocked(url: URL, policy: TargetPolicy, addresses: string[] = []): void {
+  const host = url.hostname.replace(/^\[|\]$/g, "").replace(/\.$/, "");
+  const loopbackTarget = host === "localhost" || host.endsWith(".localhost") || isLoopbackAddress(host) || addresses.some(isLoopbackAddress);
+  if (loopbackTarget && policy.blockedLoopbackPorts?.includes(portOf(url))) {
+    throw new Error("The audit server itself cannot be used as a capture target.");
+  }
+}
+
+/** Accept normal pasted domains without dropping SPA route fragments. */
+export function normalizeWebsiteUrl(input: string): URL {
+  const text = input.trim();
+  if (!text) throw new Error("Enter a website URL.");
+  const hasScheme = /^[a-z][a-z\d+.-]*:\/\//i.test(text) || /^(file|data|javascript|mailto|blob|about):/i.test(text);
+  const localHost = /^(localhost(?:\.|:|\/|$)|\[::1\]|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/i.test(text);
+  try { return new URL(hasScheme ? text : text.startsWith("//") ? `https:${text}` : `${localHost ? "http" : "https"}://${text}`); }
+  catch { throw new Error("Enter a valid HTTP(S) website URL or domain."); }
+}
+
 export function isPublicAddress(address: string): boolean {
   const ip = address.toLowerCase().replace(/^\[|\]$/g, "");
   if (isIP(ip) === 4) {
@@ -19,39 +69,48 @@ export function isPublicAddress(address: string): boolean {
     !(first === "2001" && Number.parseInt(second || "0", 16) < 0x200);
 }
 
-export function parsePublicUrl(input: string): URL {
-  let url: URL;
-  try { url = new URL(input); } catch { throw new Error("Enter a valid http:// or https:// URL."); }
+export function parseTargetUrl(input: string, policy: TargetPolicy = {}): URL {
+  const url = normalizeWebsiteUrl(input);
   if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) {
     throw new Error("Only HTTP(S) URLs without embedded credentials are supported.");
   }
-  if (url.port && !["80", "443"].includes(url.port)) throw new Error("Only public HTTP(S) ports 80 and 443 are supported.");
   const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, "").replace(/\.$/, "");
-  if (!host || host === "localhost" || /\.(localhost|local|internal|home|lan)$/.test(host) ||
-      (isIP(host) !== 0 && !isPublicAddress(host))) {
-    throw new Error("Only public internet websites can be analyzed.");
+  const allowLocal = policy.network === "local";
+  if (!host || (!allowLocal && (host === "localhost" || /\.(localhost|local|internal|home|lan)$/.test(host))) ||
+      (isIP(host) !== 0 && !isPublicAddress(host) && !(allowLocal && isLocalAddress(host)))) {
+    throw new Error(allowLocal ? "Metadata, link-local, and reserved network addresses are not capture targets." : "Use public mode for internet websites, or explicitly choose local mode for your development site.");
   }
-  url.hash = "";
+  assertNotBlocked(url, policy);
   return url;
 }
 
-export async function resolvePublicTarget(input: string): Promise<{ url: URL; address: string }> {
-  const url = parsePublicUrl(input);
+export function parsePublicUrl(input: string): URL { return parseTargetUrl(input); }
+
+export async function resolveTarget(input: string, policy: TargetPolicy = {}): Promise<{ url: URL; address: string }> {
+  const url = parseTargetUrl(input, policy);
   const host = url.hostname.replace(/^\[|\]$/g, "");
+  let timer: ReturnType<typeof setTimeout> | undefined;
   const records = isIP(host) ? [{ address: host }] : await Promise.race([
     lookup(host, { all: true, verbatim: true }),
-    Bun.sleep(5000).then(() => { throw new Error("Website DNS lookup timed out."); }),
-  ]);
+    new Promise<never>((_resolve, reject) => { timer = setTimeout(() => reject(new Error("Website DNS lookup timed out.")), 5000); }),
+  ]).finally(() => clearTimeout(timer));
+  assertNotBlocked(url, policy, records.map(record => record.address));
   if (process.env.VAI_TRUST_FAKE_IP_DNS === "1" && !isIP(host) && records.length && records.every(record => /^198\.(18|19)\./.test(record.address))) {
     // Explicit compatibility with local proxy fake-IP DNS. Validate the real public
     // destination independently; raw benchmark/private IP URLs never reach here.
     await verifyPublicDns(host);
     return { url, address: records[0].address };
   }
-  if (!records.length || records.some(record => !isPublicAddress(record.address))) {
+  if (!records.length || records.some(record => !isPublicAddress(record.address) && !(policy.network === "local" && isLocalAddress(record.address)))) {
     throw new Error("Website resolves to a private or reserved network address.");
   }
   return { url, address: records[0].address };
+}
+
+export async function resolvePublicTarget(input: string): Promise<{ url: URL; address: string }> { return resolveTarget(input); }
+
+export async function assertTargetUrl(input: string, policy: TargetPolicy = {}): Promise<URL> {
+  return (await resolveTarget(input, policy)).url;
 }
 
 export async function assertPublicUrl(input: string): Promise<URL> {
