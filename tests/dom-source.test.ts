@@ -12,6 +12,9 @@ test("legacy DOM candidates resolve their own captured snippet without altering 
   const target = { id: "start", bbox: { ...box } };
   expect(resolveDomSource(f, target)).toMatchObject({ status: "matched", evidence: "direct", coverage: 1, source: { id: "start", selector: "#start" } });
   expect(target.bbox).toEqual(box);
+  f.regions = [];
+  f.domSources = [source("start")];
+  expect(resolveDomSource(f, target)).toMatchObject({ status: "matched", evidence: "direct", source: { id: "start" } });
 });
 
 test("actual hit points override a generating hero parent and retain a compact source link", () => {

@@ -7,7 +7,7 @@ export type DomSourceResolution =
 export interface DomSourceTarget { id?: string; parentId?: string; bbox: Box; domSource?: DomSourceMatch }
 
 const area = (box: Box) => box.width * box.height;
-const valid = (box: Box) => [box.x, box.y, box.width, box.height].every(Number.isFinite) && box.width > 0 && box.height > 0;
+const valid = (box: Box) => [box.x, box.y, box.width, box.height, area(box)].every(Number.isFinite) && box.width > 0 && box.height > 0;
 const coverage = (target: Box, source: Box) => Math.max(0, Math.min(target.x + target.width, source.x + source.width) - Math.max(target.x, source.x))
   * Math.max(0, Math.min(target.y + target.height, source.y + source.height) - Math.max(target.y, source.y)) / area(target);
 const contains = (box: Box, point: { x: number; y: number }) => point.x >= box.x && point.x < box.x + box.width && point.y >= box.y && point.y < box.y + box.height;
@@ -25,8 +25,8 @@ export function resolveDomSource(frame: SampleFrame, target: DomSourceTarget): D
   const sources = [...captured, ...regions.map(fromRegion)];
   if (!sources.length) return { status: "unmatched", reason: "no-dom-evidence" };
   const match = (source: DomSource, evidence: DomSourceMatch["evidence"]): DomSourceResolution => ({ status: "matched", source, evidence, coverage: coverage(target.bbox, source.bbox) });
-  const direct = regions.find(region => region.id === target.id);
-  if (direct && coverage(target.bbox, direct.bbox) >= 0.8) return match(fromRegion(direct), "direct");
+  const direct = [...regions.map(fromRegion), ...captured].find(source => source.id === target.id);
+  if (direct && coverage(target.bbox, direct.bbox) >= 0.8) return match(direct, "direct");
 
   // A patch generated within a large image can contain an overlaid heading.
   // Actual sampled hit points take precedence over that generating parent.
