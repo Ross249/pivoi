@@ -9,7 +9,7 @@ const base = process.env.VAI_BASE_URL ?? "http://127.0.0.1:3000";
 if (!["127.0.0.1", "localhost"].includes(new URL(base).hostname)) throw new Error("Smoke tests require a local app server.");
 const analyzer = process.env.VAI_SMOKE_ANALYZER ?? "jev";
 if (analyzer !== "jev" && analyzer !== "heuristic") throw new Error("VAI_SMOKE_ANALYZER must be jev or heuristic.");
-const directory = join(homedir(), "Downloads/lighthouse-vai-v4/acceptance");
+const directory = join(homedir(), "Downloads/lighthouse-vai-v5/acceptance");
 await mkdir(directory, { recursive: true });
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1440, height: 1050 } });
@@ -56,6 +56,18 @@ try {
       if (name === "typesafe" && !audit.capture.frames.at(-1)!.regions.some(region => region.tag === "h1" && region.kind === "text")) throw new Error("Typesafe visible heading was excluded from capture");
       if (audit.capture.frames.some(frame => frame.labels.some(label => label.bbox.width * label.bbox.height > frame.width * frame.height * 0.15))) throw new Error(`${name}: oversized focus region`);
       if (!audit.capture.frames.some(frame => frame.regions.some(region => region.snippet?.startsWith("<")))) throw new Error(`${name}: missing captured HTML`);
+      if (!audit.capture.frames.some(frame => frame.domSources?.length)) throw new Error(`${name} ${device}: missing DOM hit evidence`);
+      for (const frame of audit.capture.frames) {
+        const sources = frame.domSources ?? [];
+        if (sources.length > 128 || sources.reduce((sum, source) => sum + source.points.length, 0) > 256) throw new Error("DOM evidence exceeds capture bounds");
+        if (sources.some(source => !source.selector || !source.tag || (source.snippet?.length ?? 0) > 1500)) throw new Error("Invalid captured DOM identity");
+        if (sources.length && (!Number.isFinite(frame.domTimestampMs) || frame.domTimestampMs! < frame.timestampMs - 2)) throw new Error("DOM sample time is missing or precedes screenshot");
+        const sourceIds = new Set([...sources.map(source => source.id), ...frame.regions.filter(region => region.type === "dom").map(region => region.id)]);
+        for (const target of [...frame.regions, ...(frame.changes ?? [])]) {
+          const match = target.domSource;
+          if (match && (!sourceIds.has(match.sourceId) || !Number.isFinite(match.coverage) || match.coverage < 0 || match.coverage > 1)) throw new Error("DOM source link is outside its frame");
+        }
+      }
       await page.getByRole("tab", { name: device === "desktop" ? "Desktop" : "Mobile", exact: true }).click();
       const panel = page.locator(`.report-panel[data-device="${device}"]`);
       const role = (name: string) => panel.locator(`[data-role="${name}"]`);
@@ -68,10 +80,11 @@ try {
       await role("frame-image").evaluate(async node => { await (node as HTMLImageElement).decode(); });
       if (!await role("frame-labels").locator(".label-item").count()) throw new Error(`${name} ${device}: missing rendered labels`);
       if (!/^\d{2}:\d{2}:\d{2}$/.test((await role("report-domain").textContent()) ?? "")) throw new Error("Report heading is not a time");
-      if (await role("report-meta").textContent() !== `${audit.capture.viewport.width} × ${audit.capture.viewport.height}`) throw new Error("Report subtitle is not dimensions only");
+      if (await role("report-meta").count()) throw new Error("Removed dimensions subtitle remains");
       const tabs = await page.getByRole("tab").evaluateAll(nodes => nodes.map(node => { const box = node.getBoundingClientRect(); return { width: box.width, height: box.height }; }));
       if (tabs.length !== 2 || Math.abs(tabs[0].width - tabs[1].width) > 1) throw new Error("Device tabs differ in width");
       await role("tip").locator(":scope > summary").focus();
+      if (!await role("tip").evaluate(node => node.previousElementSibling?.getAttribute("data-role") === "diagnostics-disclosure" && getComputedStyle(node.querySelector(".tip-content")!).position === "static")) throw new Error("Tip must sit below Diagnostics in document flow");
       await page.keyboard.press("Enter");
       if (!await role("tip").getAttribute("open").then(value => value !== null)) throw new Error("Tip is not keyboard accessible");
       await page.keyboard.press("Enter");
@@ -89,6 +102,8 @@ try {
       await role("diagnostics-disclosure").locator(":scope > summary").click();
       if (await role("diagnostics").locator(".diagnostic-detail").count()) throw new Error("Long diagnostic subtext remains");
       if (audit.report.diagnostics.length && !await role("diagnostics").locator("pre code").count()) throw new Error("Diagnostics have no source/region code blocks");
+      if (audit.report.diagnostics.length && !await role("diagnostics").locator(".dom-source:has([data-dom-source]) > .source-selector").count()) throw new Error("Diagnostics have no named DOM selectors");
+      if (await role("diagnostics").locator(".source-coordinates[open]").count()) throw new Error("Unavailable DOM coordinates should start collapsed");
       await role("diagnostics-disclosure").locator(":scope > summary").click();
       await role("annotate").click();
       await role("frame-stage").scrollIntoViewIfNeeded();
@@ -111,11 +126,34 @@ try {
       await page.screenshot({ path: join(directory, `${name}-${device}-tab.png`), fullPage: true });
       await page.setViewportSize({ width: 390, height: 844 });
       if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)) throw new Error("Mobile viewport overflows");
+      const strip = role("filmstrip");
+      await panel.locator(".film-frame").first().click();
+      const layout = await strip.evaluate(node => {
+        const rect = node.getBoundingClientRect();
+        return { hidden: getComputedStyle(node).scrollbarWidth === "none" && getComputedStyle(node, "::-webkit-scrollbar").display === "none",
+          clipped: node.scrollHeight > node.clientHeight || [...node.querySelectorAll(".film-frame > span")].some(span => span.getBoundingClientRect().bottom > rect.bottom + 1),
+          overflow: node.scrollWidth > node.clientWidth };
+      });
+      if (!layout.hidden || layout.clipped) throw new Error("Carousel scrollbar or timestamp clipping regressed");
+      if (layout.overflow) {
+        const stripBox = await strip.boundingBox();
+        if (!stripBox) throw new Error("Missing carousel bounds");
+        const before = await strip.evaluate(node => node.scrollLeft);
+        await page.mouse.move(stripBox.x + stripBox.width - 20, stripBox.y + 25);
+        await page.mouse.down();
+        await page.mouse.move(stripBox.x + 20, stripBox.y + 25, { steps: 8 });
+        await page.mouse.up();
+        if (await strip.evaluate(node => node.scrollLeft) <= before || await role("timeline").inputValue() !== "0") throw new Error("Carousel pan failed or selected a frame");
+      }
+      await panel.locator(".film-frame").last().click();
+      if (await role("timeline").inputValue() !== String(audit.capture.frames.length - 1)) throw new Error("Carousel click failed after pan");
+      await page.evaluate(() => scrollTo(0, 0));
       await page.screenshot({ path: join(directory, `${name}-${device}-tab-390.png`), fullPage: true });
       await page.setViewportSize({ width: 1440, height: 1050 });
       results.push({ url, device, pairId: id, id: audit.id, frames: audit.capture.frames.length, analyzed: audit.report.analyzedFrames,
         labels: audit.capture.frames.flatMap(frame => frame.labels).length, refined: audit.capture.frames.flatMap(frame => frame.labels).filter(label => label.localization === "jev-box").length,
         snippets: audit.capture.frames.flatMap(frame => frame.regions).filter(region => region.snippet).length,
+        domSources: audit.capture.frames.reduce((sum, frame) => sum + (frame.domSources?.length ?? 0), 0),
         changes: audit.capture.frames.flatMap(frame => frame.changes ?? []).length, viewport: audit.capture.viewport, model: audit.report.model });
     }
     if (wells.length !== 2 || Math.abs(wells[0].width - wells[1].width) > 1 || Math.abs(wells[0].height - wells[1].height) > 1) throw new Error("Device viewport wells differ in size");
@@ -127,6 +165,6 @@ try {
   await page.goto(base);
   await page.waitForFunction(() => !(document.querySelector("#analyze") as HTMLButtonElement).disabled);
   if (await page.locator("#reports").isVisible() || await page.locator("#recent-section").count()) throw new Error("Home reused a previous report");
-  await Bun.write(join(directory, "results.json"), JSON.stringify({ analyzer, results, checks: ["fresh paired UI submissions", `four ${analyzer} reports`, "actual desktop/mobile profiles", "one visible device tab at a time", "equal device tabs and viewport wells", "localized focus and per-frame changes", "captured HTML snippets", "diagnostic code blocks", "keyboard Tip", "independent human annotations", "JSON export", "390px layout", "paired permalink and selected tab reload", "no automatic reuse", "no browser exceptions"] }, null, 2));
+  await Bun.write(join(directory, "results.json"), JSON.stringify({ analyzer, results, checks: ["fresh paired UI submissions", `four ${analyzer} reports`, "actual desktop/mobile profiles", "one visible device tab at a time", "equal device tabs and viewport wells", "localized focus and per-frame changes", "bounded DOM evidence and sample timestamps", "same-frame DOM source links", "named diagnostic DOM selectors", "collapsed unavailable coordinates", "keyboard Tip below Diagnostics", "no dimensions subtitle", "carousel pan without selecting", "hidden carousel scrollbars and full timestamps", "independent human annotations", "JSON export", "390px layout", "paired permalink and selected tab reload", "no automatic reuse", "no browser exceptions"] }, null, 2));
   console.log(JSON.stringify(results, null, 2));
 } finally { await browser.close(); }
