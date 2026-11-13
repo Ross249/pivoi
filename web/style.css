@@ -1020,9 +1020,11 @@ select, .advanced select {
 .report-panel .metric:nth-child(3)::before { display: block; }
 .report-panel .inspector { border-inline: 0; border-bottom: 0; overflow: visible; }
 .report-panel .inspector > .panel-heading { padding: var(--shell-space-2) 0; flex-wrap: wrap; gap: var(--shell-space-2); }
-.report-panel .inspector-options { width: auto; gap: var(--shell-space-2); }
+.report-panel .inspector-options { width: auto; max-width: 100%; min-width: 0; gap: var(--shell-space-2); }
 .report-panel .inspector-options .square-button, .overlay-modes { min-height: var(--shell-control-size); height: var(--shell-control-size); }
-.overlay-modes button { flex: 1; width: 5rem; min-height: 100%; }
+.overlay-modes { display: inline-grid; grid-template-columns: repeat(2, 1fr); width: max-content; flex-shrink: 0; }
+.overlay-modes button { width: auto; min-height: 100%; }
+.overlay-tools { display: inline-flex; align-items: center; gap: var(--shell-space-2); }
 .report-panel .inspector-grid { grid-template-columns: minmax(0, 1fr); }
 .report-panel .frame-column { border: 0; padding: var(--shell-space-3) 0 0; }
 .report-panel .frame-well { --well-height: 26rem; height: var(--well-height); min-height: var(--well-height); }
@@ -1031,7 +1033,7 @@ select, .advanced select {
 .report-panel .filmstrip { height: 4.5rem; }
 .report-panel .frame-details { height: 11rem; max-height: 11rem; overflow: auto; padding: var(--shell-space-3) 0; border-top: var(--shell-border-width) solid var(--shell-line); }
 .report-panel .detail-heading { margin-bottom: var(--shell-space-1); }
-.report-panel .report-details { margin-top: auto; padding-top: var(--shell-space-3); }
+.report-panel .report-details { margin-top: 0; padding-top: var(--shell-space-3); }
 .report-panel .timeline-row { grid-template-columns: 6rem minmax(0, 1fr) 2.5rem; gap: var(--shell-space-2); }
 .report-panel .timeline-name { overflow-wrap: anywhere; }
 .diagnostic-content { min-width: 0; }
@@ -1051,7 +1053,6 @@ select, .advanced select {
   .report-heading h2 { font-size: var(--shell-text-small); }
   .report-panel .inspector > .panel-heading h3 { display: none; }
   .report-panel .inspector-options { gap: var(--shell-space-1); }
-  .overlay-modes button { width: 4rem; }
 }
 @media (max-width: 700px) {
   .run-bar { grid-template-columns: minmax(0, 1fr) auto var(--shell-control-size); }
@@ -1060,7 +1061,6 @@ select, .advanced select {
   .report-heading h2 { font-size: var(--shell-text-meta); }
   .report-panel .inspector > .panel-heading h3 { display: block; width: auto; }
   .report-panel .inspector-options { gap: var(--shell-space-2); }
-  .overlay-modes button { width: 4.5rem; }
 }
 @media (max-width: 450px) {
   .run-bar { grid-template-columns: minmax(0, 1fr) var(--shell-control-size); }
