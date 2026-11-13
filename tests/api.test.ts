@@ -1,0 +1,68 @@
+import { afterEach, expect, test } from "bun:test";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { createApi } from "../src/api";
+import { AuditStore } from "../src/store";
+import type { Audit, CaptureResult } from "../src/types";
+
+const directories: string[] = [];
+afterEach(async () => { for (const path of directories.splice(0)) await rm(path, { recursive: true, force: true }); });
+const capture: CaptureResult = { frames: [{ id: "f0", timestampMs: 0, screenshot: "f0.png", width: 100, height: 100, regions: [], labels: [], eventIds: [] }], events: [], finalUrl: "https://8.8.8.8/", durationMs: 1000, viewport: {width:100,height:100}, readyReached: false, warnings: [] };
+async function setup(fail = false) {
+  const parent = join(homedir(), "Downloads/lighthouse-vai/test-temp");
+  await mkdir(parent, { recursive: true });
+  const directory = await mkdtemp(join(parent, "api-"));
+  directories.push(directory);
+  const store = new AuditStore(directory);
+  await store.init();
+  const api = createApi(store, {
+    async capture() { if (fail) throw new Error("Capture failed"); return structuredClone(capture); },
+    async analyze() { return { cls: 0, timelines: [], diagnostics: [], analyzedFrames: 1, model: "test", notes: [] }; },
+  });
+  return {api, store};
+}
+function post(path: string, value: unknown, origin = "http://localhost") {
+  return new Request(`http://localhost${path}`, { method: "POST", headers: { "content-type": "application/json", origin }, body: JSON.stringify(value) });
+}
+async function terminal(store: AuditStore, id: string) {
+  for (let attempt = 0; attempt < 100; attempt++) {
+    const audit = store.get(id)!;
+    if (["complete", "failed"].includes(audit.status)) { await store.save(audit); return audit; }
+    await Bun.sleep(10);
+  }
+  throw new Error("Job did not finish");
+}
+
+test("creates durable audit, streams terminal state, annotates and exports", async () => {
+  const {api, store} = await setup();
+  const response = await api(post("/api/audits", {url:"https://8.8.8.8", analyzer:"heuristic"}));
+  expect(response.status).toBe(202);
+  const created = await response.json() as Audit;
+  expect((await terminal(store, created.id)).status).toBe("complete");
+  const stream = await api(new Request(`http://localhost/api/audits/${created.id}/events`));
+  expect(await stream.text()).toContain('"status":"complete"');
+  const annotation = {frameId:"f0", bbox:{x:1,y:1,width:10,height:10}, note:"my focal point"};
+  const saved = await api(post(`/api/audits/${created.id}/annotations`, annotation));
+  expect(saved.status).toBe(201);
+  const invalid = await api(post(`/api/audits/${created.id}/annotations`, {...annotation, bbox:{x:90,y:0,width:20,height:20}}));
+  expect(invalid.status).toBe(400);
+  const reloaded = new AuditStore(store.directory); await reloaded.init();
+  expect(reloaded.get(created.id)?.annotations).toHaveLength(1);
+  const exported = await api(new Request(`http://localhost/api/audits/${created.id}/report`));
+  expect(exported.headers.get("content-disposition")).toContain("attachment");
+  expect((await exported.json() as Audit).annotations).toHaveLength(1);
+});
+
+test("failed capture reaches a durable failed state", async () => {
+  const {api, store} = await setup(true);
+  const created = await (await api(post("/api/audits", {url:"https://8.8.8.8", analyzer:"heuristic"}))).json() as Audit;
+  expect((await terminal(store, created.id)).error).toBe("Capture failed");
+});
+
+test("rejects cross-origin actions and invalid requests", async () => {
+  const {api} = await setup();
+  expect((await api(post("/api/audits", {}, "https://evil.example"))).status).toBe(403);
+  expect((await api(post("/api/audits", {url:"http://127.0.0.1"}))).status).toBe(400);
+  expect((await api(new Request("http://localhost/api/audits/missing/frames/%2e%2e%2f.env"))).status).toBe(404);
+});
