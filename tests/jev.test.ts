@@ -160,3 +160,46 @@ test("tiny changed candidates send magnified current/previous evidence without e
   expect(result.labels[0].bbox).toEqual(tiny.bbox);
   expect(result.labels[0].localization).toBe("candidate");
 });
+
+test("media boundary crops follow a displaced parent and retain explicit comparison geometry", async () => {
+  const parent: Region = { ...region, id: "canvas", kind: "media", tag: "canvas", bbox: { x: 200, y: 100, width: 200, height: 200 } };
+  const patch: Region = { id: "boundary", parentId: parent.id, type: "visual-region", kind: "image-patch", name: "Color transition", bbox: { x: 250, y: 150, width: 32, height: 96 } };
+  const current = { ...frame, regions: [parent, patch] };
+  const previous = { ...frame, timestampMs: 100, regions: [{ ...parent, bbox: { ...parent.bbox, x: 100, y: 80 } }] };
+  let calls = 0;
+  const result = await scoreWithJev(current, [patch], previous, directory, { apiKey: "test", fetch: async (_url, init) => {
+    calls++;
+    const body = JSON.parse(String(init.body));
+    if (body.questions.score_0) {
+      expect(body.state.elapsedMs).toBe(400);
+      const detail = body.state.detailImages[0];
+      expect(detail.comparison).toBe("parent-relative");
+      expect(detail.previousBounds).toEqual({ x: detail.bounds.x - 100, y: detail.bounds.y - 20, width: detail.bounds.width, height: detail.bounds.height });
+      expect(detail.previousAnchor).toEqual(previous.regions[0].bbox);
+      expect(body.assets[detail.previous].format).toBe("png");
+      return Response.json(response());
+    }
+    const crop = body.state.crops[0];
+    expect(crop.comparison).toBe("parent-relative");
+    expect(crop.previousBounds).toEqual({ x: 150, y: 130, width: 32, height: 96 });
+    expect(body.questions.box_0.instructions).toContain("color-transition boundary");
+    expect(body.questions.box_0.instructions).toContain("current image");
+    expect(body.questions.visible_0.instructions).toContain("gradient transition");
+    return Response.json({ model: "jev-1.14.0", answers: { box_0: { type: "box", box: { left: 0.1, right: 0.5, top: 0.1, bottom: 0.8 }, confidence: 0.91 }, visible_0: { type: "noul", noul: 0.9 } } });
+  } });
+  expect(calls).toBe(2);
+  expect(result.labels[0].localization).toBe("jev-box");
+  expect(result.labels[0].bbox.width).toBeLessThan(patch.bbox.width);
+});
+
+test("media without captured parent identifies its paired crop as a viewport comparison", async () => {
+  const patch: Region = { ...region, type: "visual-region", kind: "image-patch" };
+  await scoreWithJev(frame, [patch], frame, directory, { apiKey: "test", refineLimit: 0, fetch: async (_url, init) => {
+    const body = JSON.parse(String(init.body));
+    const detail = body.state.detailImages[0];
+    expect(detail.comparison).toBe("viewport");
+    expect(detail.previousBounds).toEqual(detail.bounds);
+    expect(detail).not.toHaveProperty("previousAnchor");
+    return Response.json(response());
+  } });
+});

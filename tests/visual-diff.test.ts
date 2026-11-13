@@ -81,3 +81,68 @@ test("adaptive PNG raster preserves tiny changes on desktop and mobile screensho
     }
   } finally { await rm(directory,{recursive:true,force:true}); }
 });
+
+test("soft two-color transitions produce narrow local candidates even without sharp adjacent edges", () => {
+  const image = raster(600, 400);
+  const media = { x: 80, y: 80, width: 440, height: 240 };
+  for (let y = media.y; y < media.y + media.height; y++) for (let x = media.x; x < media.x + media.width; x++) {
+    const mix = Math.max(0, Math.min(1, (x - 250) / 100));
+    const i = (y * image.width + x) * 3;
+    image.data[i] = Math.round(220 - mix * 180);
+    image.data[i + 1] = Math.round(40 + mix * 100);
+    image.data[i + 2] = 100;
+  }
+  const patches = detailPatches(image, media);
+  expect(patches.length).toBeGreaterThan(0);
+  expect(patches.length).toBeLessThanOrEqual(12);
+  expect(patches.some(box => box.x < 300 && box.x + box.width > 300)).toBe(true);
+  expect(patches.every(box => box.width <= 64 && box.height <= 96)).toBe(true);
+  expect(patches.every(box => box.x >= media.x && box.y >= media.y && box.x + box.width <= media.x + media.width && box.y + box.height <= media.y + media.height)).toBe(true);
+});
+
+test("isoluminant chromatic boundaries survive while low-contrast noise and adjacent DOM edges do not", () => {
+  const image = raster(240, 160);
+  for (let y = 0; y < image.height; y++) for (let x = 0; x < image.width; x++) {
+    const i = (y * image.width + x) * 3;
+    image.data.set(x < 120 ? [255, 0, 0] : [0, 76, 0], i);
+  }
+  const patches = detailPatches(image);
+  expect(patches.some(box => box.x < 120 && box.x + box.width > 120 && box.width <= 32)).toBe(true);
+  const noisy = raster(240, 160);
+  for (let i = 0; i < noisy.data.length; i++) noisy.data[i] = 120 + i % 11;
+  expect(detailPatches(noisy)).toEqual([]);
+  const adjacent = raster(240, 160);
+  paint(adjacent, 0, 0, 80, 160);
+  expect(detailPatches(adjacent, { x: 80, y: 0, width: 160, height: 160 })).toEqual([]);
+});
+
+test("media-bound patches translate with their parent instead of the viewport grid", () => {
+  const first = raster(), second = raster();
+  paint(first, 200, 150, 24, 24); paint(second, 232, 170, 24, 24);
+  const before = detailPatches(first, { x: 100, y: 100, width: 240, height: 160 });
+  const after = detailPatches(second, { x: 132, y: 120, width: 240, height: 160 });
+  expect(before.length).toBeGreaterThan(0);
+  expect(after.map(box => ({ ...box, x: box.x - 32, y: box.y - 20 }))).toEqual(before);
+});
+
+test("periodic high-contrast textures cannot disappear between symmetric probes", () => {
+  for (const period of [1, 4]) {
+    const image = raster(160, 160);
+    for (let y = 0; y < image.height; y++) for (let x = 0; x < image.width; x++) {
+      const value = (Math.floor(x / period) + Math.floor(y / period)) % 2 ? 0 : 255;
+      image.data.fill(value, (y * image.width + x) * 3, (y * image.width + x) * 3 + 3);
+    }
+    const patches = detailPatches(image);
+    expect(patches.length).toBeGreaterThan(0);
+    expect(patches.length).toBeLessThanOrEqual(12);
+  }
+});
+
+test("partially offscreen media keeps its boundary patches inside visible captured pixels", () => {
+  const image = raster(240, 160);
+  paint(image, 60, 0, 180, 160, 0);
+  const patches = detailPatches(image, { x: -40, y: -20, width: 160, height: 120 });
+  expect(patches.length).toBeGreaterThan(0);
+  expect(patches.some(box => box.x < 60 && box.x + box.width > 60)).toBe(true);
+  expect(patches.every(box => box.x >= 0 && box.y >= 0 && box.x + box.width <= 120 && box.y + box.height <= 100)).toBe(true);
+});
