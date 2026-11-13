@@ -517,10 +517,22 @@ to {
 .filmstrip {
   display: flex;
   gap: var(--shell-space-2);
-  overflow: auto;
-  padding: var(--shell-space-4) 0 var(--shell-space-1);
-  scrollbar-width: thin;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: var(--shell-space-1);
+  scrollbar-width: none;
+  scroll-snap-type: x mandatory;
+  scroll-padding-inline: var(--shell-space-1);
+  overscroll-behavior-x: contain;
+  cursor: grab;
+  user-select: none;
 }
+.filmstrip::-webkit-scrollbar { display: none; }
+.filmstrip.is-dragging { cursor: grabbing; scroll-snap-type: none; }
+.filmstrip-carousel { display: grid; grid-template-columns: var(--shell-control-size) minmax(0, 1fr) var(--shell-control-size); gap: var(--shell-space-1); align-items: center; margin-top: var(--shell-space-3); }
+.carousel-control { width: var(--shell-control-size); min-height: var(--shell-control-size); color: var(--shell-muted); font-size: var(--shell-text-list); }
+.carousel-control:hover:not(:disabled) { color: var(--shell-foreground); background: var(--shell-hover); }
 .film-frame {
   flex: 0 0 4.75rem;
   display: flex;
@@ -531,7 +543,11 @@ to {
   color: var(--shell-muted);
   font: var(--shell-text-small) var(--mono);
   flex-basis: var(--shell-space-24);
+  scroll-snap-align: start;
+  transition: transform 100ms ease;
 }
+.film-frame:active { transform: scale(0.97); }
+.film-frame > span { line-height: 1.5; white-space: nowrap; }
 .film-frame img {
   width: var(--shell-space-24);
   height: 3.75rem;
@@ -1030,7 +1046,6 @@ select, .advanced select {
 .report-panel .frame-well { --well-height: 26rem; height: var(--well-height); min-height: var(--well-height); }
 .report-panel .frame-stage { width: min(100%, calc(var(--well-height) * var(--frame-ratio, 1))); max-height: var(--well-height); flex: none; }
 .report-panel .frame-stage img { display: block; width: 100%; height: auto; max-height: none; }
-.report-panel .filmstrip { height: 4.5rem; }
 .report-panel .frame-details { height: auto; max-height: none; overflow: visible; padding: var(--shell-space-3) 0; border-top: var(--shell-border-width) solid var(--shell-line); }
 .report-panel .detail-heading { margin-bottom: var(--shell-space-1); }
 .report-panel .report-details { margin-top: 0; padding-top: var(--shell-space-3); }
