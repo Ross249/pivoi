@@ -33,8 +33,9 @@ test("local network is opt-in, excludes metadata, and blocks the API even throug
 test("audit settings are bounded and unknown fields are discarded", () => {
   const config = parseConfig({url:"https://typesafe.ai", analyzer:"heuristic", extra:"discard me"});
   expect(config).not.toHaveProperty("extra");
-  for (const bad of [{ durationMs: 0 }, { durationMs: 100000 }, { topN: 1.5 }, { intervalMs: 0 }, { network: "unsafe" }, { ready: { type: "window-flag", name: "x.y" } }]) {
+  for (const bad of [{ durationMs: 0 }, { durationMs: 240001 }, { topN: 1.5 }, { intervalMs: 0 }, { network: "unsafe" }, { ready: { type: "window-flag", name: "x.y" } }]) {
     expect(() => parseConfig({ ...config, ...bad })).toThrow();
   }
   expect(parseConfig({ url: "localhost:5173/#route", network: "local", analyzer: "heuristic" }).url).toBe("http://localhost:5173/#route");
+  expect(parseConfig({ ...config, durationMs: 240000 }).durationMs).toBe(240000);
 });
