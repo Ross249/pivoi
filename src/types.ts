@@ -1,5 +1,6 @@
 export type Device = "desktop" | "mobile";
 export type AnalyzerMode = "jev" | "heuristic";
+export type NetworkMode = "public" | "local";
 export type ReadyCondition = { type: "timeout" } | { type: "selector"; selector: string } | { type: "window-flag"; name: string };
 export interface AuditConfig {
   url: string;
@@ -8,6 +9,7 @@ export interface AuditConfig {
   intervalMs: number;
   topN: number;
   analyzer: AnalyzerMode;
+  network?: NetworkMode;
   ready: ReadyCondition;
 }
 export interface Box { x: number; y: number; width: number; height: number }
@@ -19,6 +21,8 @@ export interface Region {
   bbox: Box;
   tag?: string;
   text?: string;
+  kind?: "text" | "control" | "media" | "surface" | "image-patch" | "pixel-change";
+  parentId?: string;
 }
 export type SalienceReason = "contrast" | "size" | "position" | "texture" | "motion" | "content" | "other";
 export interface AttentionLabel {
@@ -30,6 +34,15 @@ export interface AttentionLabel {
   score: number;
   reason: SalienceReason;
   source: AnalyzerMode;
+  localization?: "candidate" | "jev-box";
+  localizationConfidence?: number;
+  candidateBbox?: Box;
+}
+export interface VisualChangeRegion {
+  id: string;
+  bbox: Box;
+  changedPixels: number;
+  meanDelta: number;
 }
 export interface SampleFrame {
   id: string;
@@ -42,6 +55,8 @@ export interface SampleFrame {
   eventIds: string[];
   visualChange?: number;
   analysis?: "analyzed" | "skipped";
+  changes?: VisualChangeRegion[];
+  diffResolution?: { width: number; height: number };
 }
 export interface CaptureEvent {
   id: string;
@@ -60,6 +75,10 @@ export interface CaptureResult {
   viewport: { width: number; height: number };
   readyReached: boolean;
   warnings: string[];
+  deviceProfile?: { name: string; userAgent: string; isMobile: boolean; hasTouch: boolean; deviceScaleFactor: number };
+  httpStatus?: number;
+  pageTitle?: string;
+  pageAccess?: "ok" | "http-error" | "challenge";
 }
 export interface LabelTimeline {
   regionId: string;
