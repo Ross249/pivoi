@@ -313,3 +313,99 @@ test("unchanged background cannot conceal a lost tiny feature in a larger held p
   tracker.observe({ ...first, id: "gone", timestampMs: 1000 }, [structuredClone(target)], blank, []);
   expect(tracker.rank([], 1)).toEqual([]);
 });
+
+function coverageScene(): Region[] {
+  return [
+    { ...region("heading"), kind: "text", parentId: "headline", bbox: { x: 0, y: 0, width: 20, height: 12 } },
+    { ...region("news"), kind: "text", parentId: "announcement", bbox: { x: 30, y: 0, width: 20, height: 12 } },
+    { ...region("cookie"), bbox: { x: 0, y: 30, width: 20, height: 12 } },
+    { id: "gradient", name: "Color transition", type: "visual-region", kind: "color-boundary", bbox: { x: 35, y: 30, width: 6, height: 30 } },
+  ];
+}
+const coverageLabels = (items: Region[], boundaryScore = 0.7) => items.map((item, index) => label(item, index === 3 ? boundaryScore : 3.5 - index * 0.5));
+
+test("feature coverage reserves one validated boundary without changing its low Jev score", () => {
+  const tracker = new TemporalAttention(), items = coverageScene();
+  tracker.observe(frame(0, items), items, raster(), []);
+  const selected = tracker.rank(coverageLabels(items), 3);
+  expect(selected.map(item => item.regionId)).toEqual(["heading", "news", "gradient"]);
+  expect(selected[2].score).toBe(0.7);
+  expect(selected[2].attention?.score).toBe(0.7);
+  expect(selected[2].attention?.selection).toBe("feature-coverage");
+  expect(selected.filter(item => item.attention?.selection)).toHaveLength(1);
+});
+
+test("feature coverage leaves Top 1/2 and zero or subthreshold boundary scores unchanged", () => {
+  for (const [topN, score] of [[1, 0.7], [2, 0.7], [3, 0], [3, 0.49]]) {
+    const tracker = new TemporalAttention(), items = coverageScene();
+    tracker.observe(frame(0, items), items, raster(), []);
+    const selected = tracker.rank(coverageLabels(items, score), topN);
+    expect(selected).toHaveLength(topN);
+    expect(selected.some(item => item.regionId === "gradient")).toBe(false);
+    expect(selected.some(item => item.attention?.selection)).toBe(false);
+  }
+  const tracker = new TemporalAttention(), items = coverageScene();
+  tracker.observe(frame(0, items), items, raster(), []);
+  expect(tracker.rank(coverageLabels(items, 0.5), 3).at(-1)?.attention?.selection).toBe("feature-coverage");
+});
+
+test("heuristic scores cannot masquerade as Jev-validated feature coverage", () => {
+  const tracker = new TemporalAttention(), items = coverageScene();
+  tracker.observe(frame(0, items), items, raster(), []);
+  const labels = coverageLabels(items).map(item => ({ ...item, source: "heuristic" as const }));
+  const selected = tracker.rank(labels, 3);
+  expect(selected.some(item => item.regionId === "gradient")).toBe(false);
+  expect(selected.some(item => item.attention?.selection)).toBe(false);
+});
+
+test("coverage provenance stays honest while a held boundary persists and a newer boundary replaces it", () => {
+  const tracker = new TemporalAttention(), items = coverageScene();
+  tracker.observe(frame(0, items), items, raster(), []);
+  tracker.rank(coverageLabels(items), 3);
+  tracker.observe(frame(2000, items), items, raster(), []);
+  const held = tracker.rank(coverageLabels(items).slice(0, 3), 3).find(item => item.regionId === "gradient")!;
+  expect(held.attention?.selection).toBe("feature-coverage");
+  expect(held.tracking).toEqual({ mode: "held", sourceFrameId: "0", sourceTimestampMs: 0 });
+  expect(held.score).toBe(0.7);
+  const newer: Region = { ...items[3], id: "new-gradient", bbox: { x: 50, y: 30, width: 6, height: 30 } };
+  const next = [...items, newer];
+  tracker.observe(frame(4000, next), next, raster(), []);
+  const replaced = tracker.rank([...coverageLabels(items).slice(0, 3), label(newer, 0.6)], 3);
+  expect(replaced).toHaveLength(3);
+  expect(replaced.some(item => item.regionId === "gradient")).toBe(false);
+  const selected = replaced.find(item => item.regionId === "new-gradient")!;
+  expect(selected.attention?.selection).toBe("feature-coverage");
+  expect(selected.tracking).toBeUndefined();
+  expect(selected.score).toBe(0.6);
+});
+
+test("ordinary ranking clears a stale feature-coverage selection basis", () => {
+  const tracker = new TemporalAttention(), items = coverageScene();
+  tracker.observe(frame(0, items), items, raster(), []);
+  expect(tracker.rank(coverageLabels(items), 3).at(-1)?.attention?.selection).toBe("feature-coverage");
+  tracker.observe(frame(1000, items), items, raster(), []);
+  const selected = tracker.rank(coverageLabels(items, 3.9), 3);
+  expect(selected[0].regionId).toBe("gradient");
+  expect(selected[0].attention?.selection).toBeUndefined();
+  expect(selected.filter(item => item.regionId === "gradient")).toHaveLength(1);
+});
+
+test("coverage replaces an overlapping candidate without producing duplicate overlays", () => {
+  const tracker = new TemporalAttention(), items = coverageScene();
+  items[3].bbox = { ...items[2].bbox };
+  tracker.observe(frame(0, items), items, raster(), []);
+  const selected = tracker.rank(coverageLabels(items), 3);
+  expect(selected).toHaveLength(3);
+  expect(selected.map(item => item.regionId)).toEqual(["heading", "news", "gradient"]);
+  expect(selected[2].attention?.selection).toBe("feature-coverage");
+});
+
+test("coverage skips a boundary that would duplicate multiple retained overlays", () => {
+  const tracker = new TemporalAttention(), items = coverageScene();
+  items[1].bbox = { x: 5, y: 0, width: 20, height: 12 };
+  items[3].bbox = { x: 2.5, y: 0, width: 20, height: 12 };
+  tracker.observe(frame(0, items), items, raster(), []);
+  const selected = tracker.rank(coverageLabels(items), 3);
+  expect(selected.map(item => item.regionId)).toEqual(["heading", "news", "cookie"]);
+  expect(selected.some(item => item.attention?.selection)).toBe(false);
+});

@@ -245,6 +245,25 @@ export class TemporalAttention {
       add(incumbent ?? entry);
     }
     for (const entry of ranked) add(entry);
+    // Top N >= 3 keeps one model-validated color boundary inspectable even
+    // when global prominence favors text and controls. This is coverage, not
+    // a change to the model's score, and its selection basis is explicit.
+    const boundary = (entry: ActiveLabel) => this.observedRegions.get(entry.label.regionId)?.kind === "color-boundary";
+    if (topN >= 3 && !selected.some(boundary)) {
+      for (const feature of ranked.filter(entry => boundary(entry) && entry.label.source === "jev" && entry.label.score >= 0.5)) {
+        const duplicates = (entry: ActiveLabel) => entry.label.regionId === feature.label.regionId || intersectionOverUnion(entry.label.bbox, feature.label.bbox) > 0.7;
+        if (selected.length < topN && !selected.some(duplicates)) selected.push(feature);
+        else {
+          const replaceable = selected.map((entry, index) => ({ entry, index }))
+            .filter(({ index }) => !selected.some((entry, otherIndex) => otherIndex !== index && duplicates(entry)))
+            .sort((a, b) => priority(a.entry) - priority(b.entry) || b.index - a.index)[0];
+          if (!replaceable) continue;
+          selected.splice(replaceable.index, 1, feature);
+        }
+        feature.label.attention!.selection = "feature-coverage";
+        break;
+      }
+    }
     this.activeIds = selected.map(({ label }) => label.regionId);
     this.activeLabels = new Map(selected.map(entry => [entry.label.regionId, structuredClone(entry)]));
     // A scored tail candidate may have been beyond the history budget during
