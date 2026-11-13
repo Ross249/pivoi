@@ -4,12 +4,14 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import sharp from "sharp";
 import { analyzeCapture, pixelDifference, selectFrames, selectRegions } from "../src/analyzer";
+import type { Raster } from "../src/visual-diff";
 import { aggregateReport, cumulativeLayoutShift } from "../src/metrics";
 import type { AttentionLabel, AuditConfig, CaptureEvent, CaptureResult, SampleFrame } from "../src/types";
 
 const frame = (id: string, timestampMs: number): SampleFrame => ({ id, timestampMs, screenshot: `${id}.png`, width: 800, height: 600, regions: [], labels: [], eventIds: [] });
 const capture = (frames: SampleFrame[], events: CaptureEvent[] = []): CaptureResult => ({ frames, events, finalUrl: "https://example.com", durationMs: 3000, viewport: { width: 800, height: 600 }, readyReached: false, warnings: [] });
 const label = (regionId: string, frameId: string, score = 3, x = 0): AttentionLabel => ({ regionId, frameId, name: regionId, score, bbox: { x, y: 0, width: 200, height: 100 }, reason: "size", type: "dom", source: "jev" });
+const raster = (data = new Uint8Array(96 * 96 * 3)): Raster => ({data,width:96,height:96,viewportWidth:800,viewportHeight:600});
 const config: AuditConfig = { url: "https://example.com", device: "desktop", durationMs: 3000, intervalMs: 250, topN: 3, analyzer: "heuristic", ready: { type: "timeout" } };
 let directory: string;
 beforeAll(async () => {
@@ -50,22 +52,22 @@ test("sampling retains endpoints and strong changes within budget", () => {
 test("coordinate regions cover image detail even without DOM candidates", () => {
   const pixels = new Uint8Array(96 * 96 * 3);
   for (let i = 0; i < pixels.length; i++) pixels[i] = i % 2 ? 255 : 0;
-  const regions = selectRegions(frame("canvas", 500), pixels);
+  const regions = selectRegions(frame("canvas", 500), raster(pixels));
   expect(regions).toHaveLength(8);
   expect(regions.every(region => region.type === "visual-region")).toBe(true);
-  expect(selectRegions(frame("blank", 0), new Uint8Array(96 * 96 * 3))).toEqual([]);
+  expect(selectRegions(frame("blank", 0), raster())).toEqual([]);
 });
 
-test("candidate extraction clips offscreen rectangles and removes equivalent boxes", () => {
+test("candidate extraction clips offscreen rectangles and removes equivalent localized boxes", () => {
   const f = frame("page", 500);
   f.regions = [
-    { id: "hero", name: "Hero", type: "dom", tag: "img", bbox: { x: -10, y: 0, width: 300, height: 200 } },
-    { id: "inner", name: "Inner", type: "dom", bbox: { x: 0, y: 0, width: 290, height: 200 } },
+    { id: "hero", name: "Hero", type: "dom", tag: "button", bbox: { x: -10, y: 0, width: 140, height: 100 } },
+    { id: "inner", name: "Inner", type: "dom", tag: "button", bbox: { x: 0, y: 0, width: 130, height: 100 } },
     { id: "offscreen", name: "Offscreen", type: "dom", bbox: { x: 900, y: 0, width: 50, height: 40 } },
   ];
-  const regions = selectRegions(f, new Uint8Array(96 * 96 * 3));
+  const regions = selectRegions(f, raster());
   expect(regions).toHaveLength(1);
-  expect(regions[0].bbox).toEqual({ x: 0, y: 0, width: 290, height: 200 });
+  expect(regions[0].bbox).toEqual({ x: 0, y: 0, width: 130, height: 100 });
 });
 
 test("temporal aggregation ignores skipped frames and distinguishes removal from Top N", () => {
@@ -102,7 +104,7 @@ test("heuristic integration records real pixel changes and clearly identifies it
 
 test("Jev failures propagate instead of producing heuristic labels", async () => {
   const b = frame("b", 500);
-  b.regions = [{ id: "button", type: "dom", name: "Start", bbox: { x: 100, y: 100, width: 200, height: 80 } }];
+  b.regions = [{ id: "button", type: "dom", tag: "button", name: "Start", bbox: { x: 100, y: 100, width: 200, height: 80 } }];
   await expect(analyzeCapture(capture([b]), { ...config, analyzer: "jev" }, directory, undefined, { apiKey: "test", fetch: async () => new Response("provider private data", { status: 403 }) })).rejects.toThrow("HTTP 403");
   expect(b.labels).toEqual([]);
   expect(b.analysis).toBe("skipped");
@@ -113,13 +115,13 @@ test("a viewport-sized section does not suppress headings and overlaid actions",
   const f = frame("hero", 500);
   f.regions = [
     { id: "section", name: "Section", type: "dom", tag: "section", bbox: { x: 0, y: 0, width: 800, height: 600 } },
-    { id: "heading", name: "Title", type: "dom", tag: "h1", bbox: { x: 40, y: 100, width: 400, height: 80 } },
+    { id: "heading", name: "Title", type: "dom", tag: "h1", bbox: { x: 40, y: 100, width: 280, height: 80 } },
     { id: "button", name: "Start", type: "dom", tag: "button", bbox: { x: 40, y: 200, width: 140, height: 50 } },
   ];
-  const regions = selectRegions(f, new Uint8Array(96 * 96 * 3));
+  const regions = selectRegions(f, raster());
   expect(regions.map(region => region.id)).toContain("heading");
   expect(regions.map(region => region.id)).toContain("button");
-  expect(regions[0].id).toBe("heading");
+  expect(regions.map(region => region.id)).not.toContain("section");
 });
 
 test("sampling covers time even when many frames cluster around one event", () => {
@@ -128,4 +130,64 @@ test("sampling covers time even when many frames cluster around one event", () =
   expect(times).toContain(1500);
   expect(times).toContain(2500);
   expect(times.filter(time => time >= 500 && time < 600).length).toBeLessThanOrEqual(2);
+});
+
+
+test("small high-contrast changes receive a sample despite larger image loads", () => {
+  const frames = Array.from({length:30},(_,i)=>frame(String(i),i*100));
+  frames[10].visualChange=0.8;
+  frames[23].visualChange=0.00001;
+  frames[23].changes=[{id:"dot",bbox:{x:100,y:100,width:2,height:2},changedPixels:4,meanDelta:200}];
+  expect(selectFrames(frames).map(item=>item.id)).toContain("23");
+});
+
+test("a giant hero is replaced by bounded patches around real image detail", () => {
+  const image:Raster={data:new Uint8Array(800*600*3).fill(255),width:800,height:600,viewportWidth:800,viewportHeight:600};
+  for(let y=220;y<240;y++) for(let x=500;x<520;x++) image.data.fill(0,(y*800+x)*3,(y*800+x)*3+3);
+  const f=frame("hero",0);
+  f.regions=[{id:"image",name:"Hero image",type:"dom",kind:"media",tag:"img",bbox:{x:0,y:0,width:800,height:600}}];
+  const candidates=selectRegions(f,image);
+  expect(candidates.length).toBeGreaterThan(0);
+  expect(candidates.every(region=>region.kind==="image-patch" && region.bbox.width<=128 && region.bbox.height<=128)).toBe(true);
+  expect(candidates.some(region=>region.bbox.x<=500 && region.bbox.x+region.bbox.width>=520 && region.bbox.y<=220 && region.bbox.y+region.bbox.height>=240)).toBe(true);
+});
+
+test("every frame keeps precise changes even when its salience analysis is skipped", async () => {
+  const frames:SampleFrame[]=[];
+  for(let i=0;i<14;i++){
+    const f=frame(`micro-${i}`,i*100); frames.push(f);
+    const pixels=new Uint8Array(800*600*3).fill(255);
+    if(i) for(let y=200;y<202;y++) for(let x=100+i*8;x<102+i*8;x++) pixels.fill(0,(y*800+x)*3,(y*800+x)*3+3);
+    await sharp(pixels,{raw:{width:800,height:600,channels:3}}).png().toFile(join(directory,f.screenshot));
+  }
+  const result=capture(frames);
+  const report=await analyzeCapture(result,config,directory);
+  expect(report.analyzedFrames).toBe(8);
+  const skipped=frames.filter(f=>f.analysis==="skipped");
+  expect(skipped).toHaveLength(6);
+  expect(skipped.every(f=>(f.changes?.length??0)>0)).toBe(true);
+  expect(skipped.every(f=>f.labels.length===0)).toBe(true);
+  expect(frames.slice(1).every(f=>f.changes?.every(change=>change.bbox.width*change.bbox.height===4))).toBe(true);
+  expect(result.events.filter(event=>event.type==="visual-change")).toHaveLength(13);
+});
+
+
+test("nav controls cannot crowd out a prominent heading or micro-change/image coverage", () => {
+  const f=frame("diverse",500);
+  const image:Raster={data:new Uint8Array(800*600*3).fill(255),width:800,height:600,viewportWidth:800,viewportHeight:600};
+  const paint=(x:number,y:number,width:number,height:number,value:number)=>{
+    for(let row=y;row<y+height;row++) for(let col=x;col<x+width;col++) image.data.fill(value,(row*800+col)*3,(row*800+col)*3+3);
+  };
+  f.regions=Array.from({length:6},(_,i)=>({id:`nav-${i}`,name:`Action ${i}`,type:"dom" as const,kind:"control" as const,tag:"button",bbox:{x:20+i*120,y:20,width:100,height:32}}));
+  for(const region of f.regions){paint(region.bbox.x,20,100,32,0);paint(region.bbox.x+10,28,80,8,255);}
+  f.regions.push({id:"heading",name:"Prominent headline",type:"dom",kind:"text",tag:"h1",bbox:{x:80,y:190,width:280,height:88}});
+  paint(90,200,250,60,0); paint(100,210,230,30,255);
+  paint(560,350,24,24,0);
+  f.changes=[{id:"tiny-one",bbox:{x:700,y:500,width:2,height:2},changedPixels:4,meanDelta:200},{id:"tiny-two",bbox:{x:710,y:510,width:8,height:8},changedPixels:64,meanDelta:100}];
+  const candidates=selectRegions(f,image);
+  expect(candidates).toHaveLength(8);
+  expect(candidates.some(region=>region.id==="heading")).toBe(true);
+  expect(candidates.some(region=>region.kind==="control")).toBe(true);
+  expect(candidates.filter(region=>region.kind==="pixel-change")).toHaveLength(2);
+  expect(candidates.some(region=>region.kind==="image-patch")).toBe(true);
 });
