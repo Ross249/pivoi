@@ -50,7 +50,7 @@ export async function capturePage(config: AuditConfig, outputDir: string, onProg
   let eventLimitReached = false;
   let navigationError: string | undefined;
   let httpStatus: number | undefined;
-  const proxy = await startEgressProxy(() => warnings.add("A redirect or network connection outside the chosen network mode, to the audit server, or a plaintext WebSocket was blocked."), policy);
+  const proxy = await startEgressProxy(() => warnings.add("A redirect or network connection outside the chosen network mode, to the audit server, or using an unsupported protocol was blocked."), policy);
   let browser: Browser | undefined;
   try {
     browser = await chromium.launch({ headless: true, timeout: 20_000,

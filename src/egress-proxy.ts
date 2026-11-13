@@ -61,6 +61,47 @@ export async function startEgressProxy(onBlocked: () => void = () => {}, policy:
     remote.once("close", () => client.destroy());
     client.once("close", () => remote.destroy());
   };
+  const upgrade = async (incoming: IncomingMessage, client: Duplex, clientHead: Buffer) => {
+    let target: Awaited<ReturnType<typeof resolveTarget>>;
+    try {
+      if (incoming.method !== "GET" || incoming.headers.upgrade?.toLowerCase() !== "websocket") throw new Error("Only WebSocket upgrades are supported.");
+      target = await resolveTarget((incoming.url ?? "").replace(/^ws:/, "http:"), policy);
+      if (target.url.protocol !== "http:") throw new Error("Encrypted sockets must use CONNECT.");
+    } catch { onBlocked(); client.end("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n"); return; }
+    if (client.destroyed) return;
+    const headers: IncomingHttpHeaders = { ...incoming.headers, host: target.url.host, connection: "Upgrade", upgrade: "websocket" };
+    delete headers["proxy-connection"];
+    delete headers["proxy-authorization"];
+    const upstream = request({ hostname: target.address, port: Number(target.url.port) || 80,
+      path: target.url.pathname + target.url.search, method: "GET", headers, timeout: 20_000 });
+    upstream.on("socket", track);
+    upstream.on("timeout", () => upstream.destroy());
+    upstream.on("error", () => client.destroy());
+    upstream.once("upgrade", (response, socket, serverHead) => {
+      const remote = track(socket);
+      if (client.destroyed) { remote.destroy(); return; }
+      // Preserve all handshake headers, including negotiated subprotocols and
+      // extensions, rather than constructing a partial WebSocket handshake.
+      const responseHeaders: string[] = [];
+      for (let index = 0; index < response.rawHeaders.length; index += 2) responseHeaders.push(`${response.rawHeaders[index]}: ${response.rawHeaders[index + 1]}`);
+      client.write(`HTTP/1.1 ${response.statusCode} ${response.statusMessage ?? "Switching Protocols"}\r\n${responseHeaders.join("\r\n")}\r\n\r\n`);
+      if (serverHead.length) client.write(serverHead);
+      if (clientHead.length) remote.write(clientHead);
+      remote.pipe(client);
+      client.pipe(remote);
+      remote.once("error", () => client.destroy());
+      remote.once("close", () => client.destroy());
+      client.once("close", () => remote.destroy());
+    });
+    upstream.once("response", response => {
+      // A rejected upgrade does not create a tunnel. In particular, this path
+      // never follows an upstream redirect outside the destination policy.
+      response.resume();
+      client.end(`HTTP/1.1 ${response.statusCode ?? 502} WebSocket upgrade rejected\r\nConnection: close\r\n\r\n`);
+    });
+    client.once("close", () => upstream.destroy());
+    upstream.end();
+  };
   const server = createServer((incoming, response) => {
     void forward(incoming, response).catch(() => response.destroy());
   });
@@ -72,9 +113,7 @@ export async function startEgressProxy(onBlocked: () => void = () => {}, policy:
   server.on("connect", (incoming, client, head) => {
     void tunnel(incoming, client, head).catch(() => client.destroy());
   });
-  // Plaintext WS upgrades are not needed for the initial-load MVP. WSS stays
-  // inside a destination-validated TLS tunnel.
-  server.on("upgrade", (_incoming, socket) => { onBlocked(); socket.end("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n"); });
+  server.on("upgrade", (incoming, socket, head) => { void upgrade(incoming, socket, head).catch(() => socket.destroy()); });
   server.on("clientError", (_error, socket) => socket.destroy());
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);

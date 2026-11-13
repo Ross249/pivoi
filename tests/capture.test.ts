@@ -180,4 +180,21 @@ describe("fresh browser capture", () => {
     expect(regions.some(region => region.selector === "#late" && region.kind === "text")).toBe(true);
     expect(regions.some(region => region.kind === "control")).toBe(true);
   }, 15_000);
+
+  test("local WebSockets complete a real handshake and render live data", async () => {
+    let upgrades = 0;
+    const site = Bun.serve({ hostname: "127.0.0.1", port: 0,
+      fetch(request, server) {
+        if (new URL(request.url).pathname === "/live") { upgrades++; if (server.upgrade(request)) return; }
+        return new Response(`<h1 id="live">Connecting</h1><script>const ws=new WebSocket('ws://'+location.host+'/live');ws.onmessage=e=>{document.querySelector('h1').textContent=e.data;window.appReady=true}</script>`, { headers: { "content-type": "text/html" } });
+      },
+      websocket: { open(socket) { socket.send("Live connected"); }, message() {} },
+    });
+    try {
+      const result = await capturePage({ ...config, url: site.url.href, durationMs: 3000, network: "local", ready: { type: "window-flag", name: "appReady" } }, join(directory, "websocket"));
+      expect(upgrades).toBe(1);
+      expect(result.readyReached).toBe(true);
+      expect(result.frames.at(-1)!.regions.some(region => region.name === "Live connected")).toBe(true);
+    } finally { site.stop(true); }
+  }, 15_000);
 });
