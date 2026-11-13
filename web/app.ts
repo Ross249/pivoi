@@ -76,7 +76,7 @@ function screenshot(audit: Audit, frame: SampleFrame): string {
 function updateMethodNote(): void {
   $("method-note").textContent = field("analyzer").value === "jev"
     ? "Jev sends selected screenshots and region metadata to TypeSafe's API."
-    : "Local geometry only. No screenshots are sent to Jev.";
+    : "Local contrast and changes. No screenshots are sent to Jev.";
 }
 
 function updateReadyField(): void {
@@ -270,7 +270,7 @@ function renderReport(audit: Audit): void {
     "Focus scores are experimental prominence ratings from 0 to 4, not eye-tracking measurements. Changes are local image differences from the previous captured frame.",
     `Analyzer: ${audit.config.analyzer}. Recorded: ${created.toLocaleString()}. URL: ${audit.config.url}.`,
   ]);
-  if (audit.config.analyzer === "heuristic") notes.add("Heuristic labels use local geometry, without Jev.");
+  if (audit.config.analyzer === "heuristic") notes.add("Heuristic labels use local contrast and changes, without Jev.");
   $("report-notes").replaceChildren(...[...notes].map(note => element("li", "", note)));
   if (report?.model) $("report-notes").append(element("li", "", `Analysis model: ${report.model}`));
   selectFrame(frameIndex);
@@ -350,7 +350,7 @@ function renderFrameDetails(frame: SampleFrame): void {
     button.style.setProperty("--label-color", color(label.regionId));
     const name = element("span", "label-name", label.name);
     const region = frame.regions.find(candidate => candidate.id === label.regionId);
-    button.title = `${label.name} · ${label.score.toFixed(1)}/4 · ${label.reason} · ${label.source}${region?.selector ? ` · ${region.selector}` : ""}`;
+    button.title = `${label.name} · ${label.localization === "jev-box" ? "candidate score " : ""}${label.score.toFixed(1)}/4 · ${label.reason} · ${label.source}${region?.selector ? ` · ${region.selector}` : ""}`;
     button.setAttribute("aria-label", button.title);
     button.setAttribute("aria-expanded", String(selected));
     button.append(element("span", "rank-dot", String(index + 1)), name, element("span", "score", String(Number(label.score.toFixed(1)))));
@@ -403,7 +403,7 @@ function renderOverlay(frame: SampleFrame): void {
       box.style.setProperty("--label-color", color(label.regionId));
       box.classList.toggle("selected", selectedRegion === label.regionId);
       box.classList.toggle("candidate-box", label.localization !== "jev-box");
-      box.title = `${label.name} · ${label.score.toFixed(1)}/4 · ${label.reason} · ${label.source}${label.localization === "jev-box" ? " · localized" : " · candidate region"}`;
+      box.title = `${label.name} · ${label.localization === "jev-box" ? "candidate score " : ""}${label.score.toFixed(1)}/4 · ${label.reason} · ${label.source}${label.localization === "jev-box" ? " · localized" : " · candidate region"}`;
       box.setAttribute("aria-label", box.title);
       box.append(element("span", "label-badge", String(index + 1)));
       placeBox(box, label.bbox, frame);
