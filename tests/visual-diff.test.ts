@@ -234,3 +234,14 @@ test("transition metadata distinguishes a broad smooth ramp from a hard two-colo
   expect(colorBoundaryPatches(soft, { x: NaN, y: 0, width: 100, height: 100 })).toEqual([]);
   expect(colorBoundaryPatches(soft, { x: 0, y: 0, width: 0, height: 100 })).toEqual([]);
 });
+
+test("trimming cannot turn distant color evidence into a false boundary on a uniform center", () => {
+  // Two colors flank a neutral occluder. A tiny solid pink square is visible
+  // in its center. A broad probe sees both colors, but its trimmed 16px box
+  // contains only the pink square and grey; it must not become a color label.
+  const image = colors(raster(320, 160), (x, y) => {
+    if (x < 130 || (x >= 152 && x < 168 && y >= 72 && y < 88)) return [240, 60, 130];
+    return x >= 190 ? [40, 180, 220] : [220, 220, 220];
+  });
+  expect(colorBoundaryPatches(image)).toEqual([]);
+});

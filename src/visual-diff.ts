@@ -287,6 +287,14 @@ export function colorBoundaryPatches(raster: Raster, bounds?: Box): ColorBoundar
       if (along > 16) along = Math.max(16, along / 2); else narrow = Math.max(16, narrow / 2);
       bbox = box();
     }
+    // The final displayed rectangle, not only its wider supporting probe,
+    // must still contain a meaningful transition after clipping or trimming.
+    const centerX = Math.round(candidate.x / sx), centerY = Math.round(candidate.y / sy);
+    const localX = Math.min(centerX - Math.ceil(bbox.x / sx), Math.floor((bbox.x + bbox.width) / sx) - centerX);
+    const localY = Math.min(centerY - Math.ceil(bbox.y / sy), Math.floor((bbox.y + bbox.height) / sy) - centerY);
+    if (localX < 2 || localY < 2) continue;
+    const local = probe(centerX, centerY, localX, localY, candidate.horizontal);
+    if (!local || local.contrast < 12 || local.coherence < 0.8 || local.agreeing < 2 || local.contrast < local.spread * 0.65) continue;
     if (patches.some(patch => intersectionOverUnion(patch.bbox, bbox) >= 0.1 || Math.hypot(patch.bbox.x + patch.bbox.width / 2 - candidate.x, patch.bbox.y + patch.bbox.height / 2 - candidate.y) < 96)) continue;
     patches.push({ bbox, strength: candidate.strength, scale: candidate.radius, smoothness: candidate.smoothness });
     if (patches.length === 12) break;
