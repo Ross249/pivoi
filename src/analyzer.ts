@@ -2,6 +2,7 @@ import { join } from "node:path";
 import { TemporalAttention } from "./attention";
 import { scoreWithJev, type JevOptions } from "./jev";
 import { aggregateReport } from "./metrics";
+import { domSourceMatch, resolveDomSource } from "./dom-source";
 import { detectChanges, detailPatches, intersectionOverUnion, readRaster, type Raster } from "./visual-diff";
 import type { AttentionLabel, AuditConfig, Box, CaptureResult, CaptureEvent, ProgressCallback, Region, SampleFrame } from "./types";
 
@@ -126,7 +127,7 @@ export function selectRegions(frame: SampleFrame, raster: Raster, tracker?: Temp
   retained.filter(region => !selected.some(item => duplicate(item, region))).slice(0, 2).forEach(add);
   patches.slice(0, 2).forEach(add);
   [...renewed, ...preferred.slice(2), ...changes.slice(2), ...patches.slice(2)].forEach(add);
-  return selected;
+  return selected.map(region => ({ ...region, domSource: domSourceMatch(resolveDomSource(frame, region)) }));
 }
 
 function heuristicLabels(frame: SampleFrame, candidates: Region[], raster: Raster): AttentionLabel[] {
@@ -147,7 +148,8 @@ export async function analyzeCapture(capture: CaptureResult, config: AuditConfig
     frame.eventIds = frame.eventIds.filter(id => !id.startsWith("visual-change-"));
     const raster = await readRaster(join(outputDir, frame.screenshot), frame);
     const changes = previousRaster ? detectChanges(previousRaster, raster, previousFrame?.changes) : { fraction: 0, regions: [] };
-    frame.visualChange = changes.fraction; frame.changes = changes.regions;
+    frame.visualChange = changes.fraction;
+    frame.changes = changes.regions.map(change => ({ ...change, domSource: domSourceMatch(resolveDomSource(frame, change)) }));
     frame.diffResolution = { width: raster.width, height: raster.height };
     if (changes.regions.length) {
       const id = `visual-change-${frame.id}`;
@@ -185,7 +187,7 @@ export async function analyzeCapture(capture: CaptureResult, config: AuditConfig
   const report = aggregateReport(capture, selected, model);
   report.notes.push("Every recorded frame retains local RGB changes measured at up to 1024 pixels per side (12/255 channel threshold), even when not selected for Jev. Dense changes are grouped into bounded local regions.");
   report.notes.push("Prominence scores describe candidateBbox in the original viewport. Jev Box localizes a feature within it; that feature is not independently rescored. Jev Box uses zoomed crops and a presence/confidence gate of 0.5; this application threshold is experimental. Candidate bounds are retained when refinement is unavailable or unsupported.");
-  report.notes.push("Top N ranks active attention (raw prominence × elapsed-time decay). Unchanged candidates have a 2-second half-life; measured pixel, DOM, or geometry changes renew attention. Evidence compares consecutive analyzed samples; running animation alone does not imply visible motion. Candidate history is bounded to 256 regions.");
+  report.notes.push("Top N ranks active attention (raw prominence × elapsed-time decay). Unchanged candidates have a 2-second half-life; measured pixel or geometry changes renew attention. DOM signatures classify visible changes. Evidence compares consecutive analyzed samples; running animation alone does not imply visible motion. Candidate history is bounded to 256 regions.");
   report.notes.push(...warnings);
   if (config.analyzer === "heuristic") report.notes.unshift("Heuristic mode ranks local pixel contrast and changes without interpreting content or calling Jev.");
   return report;

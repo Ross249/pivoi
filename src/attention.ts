@@ -105,6 +105,7 @@ export class TemporalAttention {
       if (geometryChanged) evidence.push("displacement");
       const parent = region.parentId && frame.regions.find(item => item.id === region.parentId);
       const captured = region.capture ?? (parent ? parent.capture : undefined);
+      if (captured) region.capture = captured;
       const priorCaptured = old?.region.capture;
       const signatureChanged = !!old && !!captured && !!priorCaptured && captured.visualSignature !== priorCaptured.visualSignature;
       const textChanged = !!old && (region.text !== old.region.text || (region.type === "dom" && region.name !== old.region.name));

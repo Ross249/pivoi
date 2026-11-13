@@ -4,7 +4,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import sharp from "sharp";
 import { analyzeCapture, pixelDifference, selectFrames, selectRegions } from "../src/analyzer";
-import type { Raster } from "../src/visual-diff";
+import { readRaster, type Raster } from "../src/visual-diff";
 import { aggregateReport, cumulativeLayoutShift } from "../src/metrics";
 import type { AttentionLabel, AuditConfig, CaptureEvent, CaptureResult, SampleFrame } from "../src/types";
 
@@ -241,4 +241,44 @@ test("Jev compares consecutive analyzed samples and detects changes hidden by sk
   const analyzed = frames.filter(f => f.analysis === "analyzed");
   expect(elapsed).toEqual(analyzed.slice(1).map((f, index) => f.timestampMs - analyzed[index].timestampMs));
   expect(frames.filter(f => f.analysis === "skipped").every(f => f.labels.length === 0)).toBe(true);
+});
+
+test("analysis links 2px changes and visual patches to recorded DOM evidence without changing bounds", async () => {
+  const first = frame("dom-source-before", 0), next = frame("dom-source-after", 500);
+  const pixels = new Uint8Array(800 * 600 * 3).fill(255);
+  await sharp(pixels, { raw: { width: 800, height: 600, channels: 3 } }).png().toFile(join(directory, first.screenshot));
+  for (let y = 100; y < 102; y++) for (let x = 100; x < 102; x++) pixels.fill(0, (y * 800 + x) * 3, (y * 800 + x) * 3 + 3);
+  await sharp(pixels, { raw: { width: 800, height: 600, channels: 3 } }).png().toFile(join(directory, next.screenshot));
+  next.domTimestampMs = 510;
+  next.domSources = [{ id: "status", tag: "span", name: "Status", selector: "#status", snippet: '<span id="status">Ready</span>',
+    bbox: { x: 98, y: 98, width: 30, height: 20 }, points: [{ x: 101, y: 101 }] }];
+  const sourceBefore = structuredClone(next.domSources);
+  await analyzeCapture(capture([first, next]), config, directory);
+  expect(next.changes).toHaveLength(1);
+  expect(next.changes![0].bbox).toEqual({ x: 100, y: 100, width: 2, height: 2 });
+  expect(next.changes![0].domSource).toEqual({ sourceId: "status", evidence: "hit-test", coverage: 1 });
+  expect(next.regions.find(region => region.kind === "pixel-change")?.domSource).toEqual(next.changes![0].domSource);
+  const patches = selectRegions({ ...next, changes: [] }, await readRaster(join(directory, next.screenshot), next));
+  expect(patches.some(region => region.kind === "image-patch" && region.domSource?.sourceId === "status")).toBe(true);
+  expect(next.regions.every(region => region.bbox.width <= 128 && region.bbox.height <= 128)).toBe(true);
+  expect(next.domSources).toEqual(sourceBefore);
+  expect(next.domTimestampMs).toBe(510);
+  expect(next.regions.every(region => !region.snippet)).toBe(true);
+});
+
+test("DOM association runs on every measured frame even when salience is skipped", async () => {
+  const frames: SampleFrame[] = [];
+  for (let index = 0; index < 11; index++) {
+    const f = frame(`source-skipped-${index}`, index * 100); frames.push(f);
+    const pixels = new Uint8Array(800 * 600 * 3).fill(255);
+    if (index % 2) for (let y = 100; y < 102; y++) for (let x = 100; x < 102; x++) pixels.fill(0, (y * 800 + x) * 3, (y * 800 + x) * 3 + 3);
+    await sharp(pixels, { raw: { width: 800, height: 600, channels: 3 } }).png().toFile(join(directory, f.screenshot));
+    f.domSources = [{ id: "canvas", name: "Animated canvas", selector: "#canvas", tag: "canvas", bbox: { x: 0, y: 0, width: 800, height: 600 }, points: [{ x: 101, y: 101 }] }];
+  }
+  await analyzeCapture(capture(frames), config, directory);
+  const skipped = frames.filter(f => f.analysis === "skipped");
+  expect(skipped).toHaveLength(3);
+  expect(skipped.every(f => f.labels.length === 0 && f.changes?.length === 1)).toBe(true);
+  expect(skipped.every(f => f.changes?.[0].domSource?.sourceId === "canvas")).toBe(true);
+  expect(frames.slice(1).every(f => f.changes?.[0].bbox.width === 2 && f.changes[0].bbox.height === 2)).toBe(true);
 });

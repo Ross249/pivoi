@@ -1,9 +1,9 @@
-import type { CaptureEvent, ReadyCondition, Region } from "./types";
+import type { CaptureEvent, DomSource, ReadyCondition, Region } from "./types";
 
 export interface BrowserCaptureEvent extends Omit<CaptureEvent, "id" | "timestampMs"> {
   epochMs: number;
 }
-export interface BrowserSnapshot { regions: Region[]; ready: boolean; epochMs: number }
+export interface BrowserSnapshot { regions: Region[]; domSources: DomSource[]; ready: boolean; epochMs: number }
 
 declare global {
   interface Window {
@@ -42,11 +42,35 @@ export function installCaptureObserver(viewport: { width: number; height: number
   document.addEventListener("DOMContentLoaded", () => emit({ type: "dom-content-loaded" }), { once: true });
   window.addEventListener("load", () => emit({ type: "load" }), { once: true });
   let mutationPending = false;
-  new MutationObserver(() => {
+  const mutationIds = new Set<string>();
+  const mutationObserver = new MutationObserver(records => {
+    // Retain only identities, never changed attribute values or form contents.
+    const remember = (node: Node) => {
+      const element = node.nodeType === 1 ? node as Element : node.parentElement;
+      if (element && mutationIds.size < 20) mutationIds.add(regionId(element));
+    };
+    for (const record of records) {
+      if (mutationIds.size >= 20) break;
+      remember(record.target);
+      for (const nodes of [record.addedNodes, record.removedNodes]) {
+        for (let index = 0; index < Math.min(nodes.length, 20) && mutationIds.size < 20; index++) remember(nodes[index]);
+      }
+    }
     if (mutationPending) return;
     mutationPending = true;
-    setTimeout(() => { mutationPending = false; emit({ type: "mutation", detail: "DOM changed (batched)" }); }, 125);
-  }).observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
+    setTimeout(() => {
+      mutationPending = false;
+      emit({ type: "mutation", detail: "DOM changed (batched)", regionIds: [...mutationIds] });
+      mutationIds.clear();
+    }, 125);
+  });
+  const observedRoots = new WeakSet<Node>();
+  const observeMutations = (root: Document | ShadowRoot) => {
+    if (observedRoots.has(root)) return;
+    observedRoots.add(root);
+    mutationObserver.observe(root, { subtree: true, childList: true, attributes: true, characterData: true });
+  };
+  observeMutations(document);
 
   type Scope = { root: Document | ShadowRoot; view: Window; x: number; y: number; sx: number; sy: number; clip: Region["bbox"]; selectorPrefix: string; depth: number };
   const controlSelector = "button,a[href],input:not([type='hidden']),select,textarea,[role='button'],[role='link'],[role='checkbox'],[role='switch']";
@@ -56,6 +80,46 @@ export function installCaptureObserver(viewport: { width: number; height: number
   };
   const mapRect = (rect: DOMRect, scope: Scope) => ({ x: scope.x + rect.x * scope.sx, y: scope.y + rect.y * scope.sy, width: rect.width * scope.sx, height: rect.height * scope.sy });
   const styleOf = (element: Element) => element.ownerDocument.defaultView!.getComputedStyle(element);
+  const captureState = (element: Element, region: Region): NonNullable<Region["capture"]> => {
+    const style = styleOf(element);
+    // A compact equality hint, not a pixel checksum. Layout remains in bbox and
+    // canvas/video pixels are independently compared from the screenshots.
+    const fields = [region.text ?? "", ...[
+      "color", "background-color", "background-image", "background-position", "background-size",
+      "opacity", "transform", "filter", "clip-path", "border-color", "border-width", "border-radius",
+      "box-shadow", "text-shadow", "font", "letter-spacing", "fill", "stroke", "stroke-width",
+    ].map(property => style.getPropertyValue(property).slice(0, 512))];
+    let hash = 2166136261;
+    const signature = fields.join("\u0000");
+    for (let index = 0; index < signature.length; index++) hash = Math.imul(hash ^ signature.charCodeAt(index), 16777619);
+    const state: NonNullable<Region["capture"]> = { visualSignature: (hash >>> 0).toString(16).padStart(8, "0") };
+    const animations = new Set<Animation>();
+    // Descendants matter for an SVG/media candidate; ancestors may move or
+    // fade a text run. Paused/delayed animations are not reported as active.
+    for (const animation of element.getAnimations({ subtree: region.kind === "media" }).slice(0, 64)) animations.add(animation);
+    const parent = (node: Element): Element | null => {
+      if (node.parentElement) return node.parentElement;
+      const root = node.getRootNode();
+      return root.nodeType === 11 ? (root as ShadowRoot).host : node.ownerDocument.defaultView?.frameElement ?? null;
+    };
+    let ancestor = parent(element);
+    for (let depth = 0; ancestor && depth < 20; depth++, ancestor = parent(ancestor)) {
+      for (const animation of ancestor.getAnimations().slice(0, 64)) animations.add(animation);
+      if (animations.size >= 64) break;
+    }
+    const running = [...animations].filter(animation => {
+      const timing = animation.effect?.getComputedTiming();
+      return animation.playState === "running" && animation.playbackRate !== 0 && timing?.progress !== null &&
+        typeof timing?.localTime === "number" && timing.localTime >= (timing.delay ?? 0) &&
+        typeof timing.activeDuration === "number" && timing.localTime < (timing.delay ?? 0) + timing.activeDuration;
+    }).length;
+    if (animations.size) state.animation = { running: running > 0, count: Math.min(64, running) };
+    if (element.localName === "video") {
+      const time = (element as HTMLVideoElement).currentTime;
+      if (Number.isFinite(time) && time >= 0) state.mediaTime = time;
+    }
+    return state;
+  };
   const geometry = (element: Element, rect: DOMRect, scope: Scope) => {
     const style = styleOf(element);
     if (style.visibility === "hidden" || style.display === "none" || Number(style.opacity) === 0) return;
@@ -238,6 +302,7 @@ export function installCaptureObserver(viewport: { width: number; height: number
     };
     const collect = (scope: Scope) => {
       if (scope.depth > 4 || scanned >= 6000) return;
+      observeMutations(scope.root);
       for (const element of scope.root.querySelectorAll("*")) {
         if (++scanned > 6000) break;
         const tag = element.tagName.toLowerCase();
@@ -283,15 +348,126 @@ export function installCaptureObserver(viewport: { width: number; height: number
       if (!buckets.has(cell)) buckets.set(cell, []);
       buckets.get(cell)!.push(candidate);
     }
+    const sourcePaths = new WeakMap<Element, string | undefined>();
+    const sourceSelector = (element: Element): string | undefined => {
+      if (sourcePaths.has(element)) return sourcePaths.get(element);
+      const root = element.getRootNode() as Document | ShadowRoot;
+      const unique = (path: string) => {
+        const matches = root.querySelectorAll(path);
+        return matches.length === 1 && matches[0] === element;
+      };
+      const parts: string[] = [];
+      let node: Element | null = element, result: string | undefined;
+      for (let depth = 0; node && depth < 32; depth++, node = node.parentElement) {
+        if (node.id && node.id.length <= 512) {
+          const path = [`#${CSS.escape(node.id)}`, ...parts].join(" > ");
+          if (path.length <= 2048 && unique(path)) { result = path; break; }
+        }
+        let index = 1, examined = 0;
+        for (let sibling = node.previousElementSibling; sibling; sibling = sibling.previousElementSibling) {
+          if (++examined > 6000) break;
+          if (sibling.localName === node.localName && sibling.namespaceURI === node.namespaceURI) index++;
+        }
+        if (examined > 6000) break;
+        parts.unshift(`${CSS.escape(node.localName)}:nth-of-type(${index})`);
+        const path = parts.join(" > ");
+        if (path.length > 2048) break;
+        if (!node.parentElement && unique(path)) { result = path; break; }
+      }
+      // Omit evidence if no bounded path uniquely identifies this exact node.
+      sourcePaths.set(element, result);
+      return result;
+    };
+    const scopedSelector = (element: Element, frameDepth = 0): string | undefined => {
+      let path = sourceSelector(element), root = element.getRootNode();
+      if (!path) return;
+      for (let depth = 0; depth < 5 && "host" in root; depth++) {
+        const host = (root as ShadowRoot).host;
+        const hostPath = sourceSelector(host);
+        if (!hostPath) return;
+        path = `${hostPath} >>> ${path}`;
+        root = host.getRootNode();
+      }
+      if ("host" in root) return;
+      const frame = element.ownerDocument.defaultView?.frameElement;
+      if (frame) {
+        if (frameDepth >= 4) return;
+        const framePath = scopedSelector(frame, frameDepth + 1);
+        if (!framePath) return;
+        path = `${framePath} ::frame ${path}`;
+      }
+      return path.length <= 4096 ? path : undefined;
+    };
     const groups = [...buckets.values()].sort((a, b) => b[0].priority - a[0].priority);
     const regions: Region[] = [];
     const snippets = new WeakMap<Element, ReturnType<typeof domSnippet>>();
+    const snippetFor = (element: Element) => {
+      let snippet = snippets.get(element);
+      if (!snippet) { snippet = domSnippet(element); snippets.set(element, snippet); }
+      return snippet;
+    };
     for (let round = 0; regions.length < 80 && groups.some(group => group.length > round); round++) {
       for (const group of groups) if (group[round] && regions.length < 80) {
         const candidate = group[round];
-        let snippet = snippets.get(candidate.element);
-        if (!snippet) { snippet = domSnippet(candidate.element); snippets.set(candidate.element, snippet); }
-        regions.push({ ...candidate.region, ...snippet });
+        const region = { ...candidate.region, ...snippetFor(candidate.element), capture: captureState(candidate.element, candidate.region) };
+        const path = scopedSelector(candidate.element);
+        if (path) region.selector = path;
+        else delete region.selector;
+        regions.push(region);
+      }
+    }
+    const sourceAt = (point: { x: number; y: number }, scope: Scope): { element: Element; scope: Scope; bbox: Region["bbox"] } | undefined => {
+      const x = (point.x - scope.x) / scope.sx, y = (point.y - scope.y) / scope.sy;
+      for (const element of new Set(hitStack(scope.root, x, y))) {
+        // An empty-looking host may contain a closed shadow root. For source
+        // evidence, skip only proven invisible nodes, not transparent boxes.
+        if (!element.checkVisibility({ opacityProperty: true, visibilityProperty: true, contentVisibilityAuto: true })) continue;
+        const rect = element.getBoundingClientRect(), bbox = geometry(element, rect, scope);
+        if (!bbox) continue;
+        if (element.tagName.toLowerCase() === "iframe" && scope.depth < 4) {
+          const frame = element as HTMLIFrameElement;
+          try {
+            const doc = frame.contentDocument, view = frame.contentWindow;
+            const path = scopedSelector(element);
+            if (doc && view && path && frame.clientWidth && frame.clientHeight) {
+              const sx = scope.sx * rect.width / (frame.offsetWidth || frame.clientWidth), sy = scope.sy * rect.height / (frame.offsetHeight || frame.clientHeight);
+              const child = sourceAt(point, { root: doc, view, x: scope.x + rect.x * scope.sx + frame.clientLeft * sx, y: scope.y + rect.y * scope.sy + frame.clientTop * sy,
+                sx, sy, clip: bbox, selectorPrefix: path + " ::frame ", depth: scope.depth + 1 });
+              if (child) return child;
+            }
+          } catch { /* Cross-origin frame internals are unavailable; retain the actual iframe host. */ }
+        }
+        return { element, scope, bbox };
+      }
+    };
+    // These are observed pointer hit-test samples, not asserted pixel owners.
+    // Keep the evidence separate from the smaller prominence candidate set.
+    const sources = new Map<Element, DomSource>();
+    let points = 0;
+    for (let top = 0; top < viewport.height && points < 256; top += 96) {
+      for (let left = 0; left < viewport.width && points < 256; left += 96) {
+        const point = { x: left + Math.min(96, viewport.width - left) / 2, y: top + Math.min(96, viewport.height - top) / 2 };
+        points++;
+        const hit = sourceAt(point, topScope());
+        if (!hit) continue;
+        let source = sources.get(hit.element);
+        if (!source && sources.size < 128) {
+          const path = scopedSelector(hit.element);
+          if (!path) continue;
+          const tag = hit.element.tagName.toLowerCase();
+          let text = "", children = 0;
+          if (!["input", "textarea", "select", "option"].includes(tag) && !(hit.element as HTMLElement).isContentEditable) {
+            for (const node of hit.element.childNodes) {
+              if (++children > 40 || text.length >= 160) break;
+              if (node.nodeType === 3) text += ` ${(node.textContent ?? "").slice(0, 160)}`;
+            }
+          }
+          text = text.replace(/\s+/g, " ").trim();
+          source = { id: regionId(hit.element), name: (hit.element.getAttribute("aria-label") || hit.element.getAttribute("alt") || text || `${tag} element`).slice(0, 100),
+            selector: path, tag, bbox: hit.bbox, ...snippetFor(hit.element), points: [] };
+          sources.set(hit.element, source);
+        }
+        source?.points.push(point);
       }
     }
     let isReady = false;
@@ -300,6 +476,6 @@ export function installCaptureObserver(viewport: { width: number; height: number
       const element = document.querySelector(ready.selector);
       isReady = !!element && !!visibleBox(element) && !element.matches(":disabled,[aria-disabled='true']") && getComputedStyle(element).pointerEvents !== "none";
     }
-    return { regions, ready: isReady, epochMs: performance.timeOrigin + performance.now() };
+    return { regions, domSources: [...sources.values()], ready: isReady, epochMs: performance.timeOrigin + performance.now() };
   };
 }

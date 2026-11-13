@@ -39,9 +39,14 @@ export interface Region {
   kind?: "text" | "control" | "media" | "surface" | "image-patch" | "pixel-change";
   parentId?: string;
   domSource?: DomSourceMatch;
-  capture?: { visualSignature: string; animation?: { running: boolean; count: number }; mediaTime?: number };
   snippet?: string;
   snippetTruncated?: boolean;
+  /** Observed DOM state at domTimestampMs; a running animation alone is not proof of pixel motion. */
+  capture?: {
+    visualSignature: string;
+    animation?: { running: boolean; count: number };
+    mediaTime?: number;
+  };
 }
 export type SalienceReason = "contrast" | "size" | "position" | "texture" | "motion" | "content" | "other";
 export type AttentionEvidence = "appeared" | "pixels" | "dom-change" | "displacement" | "layout-shift" | "animation";

@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { TemporalAttention } from "../src/attention";
 import { selectRegions } from "../src/analyzer";
 import type { AttentionLabel, Region, SampleFrame } from "../src/types";
-import type { Raster } from "../src/visual-diff";
+import { detectChanges, type Raster } from "../src/visual-diff";
 
 const region = (id = "button", x = 8): Region => ({ id, name: id, type: "dom", kind: "control", bbox: { x, y: 8, width: 20, height: 20 }, capture: { visualSignature: "same" } });
 const frame = (time: number, regions: Region[]): SampleFrame => ({ id: String(time), timestampMs: time, screenshot: `${time}.png`, width: 64, height: 64, regions, labels: [], eventIds: [] });
@@ -146,4 +146,24 @@ test("metadata-only DOM changes cannot refresh visual attention", () => {
   const result = sample(tracker, 2000, [next])[0];
   expect(result.attention?.evidence).toEqual([]);
   expect(result.attention?.score).toBe(2);
+});
+
+
+test("solid animated surfaces supply animation evidence to their changed pixel candidates", () => {
+  const tracker = new TemporalAttention();
+  const surface = (x: number): Region => ({ id: "moving-square", name: "Red square", type: "dom", kind: "surface",
+    bbox: { x, y: 12, width: 20, height: 20 }, capture: { visualSignature: String(x), animation: { running: true, count: 1 } } });
+  const imageAt = (x: number) => {
+    const image = raster();
+    for (let y = 12; y < 32; y++) for (let column = x; column < x + 20; column++) paint(image, column, y, [255, 0, 0]);
+    return image;
+  };
+  const before = imageAt(8), after = imageAt(30);
+  const initial = selectRegions(frame(0, [surface(8)]), before, tracker);
+  tracker.rank(initial.map(item => label(item)), 3);
+  const next = frame(1000, [surface(30)]); next.changes = detectChanges(before, after).regions;
+  const candidates = selectRegions(next, after, tracker);
+  const moving = candidates.find(item => item.parentId === "moving-square" && tracker.evidence(item.id).includes("animation"));
+  expect(moving).toBeDefined();
+  expect(tracker.evidence(moving!.id)).toContain("pixels");
 });
