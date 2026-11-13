@@ -286,3 +286,30 @@ test("pixel retention tolerates invisible raster jitter while rejecting a lost f
   expect(held.tracking?.sourceTimestampMs).toBe(0);
   expect(tracker.retainedPixels(frame(13000, []), raster())).toEqual([]);
 });
+
+test("a scored candidate beyond the history budget remains valid and retains its identity", () => {
+  const tracker = new TemporalAttention();
+  const items = Array.from({ length: 257 }, (_, index) => region(`candidate-${index}`));
+  tracker.observe(frame(0, items), items, raster(), []);
+  expect(tracker.rank([label(items[256])], 1)[0].regionId).toBe("candidate-256");
+  expect(tracker.activeRegions()[0].id).toBe("candidate-256");
+  const next = items.map(item => structuredClone(item));
+  tracker.observe(frame(12000, next), next, raster(), []);
+  const held = tracker.rank([], 1)[0];
+  expect(held.tracking?.sourceTimestampMs).toBe(0);
+  expect(held.attention?.evidence).toEqual([]);
+  expect(held.attention?.unchangedMs).toBe(12000);
+});
+
+test("unchanged background cannot conceal a lost tiny feature in a larger held patch", () => {
+  const tracker = new TemporalAttention();
+  const pixels: Raster = { data: new Uint8Array(96 * 96 * 3).fill(255), width: 96, height: 96, viewportWidth: 96, viewportHeight: 96 };
+  for (let y = 45; y < 47; y++) for (let x = 45; x < 47; x++) paint(pixels, x, y, [0, 0, 0]);
+  const target: Region = { id: "tiny-feature-patch", name: "Small mark", type: "visual-region", kind: "image-patch", bbox: { x: 0, y: 0, width: 96, height: 96 } };
+  const first = { ...frame(0, [target]), width: 96, height: 96 };
+  tracker.observe(first, [target], pixels, []);
+  tracker.rank([label(target)], 1);
+  const blank = { ...pixels, data: new Uint8Array(96 * 96 * 3).fill(255) };
+  tracker.observe({ ...first, id: "gone", timestampMs: 1000 }, [structuredClone(target)], blank, []);
+  expect(tracker.rank([], 1)).toEqual([]);
+});
