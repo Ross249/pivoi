@@ -15,10 +15,21 @@ export function createInspector(root: HTMLElement, device: Device, toast: (messa
   let overlayMode: "focus" | "changes" = "focus";
   let playTimer: ReturnType<typeof setTimeout> | undefined;
   let annotating = false;
+  let active = true;
   let cancelAnnotationDrag = () => {};
   root.dataset.device = device;
-  root.setAttribute("aria-label", `${device === "mobile" ? "Mobile" : "Desktop"} report`);
-  $("report-device").textContent = device === "mobile" ? "Mobile" : "Desktop";
+
+  function setActive(value: boolean): void {
+    if (active === value) return;
+    active = value;
+    if (!value) {
+      stopPlayback();
+      toggleAnnotation(false);
+      $<HTMLDetailsElement>("tip").open = false;
+    }
+    root.hidden = !value;
+    if (value && current?.capture?.frames.length && !$("report-content").hidden) selectFrame(frameIndex);
+  }
 
   function stopPlayback(): void {
     clearTimeout(playTimer);
@@ -48,7 +59,6 @@ export function createInspector(root: HTMLElement, device: Device, toast: (messa
     $("report-domain").removeAttribute("title");
     $("report-domain").removeAttribute("aria-label");
     $("report-meta").textContent = "—";
-    $("report-device").removeAttribute("title");
     $("report-notes").replaceChildren();
     for (const disclosure of root.querySelectorAll("details")) disclosure.open = false;
     $("export").removeAttribute("href");
@@ -69,7 +79,6 @@ export function createInspector(root: HTMLElement, device: Device, toast: (messa
     $("report-domain").title = `${created.toLocaleString()} · ${audit.config.url}`;
     $("report-domain").setAttribute("aria-label", `Audit at ${created.toLocaleString()}`);
     $("report-meta").textContent = audit.capture ? `${audit.capture.viewport.width} × ${audit.capture.viewport.height}` : "—";
-    $("report-device").title = audit.capture?.deviceProfile?.name ?? device;
     $("export").setAttribute("aria-disabled", String(!audit.report));
     if (audit.report) $<HTMLAnchorElement>("export").href = `/api/audits/${encodeURIComponent(audit.id)}/report`;
     else $("export").removeAttribute("href");
@@ -413,7 +422,7 @@ export function createInspector(root: HTMLElement, device: Device, toast: (messa
 
 
   function toggleAnnotation(value: boolean): void {
-    value = value && current?.status === "complete";
+    value = value && active && current?.status === "complete";
     annotating = value;
     if (!value) cancelAnnotationDrag();
     if (value) stopPlayback();
@@ -478,6 +487,7 @@ export function createInspector(root: HTMLElement, device: Device, toast: (messa
   }
 
   function playNext(): void {
+    if (!active) { stopPlayback(); return; }
     const frames = current?.capture?.frames;
     if (!frames || frameIndex >= frames.length - 1) { stopPlayback(); return; }
     const delay = Math.max(100, Math.min(2000, frames[frameIndex + 1].timestampMs - frames[frameIndex].timestampMs));
@@ -506,6 +516,7 @@ export function createInspector(root: HTMLElement, device: Device, toast: (messa
   for (const id of ["show-labels", "show-human"]) $(id).addEventListener("change", () => { if (current?.capture?.frames[frameIndex]) renderOverlay(current.capture.frames[frameIndex]); });
   $("annotate").addEventListener("click", () => { toggleAnnotation(!annotating); });
   root.addEventListener("keydown", event => {
+    if (!active) return;
     if (event.key === "Escape") { toggleAnnotation(false); $<HTMLDetailsElement>("tip").open = false; }
     if (event.target instanceof HTMLElement && (event.target.closest("input, select, textarea, button, a, summary") || event.target.isContentEditable)) return;
     if (!current?.capture || $("report-content").hidden) return;
@@ -516,6 +527,6 @@ export function createInspector(root: HTMLElement, device: Device, toast: (messa
 
   setupAnnotation();
   reset();
-  return { update, reset, destroy() { stopPlayback(); cancelAnnotationDrag(); } };
+  return { update, reset, setActive, destroy() { stopPlayback(); cancelAnnotationDrag(); } };
 }
 export type Inspector = ReturnType<typeof createInspector>;

@@ -13,6 +13,7 @@ const inspectors = {} as Record<Device, Inspector>;
 const streams = new Map<Device, EventSource>();
 let pair: AuditPair | undefined;
 let legacy: Audit | undefined;
+let activeDevice: Device = "desktop";
 let busy = false;
 let jevConfigured = false;
 let selectionVersion = 0;
@@ -28,8 +29,49 @@ function toast(message: string): void {
 
 for (const device of devices) {
   const root = $<HTMLTemplateElement>("report-template").content.firstElementChild!.cloneNode(true) as HTMLElement;
-  $("reports").append(root);
+  root.id = `report-panel-${device}`;
+  root.setAttribute("role", "tabpanel");
+  root.setAttribute("aria-labelledby", `report-tab-${device}`);
+  $("report-panels").append(root);
   inspectors[device] = createInspector(root, device, toast);
+  inspectors[device].setActive(device === activeDevice);
+}
+
+function selectDevice(device: Device, persist = true): void {
+  activeDevice = device;
+  for (const candidate of devices) {
+    const selected = candidate === device;
+    const tab = $<HTMLButtonElement>(`report-tab-${candidate}`);
+    tab.setAttribute("aria-selected", String(selected));
+    tab.tabIndex = selected ? 0 : -1;
+    inspectors[candidate].setActive(selected);
+  }
+  if (persist) {
+    const url = new URL(location.href);
+    if (url.searchParams.has("pair") || url.searchParams.has("audit")) {
+      url.searchParams.set("device", device);
+      history.replaceState(null, "", url);
+    }
+  }
+}
+
+function setTabStatus(device: Device, status: string): void {
+  const tab = $(`report-tab-${device}`);
+  tab.setAttribute("aria-description", status);
+  tab.title = status;
+}
+
+for (const device of devices) {
+  const tab = $(`report-tab-${device}`);
+  tab.addEventListener("click", () => selectDevice(device));
+  tab.addEventListener("keydown", event => {
+    const index = devices.indexOf(device);
+    const next = event.key === "Home" ? 0 : event.key === "End" ? devices.length - 1 : event.key === "ArrowRight" ? (index + 1) % devices.length : event.key === "ArrowLeft" ? (index + devices.length - 1) % devices.length : undefined;
+    if (next === undefined) return;
+    event.preventDefault();
+    selectDevice(devices[next]);
+    $(`report-tab-${devices[next]}`).focus();
+  });
 }
 
 function showError(message: string): void {
@@ -113,6 +155,7 @@ function updateAudit(audit: Audit): void {
   } else if (legacy?.id === audit.id) legacy = audit;
   else return;
   inspectors[audit.config.device].update(audit);
+  setTabStatus(audit.config.device, audit.status === "failed" ? "Failed" : audit.status === "complete" ? "Complete" : audit.status === "queued" ? "Queued" : audit.status === "recording" ? "Recording" : "Analyzing");
   if (!running(audit)) { streams.get(audit.config.device)?.close(); streams.delete(audit.config.device); }
   setBusy(pair ? devices.some(device => running(pair!.audits[device])) : Boolean(legacy && running(legacy)));
   if (!busy) stopWatching();
@@ -165,17 +208,24 @@ async function openReport(id: string, isPair: boolean): Promise<void> {
   const version = ++selectionVersion;
   stopWatching();
   $("reports").hidden = false;
-  for (const device of devices) inspectors[device].reset(isPair ? "Loading…" : "Not captured", isPair);
+  const requested = new URLSearchParams(location.search).get("device");
+  const requestedDevice = devices.find(device => device === requested);
+  selectDevice(requestedDevice ?? "desktop", false);
+  for (const device of devices) {
+    inspectors[device].reset(isPair ? "Loading…" : "Not captured", isPair);
+    setTabStatus(device, isPair ? "Loading" : "Not captured");
+  }
   try {
     const value = await api<AuditPair | Audit>(`/api/${isPair ? "audit-pairs" : "audits"}/${encodeURIComponent(id)}`);
     if (version !== selectionVersion) return;
     let config: AuditConfig;
-    if (isPair) { showPair(value as AuditPair); config = (value as AuditPair).audits.desktop.config; }
+    if (isPair) { showPair(value as AuditPair); config = (value as AuditPair).audits.desktop.config; selectDevice(activeDevice); }
     else {
       pair = undefined;
       legacy = value as Audit;
       updateAudit(legacy);
       config = legacy.config;
+      selectDevice(requestedDevice ?? config.device);
     }
     field("url").value = config.url;
     fillConfig(config);
@@ -185,7 +235,10 @@ async function openReport(id: string, isPair: boolean): Promise<void> {
     setBusy(false);
     const message = error instanceof Error ? error.message : "Could not load this report.";
     showError(message);
-    for (const device of devices) inspectors[device].reset(isPair ? message : "Not captured");
+    for (const device of devices) {
+      inspectors[device].reset(isPair ? message : "Not captured");
+      setTabStatus(device, isPair ? "Failed" : "Not captured");
+    }
   }
 }
 
@@ -200,14 +253,18 @@ $("audit-form").addEventListener("submit", event => {
   legacy = undefined;
   const version = ++selectionVersion;
   $("reports").hidden = false;
-  for (const device of devices) inspectors[device].reset("Starting…", true);
+  selectDevice("desktop", false);
+  for (const device of devices) {
+    inspectors[device].reset("Starting…", true);
+    setTabStatus(device, "Starting");
+  }
   $("advanced").hidden = true;
   $("advanced-toggle").setAttribute("aria-expanded", "false");
   void (async () => {
     try {
       const value = await api<AuditPair>("/api/audit-pairs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(readConfig()) });
       if (version !== selectionVersion) return;
-      history.replaceState(null, "", `?pair=${encodeURIComponent(value.id)}`);
+      history.replaceState(null, "", `?pair=${encodeURIComponent(value.id)}&device=${activeDevice}`);
       showPair(value);
       if (busy) watch(version);
     } catch (error) {
@@ -215,7 +272,10 @@ $("audit-form").addEventListener("submit", event => {
       setBusy(false);
       const message = error instanceof Error ? error.message : "Could not start analysis.";
       showError(message);
-      for (const device of devices) inspectors[device].reset("Not captured");
+      for (const device of devices) {
+        inspectors[device].reset("Not captured");
+        setTabStatus(device, "Not captured");
+      }
     }
   })();
 });

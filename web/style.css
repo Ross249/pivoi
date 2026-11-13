@@ -893,7 +893,6 @@ select, .advanced select {
 .report-heading { margin: var(--shell-space-6) 0 var(--shell-space-4); gap: var(--shell-space-4); }
 .report-heading h2 { margin: 0 0 var(--shell-space-1); font: var(--shell-text-list) var(--mono); font-variant-numeric: tabular-nums; letter-spacing: 0; }
 .report-actions { display: flex; align-items: center; gap: var(--shell-space-3); }
-.device-badge { font-size: var(--shell-text-small); padding: var(--shell-space-1) var(--shell-space-2); border: var(--shell-border-width) solid var(--shell-line); background: var(--shell-hover); }
 [data-role="export"] { width: var(--shell-control-segment-height); height: var(--shell-control-segment-height); }
 .metrics { border: 0; border-top: var(--shell-border-width) solid var(--shell-line); border-bottom: var(--shell-border-width) solid var(--shell-line); margin-bottom: var(--shell-space-4); }
 .metric { display: flex; align-items: center; justify-content: space-between; gap: var(--shell-space-3); padding: var(--shell-space-3) var(--shell-space-4); }
@@ -992,16 +991,19 @@ select, .advanced select {
   .inspector > .panel-heading h3 { width: 100%; }
 }
 
-/* Each audit owns an equal panel, including when its peer cannot be captured. */
+/* Both audits retain their inspector state; only the selected tab is visible. */
 .run-bar { grid-template-columns: minmax(0, 1fr) auto var(--shell-control-size); }
-.paired-reports { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--shell-space-6); grid-auto-rows: 1fr; align-items: stretch; margin-top: var(--shell-space-6); }
+.report-workspace { margin-top: var(--shell-space-6); }
+.device-tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 18rem; max-width: 100%; padding: var(--shell-control-frame-inset); margin-bottom: var(--shell-space-4); border: var(--shell-border-width) solid var(--shell-line); }
+.device-tabs button { min-height: var(--shell-control-size); padding: var(--shell-space-2) var(--shell-space-4); color: var(--shell-muted); font-size: var(--shell-text-small); }
+.device-tabs button[aria-selected="true"] { background: var(--shell-foreground); color: var(--shell-background); }
+.device-tabs button[aria-selected="false"]:hover { background: var(--shell-hover); color: var(--shell-foreground); }
 .report-panel { min-width: 0; display: flex; flex-direction: column; border-top: var(--shell-border-width) solid var(--shell-line); }
 .report-panel:focus-visible { outline: 2px solid var(--shell-focus); outline-offset: var(--shell-space-1); }
 .report-heading { min-height: var(--shell-space-16); margin: 0; gap: var(--shell-space-2); padding-block: var(--shell-space-3); }
 .report-heading h2 { font-size: var(--shell-text-meta); }
 .report-actions { gap: var(--shell-space-2); }
-.device-badge, [data-role="export"], .tip > summary { box-sizing: border-box; height: var(--shell-control-size); min-height: var(--shell-control-size); display: inline-flex; align-items: center; justify-content: center; }
-.device-badge { padding: 0 var(--shell-space-2); }
+[data-role="export"], .tip > summary { box-sizing: border-box; height: var(--shell-control-size); min-height: var(--shell-control-size); display: inline-flex; align-items: center; justify-content: center; }
 [data-role="export"] { width: var(--shell-control-size); }
 [data-role="export"][aria-disabled="true"] { color: var(--shell-muted); opacity: .4; cursor: default; }
 .tip { position: relative; font-size: var(--shell-text-small); color: var(--shell-muted); }
@@ -1048,7 +1050,6 @@ select, .advanced select {
 .loading .skeleton { animation: skeleton-pulse 1.8s ease-in-out infinite alternate; }
 @keyframes skeleton-pulse { from { opacity: .2; } to { opacity: .5; } }
 @media (max-width: 900px) {
-  .paired-reports { gap: var(--shell-space-4); }
   .report-actions { gap: var(--shell-space-1); }
   .report-heading h2 { font-size: var(--shell-text-small); }
   .report-panel .inspector > .panel-heading h3 { display: none; }
@@ -1057,7 +1058,6 @@ select, .advanced select {
 @media (max-width: 700px) {
   .run-bar { grid-template-columns: minmax(0, 1fr) auto var(--shell-control-size); }
   #url { grid-column: auto; }
-  .paired-reports { grid-template-columns: minmax(0, 1fr); gap: var(--shell-space-6); }
   .report-heading h2 { font-size: var(--shell-text-meta); }
   .report-panel .inspector > .panel-heading h3 { display: block; width: auto; }
   .report-panel .inspector-options { gap: var(--shell-space-2); }
