@@ -2,7 +2,8 @@ import type { Box, DomSource, DomSourceMatch, Region, SampleFrame } from "./type
 
 export type DomSourceResolution =
   | { status: "matched"; source: DomSource; evidence: DomSourceMatch["evidence"]; coverage: number }
-  | { status: "unmatched"; reason: "no-dom-evidence" | "no-overlap" | "ambiguous" | "invalid-bounds" };
+  | { status: "unmatched"; reason: "no-dom-evidence" | "no-overlap" | "ambiguous" | "invalid-bounds";
+      matches?: { source: DomSource; evidence: "hit-test" | "overlap"; coverage: number }[] };
 
 export interface DomSourceTarget { id?: string; parentId?: string; bbox: Box; domSource?: DomSourceMatch }
 
@@ -25,6 +26,12 @@ export function resolveDomSource(frame: SampleFrame, target: DomSourceTarget): D
   const sources = [...captured, ...regions.map(fromRegion)];
   if (!sources.length) return { status: "unmatched", reason: "no-dom-evidence" };
   const match = (source: DomSource, evidence: DomSourceMatch["evidence"]): DomSourceResolution => ({ status: "matched", source, evidence, coverage: coverage(target.bbox, source.bbox) });
+  const ambiguous = (candidates: DomSource[], evidence: "hit-test" | "overlap", owner: (source: DomSource) => string): DomSourceResolution => {
+    const unique = new Map<string, DomSource>();
+    const ordered = [...candidates].sort((a, b) => coverage(target.bbox, b.bbox) - coverage(target.bbox, a.bbox) || area(a.bbox) - area(b.bbox) || a.id.localeCompare(b.id));
+    for (const source of ordered) if (!unique.has(owner(source))) unique.set(owner(source), source);
+    return { status: "unmatched", reason: "ambiguous", matches: [...unique.values()].slice(0, 4).map(source => ({ source, evidence, coverage: coverage(target.bbox, source.bbox) })) };
+  };
   const direct = [...regions.map(fromRegion), ...captured].find(source => source.id === target.id);
   if (direct && coverage(target.bbox, direct.bbox) >= 0.8) return match(direct, "direct");
 
@@ -32,7 +39,7 @@ export function resolveDomSource(frame: SampleFrame, target: DomSourceTarget): D
   // Actual sampled hit points take precedence over that generating parent.
   const hits = captured.filter(source => source.points.some(point => contains(target.bbox, point) && contains(source.bbox, point)));
   const hitOwners = new Set(hits.map(source => source.id));
-  if (hitOwners.size > 1) return { status: "unmatched", reason: "ambiguous" };
+  if (hitOwners.size > 1) return ambiguous(hits, "hit-test", source => source.id);
   if (hits.length) return match(hits[0], "hit-test");
 
   const eligible = (source: DomSource) => {
@@ -55,7 +62,7 @@ export function resolveDomSource(frame: SampleFrame, target: DomSourceTarget): D
   // Overlapping different nodes are ambiguous; choosing the smallest or nearest
   // would claim ownership that was never captured.
   const owners = new Set(overlaps.map(owner));
-  if (owners.size > 1) return { status: "unmatched", reason: "ambiguous" };
+  if (owners.size > 1) return ambiguous(overlaps, "overlap", owner);
   if (!overlaps.length) return { status: "unmatched", reason: "no-overlap" };
   overlaps.sort((a, b) => coverage(target.bbox, b.bbox) - coverage(target.bbox, a.bbox) || area(a.bbox) - area(b.bbox));
   return match(overlaps[0], "overlap");

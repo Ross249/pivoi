@@ -39,7 +39,9 @@ test("a sampled hit is evidence only at its recorded point, with honest bbox cov
 test("conflicting sampled owners stay ambiguous even when a parent or stored link exists", () => {
   const f = frame(); f.regions = [{ ...region("hero", { x: 0, y: 0, width: 800, height: 600 }), tag: "img", kind: "media" }];
   f.domSources = [source("one"), source("two")].map((item, index) => ({ ...item, points: [{ x: 102 + index, y: 102 }] }));
-  expect(resolveDomSource(f, { bbox: box, parentId: "hero", domSource: { sourceId: "hero", evidence: "parent", coverage: 1 } })).toEqual({ status: "unmatched", reason: "ambiguous" });
+  const result = resolveDomSource(f, { bbox: box, parentId: "hero", domSource: { sourceId: "hero", evidence: "parent", coverage: 1 } });
+  expect(result).toMatchObject({ status: "unmatched", reason: "ambiguous", matches: [{ source: { id: "one" }, evidence: "hit-test" }, { source: { id: "two" }, evidence: "hit-test" }] });
+  expect(domSourceMatch(result)).toBeUndefined();
 });
 
 test("known semantic parent can identify a containing media host without expanding a 2px change", () => {
@@ -64,9 +66,25 @@ test("broad page wrappers and nearby nodes cannot become fabricated patch owners
 
 test("overlapping different DOM owners are ambiguous while text runs of one owner are equivalent", () => {
   const f = frame(); f.regions = [region("one"), region("two")];
-  expect(resolveDomSource(f, { bbox: box })).toEqual({ status: "unmatched", reason: "ambiguous" });
+  expect(resolveDomSource(f, { bbox: box })).toMatchObject({ status: "unmatched", reason: "ambiguous", matches: [{ source: { id: "one" }, evidence: "overlap" }, { source: { id: "two" }, evidence: "overlap" }] });
   f.regions = f.regions.map(item => ({ ...item, parentId: "heading", kind: "text", tag: "h1" }));
   expect(resolveDomSource(f, { bbox: box })).toMatchObject({ status: "matched", evidence: "overlap" });
+});
+
+test("ambiguous results expose at most four unique captured nodes without choosing an owner", () => {
+  const f = frame();
+  f.domSources = Array.from({ length: 6 }, (_, index) => ({ ...source(`node-${index}`), points: [{ x: 101, y: 101 }] }));
+  f.domSources.push(f.domSources[0]);
+  for (const evidence of ["hit-test", "overlap"] as const) {
+    const result = resolveDomSource(f, { bbox: box });
+    expect(result).toMatchObject({ status: "unmatched", reason: "ambiguous" });
+    if (result.status !== "unmatched") throw new Error("Expected ambiguous association");
+    expect(result.matches).toHaveLength(4);
+    expect(new Set(result.matches!.map(match => match.source.id)).size).toBe(4);
+    expect(result.matches!.every(match => match.evidence === evidence && match.coverage === 1)).toBe(true);
+    expect(domSourceMatch(result)).toBeUndefined();
+    f.domSources.forEach(source => { source.points = []; });
+  }
 });
 
 test("no-DOM historical frames and dangling saved references remain explicitly unmatched", () => {
