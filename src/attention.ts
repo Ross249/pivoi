@@ -40,16 +40,29 @@ function appearanceSimilarity(before: Box, after: Box, previous: Raster, current
   const left = Math.floor(after.x * sx), top = Math.floor(after.y * sy);
   const right = Math.ceil((after.x + after.width) * sx), bottom = Math.ceil((after.y + after.height) * sy);
   if (before.width <= 0 || before.height <= 0 || after.width <= 0 || after.height <= 0 || left < 0 || top < 0 || right > current.width || bottom > current.height) return 0;
-  let same = 0, total = 0;
-  for (let y = top; y < bottom; y += Math.max(1, Math.ceil((bottom - top) / 64))) for (let x = left; x < right; x += Math.max(1, Math.ceil((right - left) / 64))) {
+  const pairs: { before: number; after: number }[] = [];
+  const mean = [0, 0, 0];
+  const step = Math.max(1, Math.ceil(Math.sqrt((right - left) * (bottom - top) / 65536)));
+  for (let y = top; y < bottom; y += step) for (let x = left; x < right; x += step) {
     const oldX = Math.floor((before.x + ((x + 0.5) / sx - after.x) / after.width * before.width) / previous.viewportWidth * previous.width);
     const oldY = Math.floor((before.y + ((y + 0.5) / sy - after.y) / after.height * before.height) / previous.viewportHeight * previous.height);
     if (oldX < 0 || oldY < 0 || oldX >= previous.width || oldY >= previous.height) return 0;
     const a = (oldY * previous.width + oldX) * 3, b = (y * current.width + x) * 3;
-    if ([0, 1, 2].every(channel => Math.abs(previous.data[a + channel] - current.data[b + channel]) < 12)) same++;
-    total++;
+    pairs.push({ before: a, after: b });
+    for (let c = 0; c < 3; c++) mean[c] += previous.data[a + c];
   }
-  return total ? same / total : 0;
+  if (!pairs.length) return 0;
+  for (let c = 0; c < 3; c++) mean[c] /= pairs.length;
+  let same = 0, matchedFeatureWeight = 0, featureWeight = 0;
+  for (const { before: a, after: b } of pairs) {
+    const weight = Math.max(...mean.map((value, c) => Math.abs(previous.data[a + c] - value)));
+    featureWeight += weight;
+    if ([0, 1, 2].every(c => Math.abs(previous.data[a + c] - current.data[b + c]) < 12)) {
+      same++; matchedFeatureWeight += weight;
+    }
+  }
+  // Background agreement cannot hide the loss of a small contrasting mark.
+  return Math.min(same / pairs.length, featureWeight > 0.000001 ? matchedFeatureWeight / featureWeight : 1);
 }
 
 /** One tracker per analysis run. It observes the bounded candidate pool before
@@ -60,6 +73,7 @@ export class TemporalAttention {
   private beforeCurrent?: Raster;
   private serial = 0;
   private observed = new Map<string, Attention>();
+  private observedRegions = new Map<string, Region>();
   private activeIds: string[] = [];
   private activeLabels = new Map<string, ActiveLabel>();
 
@@ -102,8 +116,8 @@ export class TemporalAttention {
    * incumbents omitted from the model's bounded scoring batch. */
   activeRegions(): Region[] {
     return this.activeIds.flatMap(id => {
-      const memory = this.observed.has(id) && this.history.get(id);
-      return memory ? [structuredClone(memory.region)] : [];
+      const region = this.observedRegions.get(id);
+      return region ? [structuredClone(region)] : [];
     });
   }
 
@@ -111,6 +125,7 @@ export class TemporalAttention {
 
   observe(frame: SampleFrame, regions: Region[], raster: Raster, events: CaptureEvent[]): void {
     this.observed.clear();
+    this.observedRegions.clear();
     const used = new Set<string>();
     const current: [string, Memory][] = [];
     const intervalEvents = this.previous ? events.filter(event => event.timestampMs > this.previous!.frame.timestampMs && event.timestampMs <= frame.timestampMs) : [];
@@ -150,8 +165,9 @@ export class TemporalAttention {
       this.observed.set(region.id, { score: 0, decay: 2 ** (-unchangedMs / ATTENTION_HALF_LIFE_MS), unchangedMs, evidence });
       current.push([region.id, { region: { ...region, bbox: { ...region.bbox }, ...(captured ? { capture: structuredClone(captured) } : {}) }, localBox: local, lastChangedMs, lastSeenMs: frame.timestampMs }]);
     }
-    current.forEach(([id, memory]) => this.history.set(id, memory));
-    const order = [...this.history.entries()].sort((a, b) => Number(used.has(b[0])) - Number(used.has(a[0])) || b[1].lastSeenMs - a[1].lastSeenMs);
+    current.forEach(([id, memory]) => { this.history.set(id, memory); this.observedRegions.set(id, memory.region); });
+    const order = [...this.history.entries()].sort((a, b) => Number(used.has(b[0]) && this.activeLabels.has(b[0])) - Number(used.has(a[0]) && this.activeLabels.has(a[0]))
+      || Number(used.has(b[0])) - Number(used.has(a[0])) || b[1].lastSeenMs - a[1].lastSeenMs);
     this.history = new Map(order.slice(0, MAX_HISTORY));
     // An absent current candidate cannot be revived later from its old score.
     // History may preserve identity, but only a new measurement can refill it.
@@ -169,9 +185,9 @@ export class TemporalAttention {
     const candidates = new Map<string, ActiveLabel>();
     for (const [id, active] of this.activeLabels) {
       if (measured.has(id)) continue;
-      const memory = this.history.get(id), state = this.observed.get(id);
-      if (!memory || !state) continue;
-      const candidate = memory.region.bbox;
+      const region = this.observedRegions.get(id), state = this.observed.get(id);
+      if (!region || !state) continue;
+      const candidate = region.bbox;
       const prior = active.label.candidateBbox ?? active.label.bbox;
       const mapped = prior.width > 0 && prior.height > 0 ? {
         x: candidate.x + (active.label.bbox.x - prior.x) / prior.width * candidate.width,
@@ -183,11 +199,11 @@ export class TemporalAttention {
         : this.beforeCurrent ? appearanceSimilarity(active.label.bbox, mapped, this.beforeCurrent, this.previous.raster) : 0;
       // A matching coordinate alone cannot transfer a score to completely new
       // image content. DOM candidates instead have observed element identity.
-      if (memory.region.type === "visual-region" && similarity < 0.8) continue;
+      if (region.type === "visual-region" && similarity < 0.8) continue;
       const canMapRefinement = active.label.localization === "jev-box" && similarity >= 0.98;
       const bbox = canMapRefinement ? mapped : { ...candidate };
-      const held: AttentionLabel = { ...active.label, frameId: frame.id, regionId: id, name: memory.region.name,
-        type: memory.region.type, bbox, candidateBbox: { ...candidate }, localization: canMapRefinement ? "jev-box" : "candidate",
+      const held: AttentionLabel = { ...active.label, frameId: frame.id, regionId: id, name: region.name,
+        type: region.type, bbox, candidateBbox: { ...candidate }, localization: canMapRefinement ? "jev-box" : "candidate",
         tracking: { mode: "held", sourceFrameId: active.sourceFrameId, sourceTimestampMs: active.sourceTimestampMs } };
       if (!canMapRefinement) delete held.localizationConfidence;
       candidates.set(id, { ...active, label: held });
@@ -210,7 +226,8 @@ export class TemporalAttention {
     const selected: ActiveLabel[] = [];
     const groups = new Set<string>();
     const group = ({ label }: ActiveLabel) => {
-      const region = this.history.get(label.regionId)!.region;
+      const region = this.observedRegions.get(label.regionId);
+      if (!region) return label.regionId;
       return region.kind === "text" ? `text:${region.parentId ?? region.domSource?.sourceId ?? region.selector ?? region.id}` : region.id;
     };
     const add = (entry: ActiveLabel) => {
@@ -230,6 +247,15 @@ export class TemporalAttention {
     for (const entry of ranked) add(entry);
     this.activeIds = selected.map(({ label }) => label.regionId);
     this.activeLabels = new Map(selected.map(entry => [entry.label.regionId, structuredClone(entry)]));
+    // A scored tail candidate may have been beyond the history budget during
+    // observe. Keep selected identities before pruning older inactive memory.
+    for (const id of this.activeIds) if (!this.history.has(id)) {
+      const region = this.observedRegions.get(id)!;
+      this.history.set(id, { region: structuredClone(region), localBox: localBox(region, frame),
+        lastChangedMs: frame.timestampMs - this.observed.get(id)!.unchangedMs, lastSeenMs: frame.timestampMs });
+    }
+    this.history = new Map([...this.history.entries()].sort((a, b) => Number(this.activeLabels.has(b[0])) - Number(this.activeLabels.has(a[0]))
+      || b[1].lastSeenMs - a[1].lastSeenMs).slice(0, MAX_HISTORY));
     return selected.map(entry => entry.label);
   }
 }
