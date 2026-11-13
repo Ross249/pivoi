@@ -3,8 +3,10 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "bun --watch src/server.ts",
+    "dev": "bun src/server.ts",
     "start": "bun src/server.ts",
+    "audit": "bun scripts/audit.ts",
+    "smoke": "bun scripts/smoke.ts",
     "test": "bun test tests",
     "lint": "oxlint --deny-warnings src web tests scripts",
     "typecheck": "tsc --noEmit",
