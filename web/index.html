@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light" />
+    <meta name="description" content="Explore visual prominence throughout a page's initial load. Capture frames, inspect Jev labels, and understand what changes." />
+    <title>VAI — Visual Attention Insights</title>
+    <link rel="stylesheet" href="./style.css" />
+    <script type="module" src="./app.ts"></script>
+  </head>
+  <body>
+    <header class="site-header">
+      <a class="brand" href="/" aria-label="Visual Attention Insights home"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span><strong>VAI</strong><span class="brand-name">Visual Attention Insights</span></a>
+      <span class="lab-tag"><span class="status-dot"></span> LOCAL LAB <span class="tag-divider">/</span> EXPERIMENTAL</span>
+    </header>
+    <main>
+      <section class="intro" aria-labelledby="page-title">
+        <p class="eyebrow">A DIFFERENT VIEW OF PAGE LOAD</p>
+        <h1 id="page-title">See what <span>stands out.</span></h1>
+        <p class="intro-copy">Follow your page from its first paint to the final frame.<br /> Discover the visual moments that compete for attention.</p>
+      </section>
+      <section class="analyze-card" aria-label="New analysis">
+        <form id="audit-form">
+          <label class="field-label" for="url">Website URL</label>
+          <div class="url-row"><span class="url-icon" aria-hidden="true">↗</span><input id="url" name="url" type="url" placeholder="https://your-website.com" required autocomplete="url" spellcheck="false" /><button id="analyze" class="button primary" type="submit">Analyze page <span aria-hidden="true">↗</span></button></div>
+          <div class="form-footer"><div class="examples"><span>Try a homepage</span><button type="button" data-example="https://typesafe.ai">typesafe.ai <span aria-hidden="true">↗</span></button><button type="button" data-example="https://paper.design/">paper.design <span aria-hidden="true">↗</span></button></div><button id="advanced-toggle" class="text-button" type="button" aria-expanded="false" aria-controls="advanced">Settings <span aria-hidden="true">＋</span></button></div>
+          <div id="advanced" class="advanced" hidden>
+            <label>Device<select id="device"><option value="desktop">Desktop · 1440 × 900</option><option value="mobile">Mobile · 390 × 844</option></select></label>
+            <label>Observation window<select id="duration"><option value="3000">3 seconds</option><option value="5000" selected>5 seconds</option><option value="8000">8 seconds</option><option value="10000">10 seconds</option></select></label>
+            <label>Capture interval<select id="interval"><option value="250">250 ms</option><option value="500" selected>500 ms</option><option value="1000">1 second</option></select></label>
+            <label>Labels per analyzed frame<select id="top-n"><option value="1">Top 1</option><option value="3" selected>Top 3</option><option value="5">Top 5</option></select></label>
+            <label>Analysis method<select id="analyzer"><option value="jev">Jev · visual model</option><option value="heuristic">Heuristic · no AI</option></select></label>
+            <label>Stop condition<select id="ready-type"><option value="timeout">End of observation window</option><option value="selector">Visible CSS selector</option><option value="window-flag">Window flag is true</option></select></label>
+            <label id="ready-value-field" class="wide" hidden><span id="ready-value-label">CSS selector</span><input id="ready-value" placeholder="#app-ready" /></label>
+            <p id="method-note" class="setting-note wide"></p>
+          </div>
+        </form>
+        <p id="form-error" class="error-message" role="alert" hidden></p>
+      </section>
+      <section id="progress-panel" class="progress-panel" aria-live="polite" hidden><div class="progress-top"><span class="eyebrow">ANALYSIS IN PROGRESS</span><span id="progress-status" class="badge"></span></div><h2 id="progress-message">Preparing a fresh browser…</h2><div class="progress-track"><span></span></div><div class="progress-steps"><span data-step="queued">01 · Queue</span><span data-step="recording">02 · Capture</span><span data-step="analyzing">03 · Analyze</span><span data-step="complete">04 · Inspect</span></div></section>
+      <section id="report" hidden aria-label="Attention report">
+        <div class="report-heading"><div><p class="eyebrow">ATTENTION REPORT</p><h2 id="report-domain"></h2><p id="report-meta" class="subtle"></p></div><a id="export" class="button secondary" download>Export JSON <span aria-hidden="true">↓</span></a></div>
+        <p id="report-warning" class="notice" hidden></p>
+        <div id="metrics" class="metrics"></div>
+        <section class="inspector card" aria-labelledby="inspector-heading">
+          <div class="panel-heading"><div><span class="section-number">01</span><h3 id="inspector-heading">Frame inspector</h3></div><div class="inspector-options"><label class="check-label"><input id="show-labels" type="checkbox" checked /> Labels</label><label class="check-label"><input id="show-human" type="checkbox" checked /> Human marks</label><button id="annotate" type="button" class="button small secondary" aria-pressed="false">＋ Mark a region</button></div></div>
+          <div class="inspector-grid"><div class="frame-column"><div class="frame-toolbar"><span><span class="status-dot"></span> <span id="frame-position"></span></span><span id="frame-time"></span></div><div id="frame-well" class="frame-well"><div id="frame-stage" class="frame-stage"><img id="frame-image" alt="Captured page frame" draggable="false" /><div id="overlay" class="overlay"></div></div></div><p id="annotation-help" class="annotation-help" hidden>Drag a rectangle over the frame to save a human mark. Press Escape to exit.</p><div class="timeline-controls"><button id="play" class="icon-button" type="button" aria-label="Play frames">▶</button><button id="previous" class="icon-button" type="button" aria-label="Previous frame">‹</button><input id="timeline" type="range" min="0" max="0" value="0" step="1" aria-label="Frame timeline" /><button id="next" class="icon-button" type="button" aria-label="Next frame">›</button></div><div class="timeline-endpoints"><span>Fresh browser session</span><span id="capture-end"></span></div><div id="filmstrip" class="filmstrip" aria-label="Captured frames"></div></div><aside class="frame-details"><div class="detail-heading"><h4>Visual focus</h4><span id="label-count" class="count"></span></div><p class="detail-copy">Experimental prominence, scored 0–4.</p><div id="frame-labels"></div><div class="detail-heading event-heading"><h4>Frame events</h4><span id="event-count" class="count"></span></div><div id="frame-events"></div><div id="human-marks"></div></aside></div>
+        </section>
+        <div class="report-lower"><section class="card timeline-card" aria-labelledby="labels-heading"><div class="panel-heading"><div><span class="section-number">02</span><h3 id="labels-heading">Label timelines</h3></div><span class="quiet-label">APPEARANCE → PERSISTENCE</span></div><div id="label-timelines"></div></section><section class="card diagnostics-card" aria-labelledby="diagnostics-heading"><div class="panel-heading"><div><span class="section-number">03</span><h3 id="diagnostics-heading">What changed</h3></div></div><div id="diagnostics"></div></section></div>
+        <details class="methodology"><summary>About this analysis <span aria-hidden="true">＋</span></summary><p>These labels describe experimental visual prominence, not measured gaze, eye-tracking probabilities, or a website quality score. Layout correlation describes timing, not causation. A fresh browser session does not restart the target server.</p><ul id="report-notes"></ul></details>
+      </section>
+      <section id="recent-section" class="recent-section" hidden><div class="recent-heading"><h2>Recent analyses</h2><span class="quiet-label">SAVED ON THIS MACHINE</span></div><div id="recent-list" class="recent-list"></div></section>
+      <section id="how-it-works" class="how-it-works" aria-label="How it works"><article><span class="step-number">01 / CAPTURE</span><h3>A fresh perspective.</h3><p>Record the initial load in a new browser session, with frames and browser events on one clock.</p></article><article><span class="step-number">02 / ANALYZE</span><h3>Find the focal points.</h3><p>Jev ranks candidate visual regions. Inspect contrast, size, content, and the details that stand out.</p></article><article><span class="step-number">03 / UNDERSTAND</span><h3>Put change in context.</h3><p>Scrub through the timeline. See how prominence shifts as elements appear, move, and settle.</p></article></section>
+    </main>
+    <footer><span>VAI <span class="footer-divider">/</span> Built for a closer look.</span><span>Visual prominence ≠ measured attention</span></footer>
+    <div id="toast" class="toast" role="status" hidden></div>
+  </body>
+</html>
