@@ -1,0 +1,91 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import sharp from "sharp";
+import { capturePage, type CaptureOptions } from "../src/capture";
+import type { AuditConfig } from "../src/types";
+
+let directory: string;
+beforeAll(async () => {
+  const base = join(homedir(), "Downloads/lighthouse-vai/smoke");
+  await mkdir(base, { recursive: true });
+  directory = await mkdtemp(join(base, "capture-test-"));
+});
+afterAll(async () => { if (directory) await rm(directory, { recursive: true, force: true }); });
+
+const config: AuditConfig = {
+  url: "https://93.184.216.34/fixture", device: "desktop", durationMs: 1600,
+  intervalMs: 250, topN: 3, analyzer: "heuristic", ready: { type: "timeout" },
+};
+const fixture = `<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1">
+<style>body {margin:0;font:24px sans-serif}h1{margin:0;padding:30px;background:#f5a22b}button{margin:20px;padding:20px}#spacer{height:0}</style>
+<h1 id="headline">Stable heading</h1><div id="spacer"></div><button id="action" disabled>Continue</button>
+<script>setTimeout(() => {document.querySelector('#spacer').style.height='120px';document.querySelector('h1').style.background='#1166cc'},400);
+setTimeout(() => {document.querySelector('#action').disabled=false;window.appReady=true},800);</script>`;
+const routeFixture = (html = fixture): CaptureOptions => ({
+  setupContext: async context => {
+    await context.route("https://93.184.216.34/**", route => route.fulfill({ contentType: "text/html", body: html }));
+  },
+});
+
+describe("fresh browser capture", () => {
+  test("records actual frames, stable regions, layout shifts, and a bounded observation timeline", async () => {
+    const path = join(directory, "timeline");
+    const result = await capturePage(config, path, undefined, routeFixture());
+    expect(result.frames.length).toBeGreaterThanOrEqual(5);
+    expect(result.frames[0].timestampMs).toBe(0);
+    expect(result.frames[0].regions).toEqual([]);
+    expect(result.readyReached).toBe(false);
+    expect(result.durationMs).toBeGreaterThanOrEqual(config.durationMs);
+    expect(result.durationMs).toBeLessThan(config.durationMs + 3000);
+    const headings = result.frames.flatMap(frame => frame.regions.filter(region => region.selector === "#headline"));
+    expect(headings.length).toBeGreaterThan(1);
+    expect(new Set(headings.map(region => region.id)).size).toBe(1);
+    expect(result.events.some(event => event.type === "fcp")).toBe(true);
+    expect(result.events.some(event => event.type === "layout-shift" && (event.value ?? 0) > 0)).toBe(true);
+    expect(result.events.some(event => event.type === "mutation")).toBe(true);
+    expect(result.events.some(event => event.type === "ready")).toBe(false);
+    expect(result.events.at(-1)?.type).toBe("timeout");
+    expect(result.frames.flatMap(frame => frame.eventIds).sort()).toEqual(result.events.map(event => event.id).sort());
+    expect(result.frames.every((frame, index) => index === 0 || frame.timestampMs > result.frames[index - 1].timestampMs)).toBe(true);
+    const last = result.frames.at(-1)!;
+    const dimensions = await sharp(join(path, last.screenshot)).metadata();
+    expect(dimensions.width).toBe(result.viewport.width);
+    expect(dimensions.height).toBe(result.viewport.height);
+    expect(await Bun.file(join(path, result.frames[0].screenshot)).arrayBuffer()).not.toEqual(await Bun.file(join(path, last.screenshot)).arrayBuffer());
+  }, 15_000);
+
+  test("explicit readiness waits for an enabled selector and stops before the deadline", async () => {
+    const result = await capturePage({ ...config, durationMs: 5000, ready: { type: "selector", selector: "#action" } }, join(directory, "ready"), undefined, routeFixture());
+    expect(result.readyReached).toBe(true);
+    expect(result.durationMs).toBeGreaterThanOrEqual(800);
+    expect(result.durationMs).toBeLessThan(3000);
+    expect(result.events.filter(event => event.type === "ready")).toHaveLength(1);
+    expect(result.events.some(event => event.type === "timeout")).toBe(false);
+  }, 15_000);
+
+  test("mobile screenshots and boxes share coordinates even without a viewport meta tag", async () => {
+    const html = `<h1 id="wide" style="margin:0;width:900px;height:100px;background:red">Mobile fixture</h1><script>window.appReady=true</script>`;
+    const result = await capturePage({ ...config, device: "mobile", ready: { type: "window-flag", name: "appReady" } }, join(directory, "mobile"), undefined, routeFixture(html));
+    expect(result.readyReached).toBe(true);
+    expect(result.viewport.width).toBe(390);
+    const region = result.frames.at(-1)!.regions.find(item => item.selector === "#wide")!;
+    expect(region.bbox.width).toBeLessThanOrEqual(390);
+    expect(region.bbox.width).toBeGreaterThan(300);
+    const dimensions = await sharp(join(directory, "mobile", result.frames.at(-1)!.screenshot)).metadata();
+    expect(dimensions.width).toBe(390);
+  }, 15_000);
+
+  test("unreached readiness is reported and private subresource traffic is blocked", async () => {
+    const html = `<h1>Public fixture</h1><img src="http://127.0.0.1:12345/private"><script>fetch('http://169.254.169.254/latest/meta-data').catch(()=>{})</script>`;
+    const result = await capturePage({ ...config, durationMs: 1000, ready: { type: "window-flag", name: "neverReady" } }, join(directory, "blocked"), undefined, routeFixture(html));
+    expect(result.readyReached).toBe(false);
+    expect(result.warnings.some(warning => warning.includes("blocked"))).toBe(true);
+    expect(result.warnings.some(warning => warning.includes("not reached"))).toBe(true);
+  }, 15_000);
+
+  test("rejects private navigation before opening a browser", async () => {
+    await expect(capturePage({ ...config, url: "http://127.0.0.1" }, join(directory, "private"))).rejects.toThrow();
+  });
+});
