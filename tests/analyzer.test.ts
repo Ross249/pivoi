@@ -1,0 +1,109 @@
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import sharp from "sharp";
+import { analyzeCapture, pixelDifference, selectFrames, selectRegions } from "../src/analyzer";
+import { aggregateReport, cumulativeLayoutShift } from "../src/metrics";
+import type { AttentionLabel, AuditConfig, CaptureEvent, CaptureResult, SampleFrame } from "../src/types";
+
+const frame = (id: string, timestampMs: number): SampleFrame => ({ id, timestampMs, screenshot: `${id}.png`, width: 800, height: 600, regions: [], labels: [], eventIds: [] });
+const capture = (frames: SampleFrame[], events: CaptureEvent[] = []): CaptureResult => ({ frames, events, finalUrl: "https://example.com", durationMs: 3000, viewport: { width: 800, height: 600 }, readyReached: false, warnings: [] });
+const label = (regionId: string, frameId: string, score = 3, x = 0): AttentionLabel => ({ regionId, frameId, name: regionId, score, bbox: { x, y: 0, width: 200, height: 100 }, reason: "size", type: "dom", source: "jev" });
+const config: AuditConfig = { url: "https://example.com", device: "desktop", durationMs: 3000, intervalMs: 250, topN: 3, analyzer: "heuristic", ready: { type: "timeout" } };
+let directory: string;
+beforeAll(async () => {
+  const parent = join(homedir(), "Downloads", "lighthouse-vai", "test-temp");
+  await mkdir(parent, { recursive: true });
+  directory = await mkdtemp(join(parent, "analysis-"));
+  for (const [name, color] of [["a", "#fff"], ["b", "#f80"], ["c", "#f80"]]) await sharp({ create: { width: 800, height: 600, channels: 3, background: color } }).png().toFile(join(directory, `${name}.png`));
+});
+afterAll(async () => { await rm(directory, { recursive: true, force: true }); });
+
+test("CLS uses max session window, excludes recent input, and respects exact boundaries", () => {
+  const events: CaptureEvent[] = [
+    [0, 0.1, false], [999, 0.2, false], [1100, 0.8, true], [1999, 0.4, false],
+    [2998, 0.1, false], [6000, 0.7, false],
+  ].map(([time, value, input], i) => ({ id: String(i), type: "layout-shift", timestampMs: time as number, value: value as number, hadRecentInput: input as boolean }));
+  expect(cumulativeLayoutShift(events)).toBeCloseTo(0.7);
+  const longWindow: CaptureEvent[] = Array.from({ length: 8 }, (_, i) => ({ id: String(i), type: "layout-shift", timestampMs: i * 900, value: 0.1 }));
+  expect(cumulativeLayoutShift(longWindow)).toBeCloseTo(0.6);
+  expect(cumulativeLayoutShift([{ id: "zero", type: "layout-shift", timestampMs: 0, value: 0 }])).toBe(0);
+});
+
+test("pixel differences count channel changes rather than file sizes or hashes", () => {
+  expect(pixelDifference(new Uint8Array([0, 0, 0, 255, 0, 0]), new Uint8Array([0, 0, 0, 255, 100, 0]))).toBe(0.5);
+  expect(pixelDifference(new Uint8Array([0, 0, 0]), new Uint8Array([25, 25, 25]))).toBe(0);
+  expect(() => pixelDifference(new Uint8Array(3), new Uint8Array(6))).toThrow();
+});
+
+test("sampling retains endpoints and strong changes within budget", () => {
+  const frames = Array.from({ length: 40 }, (_, i) => ({ ...frame(String(i), i * 100), visualChange: i === 27 ? 0.9 : 0 }));
+  const samples = selectFrames(frames);
+  expect(samples).toHaveLength(8);
+  expect(samples[0].id).toBe("0");
+  expect(samples.at(-1)?.id).toBe("39");
+  expect(samples.some(sample => sample.id === "27")).toBe(true);
+  expect(selectFrames(frames, 2).map(sample => sample.id)).toEqual(["0", "39"]);
+});
+
+test("coordinate regions cover image detail even without DOM candidates", () => {
+  const pixels = new Uint8Array(96 * 96 * 3);
+  for (let i = 0; i < pixels.length; i++) pixels[i] = i % 2 ? 255 : 0;
+  const regions = selectRegions(frame("canvas", 500), pixels);
+  expect(regions).toHaveLength(8);
+  expect(regions.every(region => region.type === "visual-region")).toBe(true);
+  expect(selectRegions(frame("blank", 0), new Uint8Array(96 * 96 * 3))).toEqual([]);
+});
+
+test("candidate extraction clips offscreen rectangles and removes nested duplicates", () => {
+  const f = frame("page", 500);
+  f.regions = [
+    { id: "hero", name: "Hero", type: "dom", tag: "img", bbox: { x: -10, y: 0, width: 300, height: 200 } },
+    { id: "inner", name: "Inner", type: "dom", bbox: { x: 10, y: 10, width: 50, height: 40 } },
+    { id: "offscreen", name: "Offscreen", type: "dom", bbox: { x: 900, y: 0, width: 50, height: 40 } },
+  ];
+  const regions = selectRegions(f, new Uint8Array(96 * 96 * 3));
+  expect(regions).toHaveLength(1);
+  expect(regions[0].bbox).toEqual({ x: 0, y: 0, width: 290, height: 200 });
+});
+
+test("temporal aggregation ignores skipped frames and distinguishes removal from Top N", () => {
+  const a = frame("a", 0), skipped = frame("skip", 500), b = frame("b", 1000), c = frame("c", 2000);
+  a.labels = [label("title", "a", 3.1), label("button", "a", 2.5)];
+  b.labels = [label("button", "b", 3.7), label("title", "b", 3.1, 30)];
+  c.labels = [label("button", "c", 3.7)];
+  const report = aggregateReport(capture([a, skipped, b, c], [{ id: "shift", type: "layout-shift", timestampMs: 700, value: 0.1 }]), [a, b, c], "jev-1.14.0");
+  expect(report.analyzedFrames).toBe(3);
+  expect(report.timelines.find(timeline => timeline.regionId === "button")?.persistence).toBe(1);
+  expect(report.timelines.find(timeline => timeline.regionId === "title")?.persistence).toBeCloseTo(2 / 3);
+  expect(report.diagnostics.filter(d => d.type === "disappearance")).toHaveLength(1);
+  expect(report.diagnostics.map(d => d.type)).toContain("reordering");
+  expect(report.diagnostics.map(d => d.type)).toContain("displacement");
+  expect(report.diagnostics.map(d => d.type)).toContain("layout-correlation");
+  expect(report.notes.join(" ")).toContain("not a measured fraction");
+});
+
+test("heuristic integration records real pixel changes and clearly identifies its source", async () => {
+  const a = frame("a", 0), b = frame("b", 500), c = frame("c", 1000);
+  for (const f of [b, c]) f.regions = [{ id: "button", type: "dom", tag: "button", name: "Start", bbox: { x: 100, y: 100, width: 200, height: 80 } }];
+  const result = capture([a, b, c]);
+  const report = await analyzeCapture(result, config, directory);
+  expect(a.labels).toEqual([]);
+  expect(b.visualChange).toBe(1);
+  expect(c.visualChange).toBe(0);
+  expect(report.model).toContain("not Jev");
+  expect(b.labels[0].source).toBe("heuristic");
+  expect(result.events.filter(event => event.type === "visual-change")).toHaveLength(1);
+  expect(result.frames.every(f => f.analysis === "analyzed")).toBe(true);
+  await analyzeCapture(result, config, directory);
+  expect(result.events.filter(event => event.type === "visual-change")).toHaveLength(1);
+});
+
+test("Jev failures propagate instead of producing heuristic labels", async () => {
+  const b = frame("b", 500);
+  b.regions = [{ id: "button", type: "dom", name: "Start", bbox: { x: 100, y: 100, width: 200, height: 80 } }];
+  await expect(analyzeCapture(capture([b]), { ...config, analyzer: "jev" }, directory, undefined, { apiKey: "test", fetch: async () => new Response("provider private data", { status: 403 }) })).rejects.toThrow("HTTP 403");
+  expect(b.labels).toEqual([]);
+  expect(b.analysis).toBe("skipped");
+});
