@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import { scoreWithJev, type JevOptions } from "./jev";
 import { aggregateReport } from "./metrics";
+import { domSourceMatch, resolveDomSource } from "./dom-source";
 import { detectChanges, detailPatches, intersectionOverUnion, readRaster, type Raster } from "./visual-diff";
 import type { AttentionLabel, AuditConfig, Box, CaptureResult, ProgressCallback, Region, SampleFrame } from "./types";
 
@@ -98,7 +99,7 @@ export function selectRegions(frame: SampleFrame, raster: Raster): Region[] {
   preferred.slice(0, 4).forEach(add);
   patches.slice(0, 2).forEach(add);
   [...preferred.slice(4), ...changes.slice(2), ...patches.slice(2)].forEach(add);
-  return selected;
+  return selected.map(region => ({ ...region, domSource: domSourceMatch(resolveDomSource(frame, region)) }));
 }
 
 function heuristicLabels(frame: SampleFrame, candidates: Region[], raster: Raster): AttentionLabel[] {
@@ -119,7 +120,8 @@ export async function analyzeCapture(capture: CaptureResult, config: AuditConfig
     frame.eventIds = frame.eventIds.filter(id => !id.startsWith("visual-change-"));
     const raster = await readRaster(join(outputDir, frame.screenshot), frame);
     const changes = previousRaster ? detectChanges(previousRaster, raster, previousFrame?.changes) : { fraction: 0, regions: [] };
-    frame.visualChange = changes.fraction; frame.changes = changes.regions;
+    frame.visualChange = changes.fraction;
+    frame.changes = changes.regions.map(change => ({ ...change, domSource: domSourceMatch(resolveDomSource(frame, change)) }));
     frame.diffResolution = { width: raster.width, height: raster.height };
     if (changes.regions.length) {
       const id = `visual-change-${frame.id}`;
