@@ -68,7 +68,12 @@ export function selectRegions(frame: SampleFrame, raster: Raster): Region[] {
   for (const region of frame.regions.filter(item => item.type === "dom")) {
     const bbox = clip(region.bbox, frame); if (!bbox) continue;
     const kind = region.kind ?? (/^(h[1-6]|p|span|a)$/i.test(region.tag ?? "") ? "text" : /^(button|input|select)$/i.test(region.tag ?? "") ? "control" : /^(img|svg|canvas|video)$/i.test(region.tag ?? "") ? "media" : "surface");
-    const localized = bbox.width <= 360 && bbox.height <= 160 && bbox.width * bbox.height <= 40_000;
+    // A genuinely measured word/glyph run can be taller than 160px in display
+    // typography. Preserve its Range bounds; whole text/hero wrappers still
+    // exceed the width, height, or viewport-relative area budget.
+    const textRun = region.kind === "text";
+    const maxArea = textRun ? Math.min(80_000, frame.width * frame.height * 0.1) : 40_000;
+    const localized = bbox.width <= 360 && bbox.height <= (textRun ? 224 : 160) && bbox.width * bbox.height <= maxArea;
     if ((kind === "text" || kind === "control" || (kind === "media" && bbox.width <= 128 && bbox.height <= 128)) && localized) dom.push({ ...region, bbox, kind });
     else patches.push(...detailPatches(raster, bbox).slice(0, 2).map(box => patch(box, region)));
   }
