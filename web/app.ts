@@ -270,6 +270,8 @@ $("audit-form").addEventListener("submit", event => {
     } catch (error) {
       if (version !== selectionVersion) return;
       setBusy(false);
+      $("reports").hidden = true;
+      history.replaceState(null, "", location.pathname);
       const message = error instanceof Error ? error.message : "Could not start analysis.";
       showError(message);
       for (const device of devices) {
