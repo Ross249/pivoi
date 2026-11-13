@@ -56,11 +56,11 @@ test("coordinate regions cover image detail even without DOM candidates", () => 
   expect(selectRegions(frame("blank", 0), new Uint8Array(96 * 96 * 3))).toEqual([]);
 });
 
-test("candidate extraction clips offscreen rectangles and removes nested duplicates", () => {
+test("candidate extraction clips offscreen rectangles and removes equivalent boxes", () => {
   const f = frame("page", 500);
   f.regions = [
     { id: "hero", name: "Hero", type: "dom", tag: "img", bbox: { x: -10, y: 0, width: 300, height: 200 } },
-    { id: "inner", name: "Inner", type: "dom", bbox: { x: 10, y: 10, width: 50, height: 40 } },
+    { id: "inner", name: "Inner", type: "dom", bbox: { x: 0, y: 0, width: 290, height: 200 } },
     { id: "offscreen", name: "Offscreen", type: "dom", bbox: { x: 900, y: 0, width: 50, height: 40 } },
   ];
   const regions = selectRegions(f, new Uint8Array(96 * 96 * 3));
@@ -106,4 +106,26 @@ test("Jev failures propagate instead of producing heuristic labels", async () =>
   await expect(analyzeCapture(capture([b]), { ...config, analyzer: "jev" }, directory, undefined, { apiKey: "test", fetch: async () => new Response("provider private data", { status: 403 }) })).rejects.toThrow("HTTP 403");
   expect(b.labels).toEqual([]);
   expect(b.analysis).toBe("skipped");
+});
+
+
+test("a viewport-sized section does not suppress headings and overlaid actions", () => {
+  const f = frame("hero", 500);
+  f.regions = [
+    { id: "section", name: "Section", type: "dom", tag: "section", bbox: { x: 0, y: 0, width: 800, height: 600 } },
+    { id: "heading", name: "Title", type: "dom", tag: "h1", bbox: { x: 40, y: 100, width: 400, height: 80 } },
+    { id: "button", name: "Start", type: "dom", tag: "button", bbox: { x: 40, y: 200, width: 140, height: 50 } },
+  ];
+  const regions = selectRegions(f, new Uint8Array(96 * 96 * 3));
+  expect(regions.map(region => region.id)).toContain("heading");
+  expect(regions.map(region => region.id)).toContain("button");
+  expect(regions[0].id).toBe("heading");
+});
+
+test("sampling covers time even when many frames cluster around one event", () => {
+  const frames = [0, ...Array.from({ length: 30 }, (_, i) => 500 + i), 1000, 1500, 2000, 2500, 3000].map((time, i) => frame(String(i), time));
+  const times = selectFrames(frames).map(f => f.timestampMs);
+  expect(times).toContain(1500);
+  expect(times).toContain(2500);
+  expect(times.filter(time => time >= 500 && time < 600).length).toBeLessThanOrEqual(2);
 });

@@ -21,10 +21,17 @@ export function selectFrames(frames: SampleFrame[], limit = MAX_FRAMES): SampleF
   if (limit < 2) throw new Error("Frame budget must include the first and last frames.");
   if (frames.length <= limit) return [...frames];
   const selected = new Set([0, frames.length - 1]);
-  // Add two strongest visual changes, then spread remaining samples over time.
+  // Add two strongest visual changes, then cover time gaps rather than frame indices.
   [...frames.keys()].slice(1).sort((a, b) => (frames[b].visualChange ?? 0) - (frames[a].visualChange ?? 0)).slice(0, 2).forEach(index => { if (selected.size < limit) selected.add(index); });
-  for (let i = 1; i < limit - 1 && selected.size < limit; i++) selected.add(Math.round(i * (frames.length - 1) / (limit - 1)));
-  for (let i = 0; i < frames.length && selected.size < limit; i++) selected.add(i);
+  while (selected.size < limit) {
+    let bestIndex = -1, largestGap = -1;
+    for (let i = 0; i < frames.length; i++) {
+      if (selected.has(i)) continue;
+      const gap = Math.min(...[...selected].map(index => Math.abs(frames[index].timestampMs - frames[i].timestampMs)));
+      if (gap > largestGap) { largestGap = gap; bestIndex = i; }
+    }
+    selected.add(bestIndex);
+  }
   return [...selected].sort((a, b) => a - b).map(index => frames[index]);
 }
 
@@ -39,7 +46,7 @@ function clip(box: Box, frame: SampleFrame): Box | undefined {
 
 function overlap(a: Box, b: Box): number {
   const area = Math.max(0, Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y));
-  return area / Math.min(a.width * a.height, b.width * b.height);
+  return area / (a.width * a.height + b.width * b.height - area);
 }
 
 export function selectRegions(frame: SampleFrame, rgb: Uint8Array): Region[] {
@@ -48,10 +55,11 @@ export function selectRegions(frame: SampleFrame, rgb: Uint8Array): Region[] {
     .map(region => ({ ...region, bbox: clip(region.bbox, frame) }))
     .filter((region): region is Region => !!region.bbox)
     .sort((a, b) => {
-      const weight = (region: Region) => Math.sqrt(region.bbox.width * region.bbox.height) * (/^(h[1-3]|button|img|canvas|video)$/i.test(region.tag ?? "") ? 1.5 : 1);
+      const weight = (region: Region) => Math.sqrt(region.bbox.width * region.bbox.height) * (/^(section|header)$/i.test(region.tag ?? "") ? 0.1 : /^(h[1-3]|button|img|canvas|video)$/i.test(region.tag ?? "") ? 1.5 : 1);
       return weight(b) - weight(a);
     });
   for (const region of dom) {
+    if (/^(section|header)$/i.test(region.tag ?? "") && candidates.some(existing => /^(section|header)$/i.test(existing.tag ?? ""))) continue;
     if (!candidates.some(existing => overlap(existing.bbox, region.bbox) > 0.85)) candidates.push(region);
     if (candidates.length === 6) break;
   }
