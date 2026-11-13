@@ -1,5 +1,7 @@
 import type { Annotation, AttentionLabel, Audit, Box, Device, SampleFrame, VisualChangeRegion } from "../src/types";
 import { api, color, domain, element, screenshot, seconds } from "./ui";
+import { createCarousel } from "./carousel";
+import { renderDiagnosticSources } from "./diagnostic-source";
 
 const focusScore = (label: AttentionLabel) => label.attention?.score ?? label.score;
 function focusSummary(label: AttentionLabel): string {
@@ -11,9 +13,6 @@ function focusSummary(label: AttentionLabel): string {
   })[value]).join(", ");
   return `Active ${label.attention.score.toFixed(1)}/4 · ${prominence} ${label.score.toFixed(1)}/4 · ${evidence || `fading, unchanged ${seconds(label.attention.unchangedMs)}`}`;
 }
-import { createCarousel } from "./carousel";
-import { renderDiagnosticSources } from "./diagnostic-source";
-
 export function createInspector(root: HTMLElement, device: Device, toast: (message: string) => void) {
   const $ = <T extends HTMLElement>(role: string): T => {
     const node = root.querySelector<T>(`[data-role="${role}"]`);
