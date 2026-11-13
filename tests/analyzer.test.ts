@@ -211,3 +211,34 @@ test("large-font measured word runs survive nav controls without admitting hero 
   const smallViewport={...f,width:400,height:400};
   expect(selectRegions(smallViewport,{...image,viewportWidth:400,viewportHeight:400}).some(region=>region.id==="large-word")).toBe(false);
 });
+
+test("Jev compares consecutive analyzed samples and detects changes hidden by skipped captures", async () => {
+  const frames: SampleFrame[] = [];
+  for (let index = 0; index < 20; index++) {
+    const f = frame(`sample-gap-${index}`, index * 100);
+    f.regions = [{ id: "color-target", name: "Color target", type: "dom", kind: "control", bbox: { x: 10, y: 100, width: 100, height: 100 } }];
+    const pixels = new Uint8Array(800 * 600 * 3).fill(index === 0 ? 255 : 0);
+    if (index >= 2) pixels.fill(255, (500 * 800 + 700) * 3, (500 * 800 + 700) * 3 + 3);
+    if (index >= 3) for (let y = 100; y < 200; y++) for (let x = 10; x < 110; x++) pixels[(y * 800 + x) * 3] = 200;
+    await sharp(pixels, { raw: { width: 800, height: 600, channels: 3 } }).png().toFile(join(directory, f.screenshot));
+    frames.push(f);
+  }
+  const elapsed: number[] = [];
+  await analyzeCapture(capture(frames), { ...config, analyzer: "jev", topN: 5 }, directory, undefined, {
+    apiKey: "test-only", refineLimit: 0,
+    fetch: async (_url, init) => {
+      const request = JSON.parse(String(init.body));
+      if (request.state.elapsedMs !== undefined) elapsed.push(request.state.elapsedMs);
+      const answers = Object.fromEntries(Object.entries(request.questions).map(([key, question]) => [key,
+        (question as { type: string }).type === "score" ? { type: "score", score: 3 } : { type: "choice", choice: "contrast" }]));
+      return new Response(JSON.stringify({ model: "jev-1.14.0", answers }), { headers: { "content-type": "application/json" } });
+    },
+  });
+  expect(frames[3].analysis).toBe("skipped");
+  const firstAfter = frames.find(f => f.timestampMs > 300 && f.analysis === "analyzed")!;
+  expect(firstAfter.visualChange).toBe(0);
+  expect(firstAfter.labels.find(item => item.regionId === "color-target")?.attention?.evidence).toContain("pixels");
+  const analyzed = frames.filter(f => f.analysis === "analyzed");
+  expect(elapsed).toEqual(analyzed.slice(1).map((f, index) => f.timestampMs - analyzed[index].timestampMs));
+  expect(frames.filter(f => f.analysis === "skipped").every(f => f.labels.length === 0)).toBe(true);
+});

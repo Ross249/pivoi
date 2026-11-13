@@ -39,10 +39,12 @@ export interface Region {
   kind?: "text" | "control" | "media" | "surface" | "image-patch" | "pixel-change";
   parentId?: string;
   domSource?: DomSourceMatch;
+  capture?: { visualSignature: string; animation?: { running: boolean; count: number }; mediaTime?: number };
   snippet?: string;
   snippetTruncated?: boolean;
 }
 export type SalienceReason = "contrast" | "size" | "position" | "texture" | "motion" | "content" | "other";
+export type AttentionEvidence = "appeared" | "pixels" | "dom-change" | "displacement" | "layout-shift" | "animation";
 export interface AttentionLabel {
   frameId: string;
   regionId: string;
@@ -55,6 +57,7 @@ export interface AttentionLabel {
   localization?: "candidate" | "jev-box";
   localizationConfidence?: number;
   candidateBbox?: Box;
+  attention?: { score: number; decay: number; unchangedMs: number; evidence: AttentionEvidence[] };
 }
 export interface VisualChangeRegion {
   id: string;
@@ -106,7 +109,7 @@ export interface LabelTimeline {
   name: string;
   firstAppearanceMs: number;
   persistence: number;
-  samples: { frameId: string; timestampMs: number; score: number; rank: number; bbox: Box }[];
+  samples: { frameId: string; timestampMs: number; score: number; attentionScore?: number; rank: number; bbox: Box }[];
 }
 export interface Diagnostic {
   type: "appearance" | "disappearance" | "reordering" | "displacement" | "prominence" | "competition" | "layout-correlation";
