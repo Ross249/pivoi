@@ -33,7 +33,7 @@ export function aggregateReport(capture: CaptureResult, analyzed: SampleFrame[],
         timeline = { regionId: label.regionId, name: label.name, firstAppearanceMs: frame.timestampMs, persistence: 0, samples: [] };
         timelines.set(label.regionId, timeline);
       }
-      timeline.samples.push({ frameId: frame.id, timestampMs: frame.timestampMs, score: label.score, rank: rank + 1, bbox: { ...label.bbox } });
+      timeline.samples.push({ frameId: frame.id, timestampMs: frame.timestampMs, score: label.score, ...(label.attention ? { attentionScore: label.attention.score } : {}), rank: rank + 1, bbox: { ...label.bbox } });
       const old = oldLabels.get(label.regionId);
       if (!old) add("appearance", [label.regionId], `${label.name} entered the sampled Top N.`);
       else {
