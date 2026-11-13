@@ -23,6 +23,8 @@ export interface Region {
   text?: string;
   kind?: "text" | "control" | "media" | "surface" | "image-patch" | "pixel-change";
   parentId?: string;
+  snippet?: string;
+  snippetTruncated?: boolean;
 }
 export type SalienceReason = "contrast" | "size" | "position" | "texture" | "motion" | "content" | "other";
 export interface AttentionLabel {
@@ -119,5 +121,12 @@ export interface Audit {
   report?: AttentionReport;
   annotations: Annotation[];
   error?: string;
+  pairId?: string;
+  pairedAuditId?: string;
+}
+export interface AuditPair {
+  id: string;
+  createdAt: string;
+  audits: { desktop: Audit; mobile: Audit };
 }
 export type ProgressCallback = (message: string) => void;
