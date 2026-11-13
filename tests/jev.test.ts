@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { homedir } from "node:os";
 import sharp from "sharp";
-import { parseJevLabels, prepareImage, scoreWithJev } from "../src/jev";
+import { mapRefinedBox, parseJevLabels, prepareImage, prepareRegionImage, scoreWithJev } from "../src/jev";
 import type { Region, SampleFrame } from "../src/types";
 
 const region: Region = { id: "button", type: "dom", name: "Start", bbox: { x: 10, y: 10, width: 100, height: 40 } };
@@ -22,7 +22,7 @@ describe("Jev contract", () => {
   test("uses official assets/header endpoint and keeps decimal score", async () => {
     let calls = 0;
     const result = await scoreWithJev(frame, [region], undefined, directory, {
-      apiKey: "test-only", fetch: (async (url, init) => {
+      apiKey: "test-only", refineLimit: 0, fetch: (async (url, init) => {
         calls++;
         expect(url).toBe("https://api.typesafe.ai/v1/systemone");
         expect(new Headers(init?.headers).get("TypeSafe-Danger-Zone-Images")).toBe("true");
@@ -76,4 +76,68 @@ describe("Jev contract", () => {
     expect(result.width).toBe(280);
     expect(result.height).toBe(1024);
   });
+});
+
+
+test("Box coordinates undo padding and retain only a smaller visible target", () => {
+  const image = {data:"",width:280,height:280,contentWidth:280,contentHeight:140,source:{x:10,y:20,width:100,height:50}};
+  const box = {type:"box",box:{left:0.25,right:0.75,top:0.1,bottom:0.4},confidence:0.8};
+  const visible = {type:"noul",noul:0.9};
+  expect(mapRefinedBox(box,visible,image,image.source)?.bbox).toEqual({x:35,y:30,width:50,height:30});
+  expect(mapRefinedBox({...box,box:{...box.box,bottom:1}},visible,image,image.source)).toBeUndefined();
+  expect(mapRefinedBox(box,{type:"noul",noul:0.2},image,image.source)).toBeUndefined();
+  expect(mapRefinedBox({...box,confidence:0.1},visible,image,image.source)).toBeUndefined();
+  for (const invalid of [-0.1,NaN,Infinity,1.1]) expect(mapRefinedBox({...box,box:{...box.box,left:invalid}},visible,image,image.source)).toBeUndefined();
+});
+
+test("crop preparation maps device pixels back into original CSS coordinates", async () => {
+  const path=join(directory,"retina.png");
+  await sharp({create:{width:1600,height:1200,channels:3,background:"#fff"}}).png().toFile(path);
+  const candidate={x:100,y:100,width:100,height:50};
+  const image=await prepareRegionImage(path,candidate,{width:800,height:600});
+  expect(image.source).toEqual(candidate);
+  const actual=await sharp(Buffer.from(image.data,"base64")).metadata();
+  expect(actual.width).toBe(560); expect(actual.height).toBe(280);
+  expect(mapRefinedBox({type:"box",box:{left:0.25,right:0.75,top:0.25,bottom:0.75},confidence:0.9},{type:"noul",noul:0.9},image,candidate)?.bbox).toEqual({x:125,y:112.5,width:50,height:25});
+});
+
+test("real Box wire format includes presence gate and refines the displayed label", async () => {
+  let calls=0;
+  const result=await scoreWithJev(frame,[region],undefined,directory,{apiKey:"test",fetch:async(_url,init)=>{
+    calls++;
+    const body=JSON.parse(String(init.body));
+    if (body.questions.score_0) return Response.json(response());
+    expect(body.questions.box_0.type).toBe("box");
+    expect(body.questions.box_0).not.toHaveProperty("criteria");
+    expect(body.questions.visible_0.type).toBe("noul");
+    expect(body.assets[body.state.crops[0].image].format).toBe("png");
+    return Response.json({model:"jev-1.14.0",answers:{box_0:{type:"box",box:{left:0.1,right:0.6,top:0.1,bottom:0.6},confidence:0.91},visible_0:{type:"noul",noul:0.94}}});
+  }});
+  expect(calls).toBe(2);
+  expect(result.labels[0].localization).toBe("jev-box");
+  expect(result.labels[0].candidateBbox).toEqual(region.bbox);
+  expect(result.labels[0].bbox.width*result.labels[0].bbox.height).toBeLessThan(region.bbox.width*region.bbox.height/2);
+  expect(result.warnings).toEqual([]);
+});
+
+test("unavailable Box retains honest localized candidates without replacing real Jev scores", async () => {
+  let calls=0;
+  const result=await scoreWithJev(frame,[region],undefined,directory,{apiKey:"test",sleep:async()=>{},fetch:async(_url,init)=>{
+    calls++;
+    const body=JSON.parse(String(init.body));
+    return body.questions.score_0?Response.json(response()):new Response("unsupported box",{status:400});
+  }});
+  expect(calls).toBe(2);
+  expect(result.labels[0]).toMatchObject({source:"jev",score:3.2,localization:"candidate",bbox:region.bbox});
+  expect(result.warnings[0]).toContain("unavailable");
+});
+
+test("missing or hallucinated Box answers do not invent precision", async () => {
+  const result=await scoreWithJev(frame,[region],undefined,directory,{apiKey:"test",fetch:async(_url,init)=>{
+    const body=JSON.parse(String(init.body));
+    return Response.json(body.questions.score_0?response():{model:"jev-1.14.0",answers:{box_0:{type:"box",box:{left:0.1,right:0.6,top:0.1,bottom:0.6},confidence:0.9},visible_0:{type:"noul",noul:0.1}}});
+  }});
+  expect(result.labels[0].localization).toBe("candidate");
+  expect(result.labels[0].bbox).toEqual(region.bbox);
+  expect(result.warnings[0]).toContain("retained");
 });
