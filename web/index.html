@@ -46,8 +46,8 @@
       <template id="report-template">
       <section class="report-panel" tabindex="0">
         <div class="report-heading">
-          <div class="report-identity"><h2 data-role="report-domain"></h2><p data-role="report-meta" class="subtle"></p></div>
-          <div class="report-actions"><details data-role="tip" class="tip"><summary title="About this report">Tip</summary><div class="tip-popover"><p>Experimental prominence 0–4, not measured gaze. Changes show local pixel differences.</p><details><summary>Details</summary><ul data-role="report-notes"></ul></details></div></details><a data-role="export" class="square-button" title="Export JSON" aria-label="Export JSON" download>↓</a></div>
+          <div class="report-identity"><h2 data-role="report-domain"></h2></div>
+          <div class="report-actions"><a data-role="export" class="square-button" title="Export JSON" aria-label="Export JSON" download>↓</a></div>
         </div>
         <div data-role="panel-state" class="panel-state" role="status"><div class="skeleton" aria-hidden="true"><span></span><span></span><span></span></div><p data-role="state-message">Not captured</p></div>
         <div data-role="report-content" hidden>
@@ -84,6 +84,7 @@
         <div class="report-details">
           <details data-role="timeline-disclosure" class="compact-details"><summary>Labels <span data-role="timeline-count" class="count"></span></summary><div data-role="label-timelines"></div></details>
           <details data-role="diagnostics-disclosure" class="compact-details"><summary>Diagnostics <span data-role="diagnostic-count" class="count"></span></summary><div data-role="diagnostics"></div></details>
+          <details data-role="tip" class="compact-details"><summary>Tip</summary><div class="tip-content"><p>Experimental prominence 0–4, not measured gaze. Changes show local pixel differences.</p><details><summary>Details</summary><ul data-role="report-notes"></ul></details></div></details>
         </div>
         </div>
       </section>
