@@ -55,6 +55,22 @@ describe("Jev contract", () => {
     }) })).rejects.toThrow("HTTP 401");
     expect(calls).toBe(1);
   });
+  test("retries transient transport failures within the same bounded budget", async () => {
+    let calls = 0;
+    const delays: number[] = [];
+    const result = await scoreWithJev(frame, [region], undefined, directory, { apiKey: "secret", refineLimit: 0, sleep: async ms => { delays.push(ms); }, fetch: async () => {
+      if (++calls < 3) throw new Error("provider echoed secret");
+      return Response.json(response());
+    } });
+    expect(result.labels[0].score).toBe(3.2);
+    expect(calls).toBe(3);
+    expect(delays).toEqual([500, 1000]);
+    calls = 0;
+    await expect(scoreWithJev(frame, [region], undefined, directory, { apiKey: "secret", sleep: async () => {}, fetch: async () => {
+      calls++; throw new Error("provider echoed secret");
+    } })).rejects.toThrow("Jev request failed or exceeded its 30-second timeout.");
+    expect(calls).toBe(3);
+  });
   test("rejects missing key before reading images", async () => {
     await expect(scoreWithJev(frame, [region], undefined, "missing", { apiKey: "" })).rejects.toThrow("JEV_API_KEY");
   });
@@ -202,4 +218,32 @@ test("media without captured parent identifies its paired crop as a viewport com
     expect(detail).not.toHaveProperty("previousAnchor");
     return Response.json(response());
   } });
+});
+
+test("gradient candidates retain detail evidence and refine color rather than typography", async () => {
+  const candidates: Region[] = [0, 1, 2].map(i => ({ ...region, id: `change-${i}`, kind: "pixel-change", bbox: { x: 20 + i * 60, y: 20, width: 2, height: 2 } }));
+  candidates.push({ ...region, id: "heading", kind: "text", text: "Start" });
+  candidates.push({ id: "gradient", type: "visual-region", kind: "color-boundary", name: "Color transition", bbox: { x: 200, y: 100, width: 96, height: 64 } });
+  let calls = 0;
+  const result = await scoreWithJev(frame, candidates, frame, directory, { apiKey: "test", refineLimit: 1, fetch: async (_url, init) => {
+    calls++;
+    const body = JSON.parse(String(init.body));
+    if (body.questions.score_0) {
+      expect(body.state.detailImages).toHaveLength(3);
+      expect(body.state.detailImages[0].candidateIndex).toBe(4);
+      expect(body.state.detailImages[0].previous).toBeDefined();
+      expect(body.questions.score_4.instructions).toContain("not overlapping typography");
+      const answers = Object.fromEntries(candidates.flatMap((_, i) => [
+        [`score_${i}`, { type: "score", score: i === 4 ? 2 : 3.2 }],
+        [`reason_${i}`, { type: "choice", choice: "contrast" }],
+      ]));
+      return Response.json({ model: "jev-1.14.0", answers });
+    }
+    expect(body.state.crops[0].bounds).toEqual(candidates[4].bbox);
+    expect(body.questions.box_0.instructions).toContain("do not substitute text edges");
+    expect(body.questions.visible_0.instructions).toContain("grain alone do not qualify");
+    return Response.json({ model: "jev-1.14.0", answers: { box_0: { type: "box", box: { left: 0.1, right: 0.7, top: 0.1, bottom: 0.7 }, confidence: 0.8 }, visible_0: { type: "noul", noul: 0.2 } } });
+  } });
+  expect(calls).toBe(2);
+  expect(result.labels[4]).toMatchObject({ score: 2, localization: "candidate", bbox: candidates[4].bbox });
 });

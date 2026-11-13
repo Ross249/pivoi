@@ -96,7 +96,8 @@ export function trackLabels(measured: SampleFrame, frame: SampleFrame, before: R
     if (staleRefinement) bbox = { ...candidateBbox };
     const tracking = label.tracking ?? { mode: "held" as const, sourceFrameId: measured.id, sourceTimestampMs: measured.timestampMs };
     const next: AttentionLabel = { ...label, frameId: frame.id, bbox, candidateBbox, tracking,
-      attention: { score: label.score, decay: 1, unchangedMs: (label.attention?.unchangedMs ?? 0) + frame.timestampMs - measured.timestampMs, evidence: [] } };
+      attention: { score: label.score, decay: 1, unchangedMs: (label.attention?.unchangedMs ?? 0) + frame.timestampMs - measured.timestampMs, evidence: [],
+        ...(label.attention?.selection ? { selection: label.attention.selection } : {}) } };
     if (staleRefinement) { next.localization = "candidate"; delete next.localizationConfidence; }
     if (current.type === "visual-region" && !frame.regions.some(region => region.id === current!.id)) {
       frame.regions.push({ ...current, domSource: domSourceMatch(resolveDomSource(frame, current)) });

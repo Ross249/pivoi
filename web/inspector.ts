@@ -6,12 +6,14 @@ import { renderDiagnosticSources } from "./diagnostic-source";
 const focusScore = (label: AttentionLabel) => label.attention?.score ?? label.score;
 function focusSummary(label: AttentionLabel): string {
   const prominence = label.localization === "jev-box" ? "candidate prominence" : "prominence";
-  if (!label.attention) return `${label.score.toFixed(1)}/4 ${prominence}`;
+  const measured = label.tracking ? ` · held from ${seconds(label.tracking.sourceTimestampMs)}` : "";
+  if (!label.attention) return `${label.score.toFixed(1)}/4 ${prominence}${measured}`;
   const evidence = label.attention.evidence.map(value => ({
     appeared: "newly observed", pixels: "pixel change", "dom-change": "DOM change",
     displacement: "moved", "layout-shift": "layout shift", animation: "visible animation",
   })[value]).join(", ");
-  return `Active ${label.attention.score.toFixed(1)}/4 · ${prominence} ${label.score.toFixed(1)}/4 · ${evidence || `fading, unchanged ${seconds(label.attention.unchangedMs)}`}`;
+  const coverage = label.attention.selection === "feature-coverage" ? " · included for color-feature coverage" : "";
+  return `Active ${label.attention.score.toFixed(1)}/4 · ${prominence} ${label.score.toFixed(1)}/4${measured}${coverage} · ${evidence || (label.tracking ? "not rescored" : `unchanged ${seconds(label.attention.unchangedMs)}`)}`;
 }
 export function createInspector(root: HTMLElement, device: Device, toast: (message: string) => void) {
   const $ = <T extends HTMLElement>(role: string): T => {
@@ -151,7 +153,7 @@ export function createInspector(root: HTMLElement, device: Device, toast: (messa
       ...(report?.notes ?? []),
       "CLS is the maximum session-window layout shift during this capture. FCP and LCP are browser-observed paint timings.",
       `Device: ${audit.config.device}, ${capture.viewport.width} × ${capture.viewport.height}. Interval: ${audit.config.intervalMs} ms. Network: ${audit.config.network ?? "public"}.`,
-      "Focus ranks use active attention when available: experimental 0–4 prominence decays while a region stays unchanged. Open a label to see both scores and change evidence. Changes show image differences from the previous captured frame.",
+      "Focus keeps a visible Top N window until new candidates replace it. Held labels track an earlier measurement; open one to see when it was scored. Changes show image differences from the previous captured frame.",
       `Analyzer: ${audit.config.analyzer}. Recorded: ${created.toLocaleString()}. URL: ${audit.config.url}.`,
     ]);
     if (audit.config.analyzer === "heuristic") notes.add("Heuristic labels use local contrast and changes, without Jev.");
@@ -220,7 +222,7 @@ export function createInspector(root: HTMLElement, device: Device, toast: (messa
     const changes = frame.changes ?? [];
     $("regions-heading").textContent = overlayMode === "focus" ? "Focus" : "Changes";
     $("regions-heading").title = overlayMode === "focus"
-      ? frame.labels.some(label => label.attention) ? "Active attention, scored 0–4; unchanged regions fade between analyzed samples. Not measured gaze." : "Experimental prominence, scored 0–4. Not measured gaze."
+      ? frame.analysis === "tracked" ? "Visible labels held from an earlier measurement and tracked into this frame. Not newly scored or measured gaze." : "Active Top N window. Visible labels stay until replacement. Experimental prominence, scored 0–4; not measured gaze."
       : "Local differences from the previous captured frame";
     $("label-count").textContent = String(overlayMode === "focus" ? frame.labels.length : changes.length);
     $("frame-labels").hidden = overlayMode !== "focus";
@@ -239,8 +241,9 @@ export function createInspector(root: HTMLElement, device: Device, toast: (messa
       button.setAttribute("aria-label", button.title);
       button.setAttribute("aria-expanded", String(selected));
       const score = element("span", "score", String(Number(focusScore(label).toFixed(1))));
-      score.title = label.attention ? "Active attention after decay" : "Experimental prominence";
+      score.title = label.tracking ? `Prominence measured at ${seconds(label.tracking.sourceTimestampMs)}; held in this frame` : "Experimental prominence";
       button.append(element("span", "rank-dot", String(index + 1)), name, score);
+      if (label.tracking || label.attention?.selection) button.append(element("span", "label-tracking", [label.tracking ? "Held" : "", label.attention?.selection === "feature-coverage" ? "Color feature" : ""].filter(Boolean).join(" · ")));
       if (selected) {
         button.append(element("span", "label-reason", `${focusSummary(label)} · ${label.reason}`));
         if (region?.selector) button.append(element("span", "label-selector", region.selector));
@@ -248,7 +251,7 @@ export function createInspector(root: HTMLElement, device: Device, toast: (messa
       button.addEventListener("click", () => { selectRegion(label.regionId, frame); });
       labels.append(button);
     }
-    if (!frame.labels.length) labels.append(emptyState(frame.analysis === "skipped" ? "Frame not selected for focus analysis" : "No focus regions"));
+    if (!frame.labels.length) labels.append(emptyState(frame.analysis === "skipped" ? "No earlier visible focus target to track" : "No focus regions"));
     $("frame-changes").replaceChildren(...changes.map((change, index) => {
       const button = element("button", "change-item");
       button.type = "button";
@@ -291,6 +294,9 @@ export function createInspector(root: HTMLElement, device: Device, toast: (messa
         box.style.setProperty("--label-color", color(label.regionId));
         box.classList.toggle("selected", selectedRegion === label.regionId);
         box.classList.toggle("candidate-box", label.localization !== "jev-box");
+        // Keep the numbered badge from covering an entire tiny visual target.
+        box.classList.toggle("small-focus-box", label.type === "visual-region" && Math.min(label.bbox.width, label.bbox.height) <= 32);
+        box.classList.toggle("badge-before", label.bbox.x + label.bbox.width > frame.width - 80);
         box.title = `${label.name} · ${focusSummary(label)} · ${label.reason} · ${label.source}${label.localization === "jev-box" ? " · localized" : " · candidate region"}`;
         if (label.attention) box.style.setProperty("--focus-opacity", String(0.35 + 0.65 * label.attention.decay));
         box.setAttribute("aria-label", box.title);
@@ -378,13 +384,13 @@ export function createInspector(root: HTMLElement, device: Device, toast: (messa
         point.style.left = `${Math.min(98, sample.timestampMs / duration * 100)}%`;
         point.style.height = `${Math.max(8, (sample.attentionScore ?? sample.score) / 4 * 100)}%`;
         point.style.backgroundColor = color(timeline.regionId);
-        point.title = `${timeline.name} · ${seconds(sample.timestampMs)} · ${sample.attentionScore === undefined ? "" : `active ${sample.attentionScore.toFixed(1)}/4 · `}prominence ${sample.score.toFixed(1)}/4 · rank ${sample.rank}`;
+        point.title = `${timeline.name} · ${seconds(sample.timestampMs)} · ${sample.attentionScore === undefined ? "" : `active ${sample.attentionScore.toFixed(1)}/4 · `}prominence ${sample.score.toFixed(1)}/4 · rank ${sample.rank}${sample.tracking ? ` · held from ${seconds(sample.tracking.sourceTimestampMs)}` : ""}`;
         point.setAttribute("aria-label", point.title);
         point.addEventListener("click", () => { selectedRegion = timeline.regionId; jumpToTime(sample.timestampMs); });
         track.append(point);
       }
       const persistence = element("span", "timeline-percent", `${Math.round(timeline.persistence * 100)}%`);
-      persistence.title = "Persistence among analyzed samples";
+      persistence.title = "Persistence across report frames; see report notes for sampling";
       row.append(name, track, persistence);
       holder.append(row);
     }

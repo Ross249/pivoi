@@ -91,3 +91,12 @@ test("tracked timeline samples do not inflate model measurements or repeat promi
   expect(report.diagnostics.filter(item => item.type === "prominence")).toHaveLength(1);
   expect(report.notes.join(" ")).toContain("1 additional frames");
 });
+
+test("a tracked color-coverage label retains its selection explanation and raw score", () => {
+  const target = region(), scored = label(target);
+  scored.attention!.selection = "feature-coverage";
+  const held = trackLabels(frame("a", 0, [target], [scored]), frame("b", 500, [target]), raster(), raster())[0];
+  expect(held.attention?.selection).toBe("feature-coverage");
+  expect(held.score).toBe(scored.score);
+  expect(held.tracking?.sourceFrameId).toBe("a");
+});
