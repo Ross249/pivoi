@@ -58,7 +58,6 @@ export function createInspector(root: HTMLElement, device: Device, toast: (messa
     $("report-domain").textContent = "—";
     $("report-domain").removeAttribute("title");
     $("report-domain").removeAttribute("aria-label");
-    $("report-meta").textContent = "—";
     $("report-notes").replaceChildren();
     for (const disclosure of root.querySelectorAll("details")) disclosure.open = false;
     $("export").removeAttribute("href");
@@ -78,7 +77,6 @@ export function createInspector(root: HTMLElement, device: Device, toast: (messa
     $("report-domain").textContent = created.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
     $("report-domain").title = `${created.toLocaleString()} · ${audit.config.url}`;
     $("report-domain").setAttribute("aria-label", `Audit at ${created.toLocaleString()}`);
-    $("report-meta").textContent = audit.capture ? `${audit.capture.viewport.width} × ${audit.capture.viewport.height}` : "—";
     $("export").setAttribute("aria-disabled", String(!audit.report));
     if (audit.report) $<HTMLAnchorElement>("export").href = `/api/audits/${encodeURIComponent(audit.id)}/report`;
     else $("export").removeAttribute("href");
@@ -249,9 +247,10 @@ export function createInspector(root: HTMLElement, device: Device, toast: (messa
       return button;
     }));
     if (!changes.length) $("frame-changes").append(emptyState(frame.changes === undefined ? "Change regions are unavailable in this older report" : "No changed regions"));
-    const names: Record<string, string> = { "dom-content-loaded": "DOM", "layout-shift": "Shift", "visual-change": "Δ", "mutation": "DOM", "timeout": "End", "fcp": "FCP", "lcp": "LCP", "load": "Load", "ready": "Ready" };
+    const names: Record<string, string> = { "dom-content-loaded": "DOM ready", "layout-shift": "Shift", "visual-change": "Visual change", "mutation": "DOM change", "timeout": "End", "fcp": "FCP", "lcp": "LCP", "load": "Load", "ready": "Ready" };
     const events = current.capture.events.filter(event => frame.eventIds.includes(event.id));
     $("event-count").textContent = String(events.length);
+    $("frame-events").tabIndex = events.length > 8 ? 0 : -1;
     $("frame-events").replaceChildren(...events.map(event => {
       const node = element("div", "event-item");
       node.title = `${event.type}${event.detail ? ` · ${event.detail}` : ""}${event.value !== undefined ? ` · ${event.value}` : ""}`;
