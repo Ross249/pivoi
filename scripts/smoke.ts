@@ -2,12 +2,12 @@ import { mkdir } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { chromium } from "playwright";
-import type { Audit } from "../src/types";
+import type { Audit, AuditPair } from "../src/types";
 
-// Explicit live acceptance check: starts two paid Jev audits through the real UI.
+// Explicit acceptance: two paired submissions, four live paid Jev audits.
 const base = process.env.VAI_BASE_URL ?? "http://127.0.0.1:3000";
 if (!["127.0.0.1", "localhost"].includes(new URL(base).hostname)) throw new Error("Smoke tests require a local app server.");
-const directory = join(homedir(), "Downloads/lighthouse-vai-v2/acceptance");
+const directory = join(homedir(), "Downloads/lighthouse-vai-v3/acceptance");
 await mkdir(directory, { recursive: true });
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1440, height: 1050 } });
@@ -17,91 +17,107 @@ const results: unknown[] = [];
 try {
   await page.goto(base);
   await page.waitForFunction(() => !(document.querySelector("#analyze") as HTMLButtonElement).disabled);
-  if (await page.title() !== "lighthouse" || await page.locator("#recent-section").count()) throw new Error("Brand or fresh-report home regressed");
+  if (await page.title() !== "lighthouse" || await page.locator("#recent-section, #network, [data-capture-device]").count()) throw new Error("Brand, fresh-report home, or simplified controls regressed");
   await page.screenshot({ path: join(directory, "home-desktop.png"), fullPage: true });
-  for (const [url, device, name] of [["https://typesafe.ai", "desktop", "typesafe"], ["https://paper.design/", "mobile", "paper"]] as const) {
+  for (const [url, name] of [["https://typesafe.ai", "typesafe"], ["https://paper.design/", "paper"]] as const) {
     await page.locator("#url").fill(url);
     if (!await page.locator("#advanced").isVisible()) await page.locator("#advanced-toggle").click();
-    await page.locator(`[data-capture-device="${device}"]`).click();
     await page.locator("#analyzer").selectOption("jev");
     await page.locator("#duration").selectOption("5000");
     await page.locator("#advanced-toggle").click();
-    const previousId = new URL(page.url()).searchParams.get("audit");
+    const previousId = new URL(page.url()).searchParams.get("pair");
+    const response = page.waitForResponse(response => response.url().endsWith("/api/audit-pairs") && response.request().method() === "POST");
     await page.locator("#analyze").click();
-    await page.waitForFunction(id => new URL(location.href).searchParams.has("audit") && new URL(location.href).searchParams.get("audit") !== id, previousId);
-    // Wait for the submit response to change the URL before reading the audit ID.
-    await page.locator("#progress-panel").waitFor({ state: "visible" });
-    const id = new URL(page.url()).searchParams.get("audit")!;
-    let audit: Audit | undefined;
+    if ((await response).status() !== 202) throw new Error("Pair submission failed");
+    await page.waitForFunction(id => new URL(location.href).searchParams.has("pair") && new URL(location.href).searchParams.get("pair") !== id, previousId);
+    const id = new URL(page.url()).searchParams.get("pair")!;
+    let pair: AuditPair | undefined;
     let lastProgress = "";
     const deadline = Date.now() + 300_000;
     while (Date.now() < deadline) {
-      audit = await (await fetch(`${base}/api/audits/${id}`)).json() as Audit;
-      if (audit.progress !== lastProgress) { console.log(`${name}: ${audit.status} · ${audit.progress}`); lastProgress = audit.progress; }
-      if (["complete", "failed"].includes(audit.status)) break;
+      pair = await (await fetch(`${base}/api/audit-pairs/${id}`)).json() as AuditPair;
+      const progress = Object.entries(pair.audits).map(([device, audit]) => `${device}: ${audit.status} · ${audit.progress}`).join(" | ");
+      if (progress !== lastProgress) { console.log(`${name}: ${progress}`); lastProgress = progress; }
+      if (Object.values(pair.audits).every(audit => ["complete", "failed"].includes(audit.status))) break;
       await Bun.sleep(1000);
     }
-    if (audit?.status !== "complete" || !audit.capture || !audit.report) throw new Error(`${name}: ${audit?.error ?? "did not complete"}`);
-    if (audit.capture.pageAccess !== "ok" || (audit.capture.httpStatus ?? 0) >= 400) throw new Error(`${name}: captured ${audit.capture.pageAccess ?? "unknown access"}, not the homepage`);
-    if (!audit.report.model.startsWith("jev-") || audit.capture.frames.length < 2 || !audit.capture.frames.some(frame => frame.labels.some(label => label.source === "jev"))) throw new Error(`${name}: missing real Jev results`);
-    if (audit.config.device !== device || audit.capture.deviceProfile?.isMobile !== (device === "mobile")) throw new Error(`${name}: wrong actual browser device`);
-    if (!audit.capture.frames.every(frame => frame.changes !== undefined && frame.diffResolution)) throw new Error(`${name}: missing per-frame visual changes`);
-    if (name === "typesafe" && !audit.capture.frames.at(-1)!.regions.some(region => region.tag === "h1" && region.kind === "text")) throw new Error("Typesafe visible heading was excluded from capture");
-    if (audit.capture.frames.some(frame => frame.labels.some(label => label.bbox.width * label.bbox.height > frame.width * frame.height * 0.15))) throw new Error(`${name}: oversized focus region`);
-    await page.locator("#report").waitFor({ state: "visible" });
-    await page.locator(".film-frame").last().click();
-    await page.waitForFunction(filename => {
-      const image = document.querySelector("#frame-image") as HTMLImageElement;
-      return image.complete && image.naturalWidth > 0 && image.src.endsWith(`/${filename}`);
-    }, audit.capture.frames.at(-1)!.screenshot);
-    if (!await page.locator("#frame-labels .label-item").count()) throw new Error(`${name}: missing rendered labels`);
-    if (!/^\d{2}:\d{2}:\d{2}$/.test((await page.locator("#report-domain").textContent()) ?? "")) throw new Error("Report heading is not a time");
-    if ((await page.locator("#report-meta").textContent()) !== `${audit.capture.viewport.width} × ${audit.capture.viewport.height}`) throw new Error("Report subtitle is not dimensions only");
-    await page.locator("#show-labels").uncheck();
-    if (await page.locator("#overlay button").count()) throw new Error("Overlay toggle failed");
-    await page.locator("#show-labels").check();
-    const changedFrame = audit.capture.frames.findIndex(frame => frame.changes!.length > 0);
-    if (changedFrame >= 0) {
-      await page.locator(".film-frame").nth(changedFrame).click();
-      await page.locator('[data-overlay-mode="changes"]').click();
-      if (await page.locator(".change-box").count() !== audit.capture.frames[changedFrame].changes!.length) throw new Error("Local change overlay did not match measured regions");
-      await page.screenshot({ path: join(directory, `${name}-changes.png`), fullPage: true });
-      await page.locator('[data-overlay-mode="focus"]').click();
-      await page.locator(".film-frame").last().click();
-      await page.waitForFunction(filename => {
-        const image = document.querySelector("#frame-image") as HTMLImageElement;
-        return image.complete && image.naturalWidth > 0 && image.src.endsWith(`/${filename}`);
-      }, audit.capture.frames.at(-1)!.screenshot);
+    if (!pair) throw new Error("Missing paired report");
+    for (const device of ["desktop", "mobile"] as const) {
+      const audit = pair.audits[device];
+      if (audit.status !== "complete" || !audit.capture || !audit.report) throw new Error(`${name} ${device}: ${audit.error ?? "did not complete"}`);
+      if (audit.capture.pageAccess !== "ok" || (audit.capture.httpStatus ?? 0) >= 400) throw new Error(`${name} ${device}: homepage access failed`);
+      if (!audit.report.model.startsWith("jev-") || audit.capture.frames.length < 2 || !audit.capture.frames.some(frame => frame.labels.some(label => label.source === "jev"))) throw new Error(`${name} ${device}: missing real Jev results`);
+      if (audit.config.device !== device || audit.capture.deviceProfile?.isMobile !== (device === "mobile")) throw new Error(`${name}: wrong actual browser device`);
+      if (!audit.capture.frames.every(frame => frame.changes !== undefined && frame.diffResolution)) throw new Error(`${name}: missing per-frame visual changes`);
+      if (name === "typesafe" && !audit.capture.frames.at(-1)!.regions.some(region => region.tag === "h1" && region.kind === "text")) throw new Error("Typesafe visible heading was excluded from capture");
+      if (audit.capture.frames.some(frame => frame.labels.some(label => label.bbox.width * label.bbox.height > frame.width * frame.height * 0.15))) throw new Error(`${name}: oversized focus region`);
+      if (!audit.capture.frames.some(frame => frame.regions.some(region => region.snippet?.startsWith("<")))) throw new Error(`${name}: missing captured HTML`);
+      const panel = page.locator(`.report-panel[data-device="${device}"]`);
+      const role = (name: string) => panel.locator(`[data-role="${name}"]`);
+      await role("report-content").waitFor({ state: "visible" });
+      await panel.locator(".film-frame").last().click();
+      await role("frame-image").evaluate(async node => { await (node as HTMLImageElement).decode(); });
+      if (!await role("frame-labels").locator(".label-item").count()) throw new Error(`${name} ${device}: missing rendered labels`);
+      if (!/^\d{2}:\d{2}:\d{2}$/.test((await role("report-domain").textContent()) ?? "")) throw new Error("Report heading is not a time");
+      if (await role("report-meta").textContent() !== `${audit.capture.viewport.width} × ${audit.capture.viewport.height}`) throw new Error("Report subtitle is not dimensions only");
+      const badge = await role("report-device").boundingBox(), download = await role("export").boundingBox();
+      if (!badge || !download || Math.abs(badge.height - download.height) > 1) throw new Error("Device badge and download heights differ");
+      await role("tip").locator(":scope > summary").focus();
+      await page.keyboard.press("Enter");
+      if (!await role("tip").getAttribute("open").then(value => value !== null)) throw new Error("Tip is not keyboard accessible");
+      await page.keyboard.press("Enter");
+      await role("show-labels").uncheck();
+      if (await role("overlay").locator("button").count()) throw new Error("Overlay toggle failed");
+      await role("show-labels").check();
+      const changedFrame = audit.capture.frames.findIndex(frame => frame.changes!.length > 0);
+      if (changedFrame >= 0) {
+        await panel.locator(".film-frame").nth(changedFrame).click();
+        await panel.locator('[data-overlay-mode="changes"]').click();
+        if (await panel.locator(".change-box").count() !== audit.capture.frames[changedFrame].changes!.length) throw new Error("Local change overlay did not match measured regions");
+        await panel.locator('[data-overlay-mode="focus"]').click();
+        await panel.locator(".film-frame").last().click();
+      }
+      await role("diagnostics-disclosure").locator(":scope > summary").click();
+      if (await role("diagnostics").locator(".diagnostic-detail").count()) throw new Error("Long diagnostic subtext remains");
+      if (audit.report.diagnostics.length && !await role("diagnostics").locator("pre code").count()) throw new Error("Diagnostics have no source/region code blocks");
+      await role("diagnostics-disclosure").locator(":scope > summary").click();
+      await role("annotate").click();
+      await role("frame-stage").scrollIntoViewIfNeeded();
+      const stage = await role("frame-stage").boundingBox();
+      if (!stage) throw new Error("Missing frame stage");
+      await page.mouse.move(stage.x + stage.width * 0.15, stage.y + stage.height * 0.15);
+      await page.mouse.down();
+      await page.mouse.move(stage.x + stage.width * 0.4, stage.y + stage.height * 0.35);
+      await page.mouse.up();
+      await role("human-marks").locator(".human-item").waitFor();
+      const exported = await (await fetch(`${base}/api/audits/${audit.id}/report`)).json() as Audit;
+      if (exported.annotations.length !== 1) throw new Error("Annotation did not persist into export");
+      const sibling = pair.audits[device === "desktop" ? "mobile" : "desktop"];
+      const siblingExport = await (await fetch(`${base}/api/audits/${sibling.id}/report`)).json() as Audit;
+      if (siblingExport.annotations.length) throw new Error("Annotation leaked into sibling report");
+      await role("human-marks").locator("button").click();
+      await role("human-marks").locator(".human-item").waitFor({ state: "detached" });
+      await role("annotate").click();
+      results.push({ url, device, pairId: id, id: audit.id, frames: audit.capture.frames.length, analyzed: audit.report.analyzedFrames,
+        labels: audit.capture.frames.flatMap(frame => frame.labels).length, refined: audit.capture.frames.flatMap(frame => frame.labels).filter(label => label.localization === "jev-box").length,
+        snippets: audit.capture.frames.flatMap(frame => frame.regions).filter(region => region.snippet).length,
+        changes: audit.capture.frames.flatMap(frame => frame.changes ?? []).length, viewport: audit.capture.viewport, model: audit.report.model });
     }
-    await page.locator("#annotate").click();
-    const stage = await page.locator("#frame-stage").boundingBox();
-    if (!stage) throw new Error("Missing frame stage");
-    await page.mouse.move(stage.x + stage.width * 0.15, stage.y + stage.height * 0.15);
-    await page.mouse.down();
-    await page.mouse.move(stage.x + stage.width * 0.4, stage.y + stage.height * 0.35);
-    await page.mouse.up();
-    await page.locator("#human-marks .human-item").waitFor();
-    const exported = await (await fetch(`${base}/api/audits/${id}/report`)).json() as Audit;
-    if (exported.annotations.length !== 1) throw new Error("Annotation did not persist into export");
-    await page.locator("#human-marks button").click();
-    await page.locator("#human-marks .human-item").waitFor({ state: "detached" });
-    await page.locator("#annotate").click();
+    const wells = await page.locator('[data-role="frame-well"]').evaluateAll(nodes => nodes.map(node => { const box = node.getBoundingClientRect(); return { width: box.width, height: box.height }; }));
+    if (wells.length !== 2 || Math.abs(wells[0].width - wells[1].width) > 1 || Math.abs(wells[0].height - wells[1].height) > 1) throw new Error("Device viewport wells differ in size");
     await page.locator("#toast").waitFor({ state: "hidden" });
-    await page.screenshot({ path: join(directory, `${name}-report-desktop.png`), fullPage: true });
-    await page.setViewportSize({width:390,height:844});
+    await page.screenshot({ path: join(directory, `${name}-pair-desktop.png`), fullPage: true });
+    await page.setViewportSize({ width: 390, height: 844 });
     if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)) throw new Error("Mobile viewport overflows");
-    await page.screenshot({ path: join(directory, `${name}-report-mobile.png`), fullPage: true });
+    await page.screenshot({ path: join(directory, `${name}-pair-mobile.png`), fullPage: true });
     await page.reload();
-    await page.locator("#report").waitFor({ state: "visible" });
-    await page.setViewportSize({width:1440,height:1050});
-    results.push({ url, device, id, frames:audit.capture.frames.length, analyzed:audit.report.analyzedFrames,
-      labels:audit.capture.frames.flatMap(frame => frame.labels).length, refined:audit.capture.frames.flatMap(frame => frame.labels).filter(label => label.localization === "jev-box").length,
-      changes:audit.capture.frames.flatMap(frame => frame.changes ?? []).length, viewport:audit.capture.viewport, model:audit.report.model, cls:audit.report.cls });
+    for (const device of ["desktop", "mobile"]) await page.locator(`.report-panel[data-device="${device}"] [data-role="report-content"]`).waitFor({ state: "visible" });
+    await page.setViewportSize({ width: 1440, height: 1050 });
   }
   if (pageErrors.length) throw new Error(`Browser exceptions: ${pageErrors.join("; ")}`);
   await page.goto(base);
   await page.waitForFunction(() => !(document.querySelector("#analyze") as HTMLButtonElement).disabled);
-  if (await page.locator("#report").isVisible() || await page.locator("#recent-section").count()) throw new Error("Home reused a previous report");
-  await Bun.write(join(directory, "results.json"), JSON.stringify({ results, checks: ["fresh UI submission and SSE", "real Jev labels", "actual desktop/mobile profiles", "localized focus and per-frame changes", "time/dimensions header", "no recent or automatic reuse", "overlay toggle", "human annotation create/delete", "JSON export", "390px layout", "explicit report reload", "no browser exceptions"] }, null, 2));
+  if (await page.locator("#reports").isVisible() || await page.locator("#recent-section").count()) throw new Error("Home reused a previous report");
+  await Bun.write(join(directory, "results.json"), JSON.stringify({ results, checks: ["fresh paired UI submissions", "four real Jev reports", "actual desktop/mobile profiles", "equal device viewport wells and control heights", "localized focus and per-frame changes", "captured HTML snippets", "diagnostic code blocks", "keyboard Tip", "independent human annotations", "JSON export", "390px layout", "paired permalink reload", "no automatic reuse", "no browser exceptions"] }, null, 2));
   console.log(JSON.stringify(results, null, 2));
 } finally { await browser.close(); }
