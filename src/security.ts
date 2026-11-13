@@ -79,7 +79,7 @@ export function parseTargetUrl(input: string, policy: TargetPolicy = {}): URL {
   const allowLocal = policy.network === "local";
   if (!host || (!allowLocal && (host === "localhost" || /\.(localhost|local|internal|home|lan)$/.test(host))) ||
       (isIP(host) !== 0 && !isPublicAddress(host) && !(allowLocal && isLocalAddress(host)))) {
-    throw new Error(allowLocal ? "Metadata, link-local, and reserved network addresses are not capture targets." : "Use public mode for internet websites, or explicitly choose local mode for your development site.");
+    throw new Error(allowLocal ? "Metadata, link-local, and reserved network addresses are not capture targets." : "Only public internet websites can be analyzed.");
   }
   assertNotBlocked(url, policy);
   return url;
