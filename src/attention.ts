@@ -5,6 +5,7 @@ export const ATTENTION_HALF_LIFE_MS = 2000;
 const MAX_HISTORY = 256;
 type Attention = NonNullable<AttentionLabel["attention"]>;
 interface Memory { region: Region; localBox: Box; lastChangedMs: number; lastSeenMs: number }
+interface ActiveLabel { label: AttentionLabel; sourceFrameId: string; sourceTimestampMs: number }
 
 function localBox(region: Region, frame: SampleFrame): Box {
   const parent = region.parentId && frame.regions.find(item => item.id === region.parentId);
@@ -32,19 +33,40 @@ export function pixelsChanged(box: Box, previous: Raster, current: Raster): bool
   return false;
 }
 
+/** Fraction of feature pixels that still match after translating/scaling the
+ * candidate. Sampling is bounded and only validates an already active target. */
+function appearanceSimilarity(before: Box, after: Box, previous: Raster, current: Raster): number {
+  const sx = current.width / current.viewportWidth, sy = current.height / current.viewportHeight;
+  const left = Math.floor(after.x * sx), top = Math.floor(after.y * sy);
+  const right = Math.ceil((after.x + after.width) * sx), bottom = Math.ceil((after.y + after.height) * sy);
+  if (before.width <= 0 || before.height <= 0 || after.width <= 0 || after.height <= 0 || left < 0 || top < 0 || right > current.width || bottom > current.height) return 0;
+  let same = 0, total = 0;
+  for (let y = top; y < bottom; y += Math.max(1, Math.ceil((bottom - top) / 64))) for (let x = left; x < right; x += Math.max(1, Math.ceil((right - left) / 64))) {
+    const oldX = Math.floor((before.x + ((x + 0.5) / sx - after.x) / after.width * before.width) / previous.viewportWidth * previous.width);
+    const oldY = Math.floor((before.y + ((y + 0.5) / sy - after.y) / after.height * before.height) / previous.viewportHeight * previous.height);
+    if (oldX < 0 || oldY < 0 || oldX >= previous.width || oldY >= previous.height) return 0;
+    const a = (oldY * previous.width + oldX) * 3, b = (y * current.width + x) * 3;
+    if ([0, 1, 2].every(channel => Math.abs(previous.data[a + channel] - current.data[b + channel]) < 12)) same++;
+    total++;
+  }
+  return total ? same / total : 0;
+}
+
 /** One tracker per analysis run. It observes the bounded candidate pool before
  * model selection, so a static candidate cannot regain novelty by losing rank. */
 export class TemporalAttention {
   private history = new Map<string, Memory>();
   private previous?: { frame: SampleFrame; raster: Raster };
+  private beforeCurrent?: Raster;
   private serial = 0;
   private observed = new Map<string, Attention>();
   private activeIds: string[] = [];
+  private activeLabels = new Map<string, ActiveLabel>();
 
   get hasPrevious(): boolean { return !!this.previous; }
   evidence(id: string): AttentionEvidence[] { return this.observed.get(id)?.evidence ?? []; }
   /** Retain a tiny active pixel target only while its current pixels and
-   * surrounding context still exist. Every retained target is scored again. */
+   * surrounding context still exist within the pixel-change tolerance. */
   retainedPixels(frame: SampleFrame, raster: Raster): Region[] {
     if (!this.previous) return [];
     const before = this.previous.raster;
@@ -67,12 +89,21 @@ export class TemporalAttention {
         if (x + offsetX < 0 || x + offsetX >= before.width || y + offsetY < 0 || y + offsetY >= before.height) return [];
         const currentIndex = (y * raster.width + x) * 3, oldIndex = ((y + offsetY) * before.width + x + offsetX) * 3;
         for (let c = 0; c < 3; c++) {
-          if (raster.data[currentIndex + c] !== before.data[oldIndex + c]) return [];
+          if (Math.abs(raster.data[currentIndex + c] - before.data[oldIndex + c]) >= 12) return [];
           low[c] = Math.min(low[c], raster.data[currentIndex + c]); high[c] = Math.max(high[c], raster.data[currentIndex + c]);
         }
       }
       if (Math.max(...high.map((value, c) => value - low[c])) < 16) return [];
       return [{ ...memory.region, bbox, ...(parent ? { capture: parent.capture } : {}) }];
+    });
+  }
+
+  /** Current observed source candidates for the selected window, including
+   * incumbents omitted from the model's bounded scoring batch. */
+  activeRegions(): Region[] {
+    return this.activeIds.flatMap(id => {
+      const memory = this.observed.has(id) && this.history.get(id);
+      return memory ? [structuredClone(memory.region)] : [];
     });
   }
 
@@ -98,7 +129,7 @@ export class TemporalAttention {
       if (used.has(region.id) || (!old && this.history.has(region.id))) region.id = `${region.id}-track-${++this.serial}`;
       used.add(region.id);
       const evidence: AttentionEvidence[] = [];
-      if (!old) evidence.push("appeared");
+      if (!old || old.lastSeenMs !== this.previous?.frame.timestampMs) evidence.push("appeared");
       const geometryChanged = !!old && moved(region.bbox, old.region.bbox);
       const pixelChange = !!this.previous && pixelsChanged(region.bbox, this.previous.raster, raster);
       if (pixelChange) evidence.push("pixels");
@@ -122,18 +153,83 @@ export class TemporalAttention {
     current.forEach(([id, memory]) => this.history.set(id, memory));
     const order = [...this.history.entries()].sort((a, b) => Number(used.has(b[0])) - Number(used.has(a[0])) || b[1].lastSeenMs - a[1].lastSeenMs);
     this.history = new Map(order.slice(0, MAX_HISTORY));
+    // An absent current candidate cannot be revived later from its old score.
+    // History may preserve identity, but only a new measurement can refill it.
+    for (const id of this.activeLabels.keys()) if (!this.observed.has(id)) this.activeLabels.delete(id);
+    this.activeIds = this.activeIds.filter(id => this.activeLabels.has(id));
+    this.beforeCurrent = this.previous?.raster;
     this.previous = { frame, raster };
   }
 
   rank(labels: AttentionLabel[], topN: number): AttentionLabel[] {
-    for (const label of labels) {
-      const state = this.observed.get(label.regionId);
-      if (state) label.attention = { ...state, evidence: [...state.evidence], score: label.score * state.decay };
+    if (!this.previous) return [];
+    const frame = this.previous.frame;
+    const measured = new Map(labels.filter(label => !label.tracking && this.observed.has(label.regionId))
+      .map(label => [label.regionId, label]));
+    const candidates = new Map<string, ActiveLabel>();
+    for (const [id, active] of this.activeLabels) {
+      if (measured.has(id)) continue;
+      const memory = this.history.get(id), state = this.observed.get(id);
+      if (!memory || !state) continue;
+      const candidate = memory.region.bbox;
+      const prior = active.label.candidateBbox ?? active.label.bbox;
+      const mapped = prior.width > 0 && prior.height > 0 ? {
+        x: candidate.x + (active.label.bbox.x - prior.x) / prior.width * candidate.width,
+        y: candidate.y + (active.label.bbox.y - prior.y) / prior.height * candidate.height,
+        width: active.label.bbox.width / prior.width * candidate.width,
+        height: active.label.bbox.height / prior.height * candidate.height,
+      } : { ...candidate };
+      const similarity = active.label.frameId === frame.id ? 1
+        : this.beforeCurrent ? appearanceSimilarity(active.label.bbox, mapped, this.beforeCurrent, this.previous.raster) : 0;
+      // A matching coordinate alone cannot transfer a score to completely new
+      // image content. DOM candidates instead have observed element identity.
+      if (memory.region.type === "visual-region" && similarity < 0.8) continue;
+      const canMapRefinement = active.label.localization === "jev-box" && similarity >= 0.98;
+      const bbox = canMapRefinement ? mapped : { ...candidate };
+      const held: AttentionLabel = { ...active.label, frameId: frame.id, regionId: id, name: memory.region.name,
+        type: memory.region.type, bbox, candidateBbox: { ...candidate }, localization: canMapRefinement ? "jev-box" : "candidate",
+        tracking: { mode: "held", sourceFrameId: active.sourceFrameId, sourceTimestampMs: active.sourceTimestampMs } };
+      if (!canMapRefinement) delete held.localizationConfidence;
+      candidates.set(id, { ...active, label: held });
     }
-    const ranked = [...labels].sort((a, b) => (b.attention?.score ?? b.score) - (a.attention?.score ?? a.score) || b.score - a.score || a.regionId.localeCompare(b.regionId));
-    const selected: AttentionLabel[] = [];
-    for (const label of ranked) if (selected.length < topN && !selected.some(other => intersectionOverUnion(other.bbox, label.bbox) > 0.7)) selected.push(label);
-    this.activeIds = selected.map(label => label.regionId);
-    return selected;
+    for (const [id, fresh] of measured) {
+      const label = { ...fresh, frameId: frame.id };
+      delete label.tracking;
+      candidates.set(id, { label, sourceFrameId: frame.id, sourceTimestampMs: frame.timestampMs });
+    }
+    for (const [id, { label }] of candidates) {
+      const state = this.observed.get(id)!;
+      // Staleness affects competition, never whether an incumbent remains
+      // visible. The complete next window replaces the old one atomically.
+      label.attention = { ...state, evidence: [...state.evidence], score: label.score, decay: 1 };
+    }
+    const priority = ({ label }: ActiveLabel) => label.score * this.observed.get(label.regionId)!.decay;
+    const ranked = [...candidates.values()].sort((a, b) => priority(b) - priority(a)
+      || this.activeRank(a.label.regionId) - this.activeRank(b.label.regionId)
+      || b.label.score - a.label.score || a.label.regionId.localeCompare(b.label.regionId));
+    const selected: ActiveLabel[] = [];
+    const groups = new Set<string>();
+    const group = ({ label }: ActiveLabel) => {
+      const region = this.history.get(label.regionId)!.region;
+      return region.kind === "text" ? `text:${region.parentId ?? region.domSource?.sourceId ?? region.selector ?? region.id}` : region.id;
+    };
+    const add = (entry: ActiveLabel) => {
+      if (selected.length < topN && !selected.some(other => other.label.regionId === entry.label.regionId || intersectionOverUnion(other.label.bbox, entry.label.bbox) > 0.7)) {
+        selected.push(entry); groups.add(group(entry));
+      }
+    };
+    // Distinct visual targets get the first pass; splitting one heading into
+    // words must not consume every slot. Fill remaining slots if necessary.
+    for (const entry of ranked) {
+      if (groups.has(group(entry))) continue;
+      const unchangedChallenger = !this.activeLabels.has(entry.label.regionId) && !this.observed.get(entry.label.regionId)!.evidence.length;
+      const incumbent = unchangedChallenger && group(entry).startsWith("text:")
+        ? ranked.find(other => group(other) === group(entry) && this.activeLabels.has(other.label.regionId) && priority(other) >= priority(entry) * 0.9) : undefined;
+      add(incumbent ?? entry);
+    }
+    for (const entry of ranked) add(entry);
+    this.activeIds = selected.map(({ label }) => label.regionId);
+    this.activeLabels = new Map(selected.map(entry => [entry.label.regionId, structuredClone(entry)]));
+    return selected.map(entry => entry.label);
   }
 }
