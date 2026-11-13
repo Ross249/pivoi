@@ -18,8 +18,8 @@ export function parseCaptureEvent(input: unknown, startEpochMs: number, nowEpoch
     if (typeof event.value !== "number" || !Number.isFinite(event.value) || event.value < 0 || event.value > 1 || typeof event.hadRecentInput !== "boolean") return;
     result.value = event.value;
     result.hadRecentInput = event.hadRecentInput;
-    if (Array.isArray(event.regionIds)) result.regionIds = event.regionIds.slice(0, 20).filter((id): id is string => typeof id === "string" && /^dom-\d+-\d+$/.test(id) && id.length < 80);
   }
+  if ((event.type === "layout-shift" || event.type === "mutation") && Array.isArray(event.regionIds)) result.regionIds = event.regionIds.slice(0, 20).filter((id): id is string => typeof id === "string" && /^dom-\d+-\d+$/.test(id) && id.length < 80);
   if (typeof event.detail === "string") result.detail = event.detail.slice(0, 160);
   return result;
 }
@@ -144,7 +144,8 @@ export async function capturePage(config: AuditConfig, outputDir: string, onProg
       const timestampMs = Math.max(1, Math.round((before + Date.now()) / 2 - startedAt));
       const id = `frame-${String(frames.length).padStart(4, "0")}`;
       await Bun.write(join(outputDir, `${id}.png`), Buffer.from(image.data, "base64"));
-      frames.push({ id, timestampMs, screenshot: `${id}.png`, ...viewport, regions: snapshot?.regions ?? [], labels: [], eventIds: [] });
+      frames.push({ id, timestampMs, screenshot: `${id}.png`, ...viewport, regions: snapshot?.regions ?? [],
+        ...(snapshot ? { domTimestampMs: snapshot.epochMs - startedAt } : {}), labels: [], eventIds: [] });
       lastCaptureAt = Date.now();
       if (snapshot?.ready) {
         readyReached = true;
