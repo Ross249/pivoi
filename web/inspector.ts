@@ -19,7 +19,6 @@ export function createInspector(root: HTMLElement, device: Device, toast: (messa
     if (!node) throw new Error(`Missing inspector element: ${role}`);
     return node;
   };
-  const field = (role: string) => $<HTMLInputElement>(role);
   let current: Audit | undefined;
   let frameIndex = 0;
   let selectedRegion: string | undefined;
@@ -51,6 +50,7 @@ export function createInspector(root: HTMLElement, device: Device, toast: (messa
     playTimer = undefined;
     $("play").textContent = "▶";
     $("play").setAttribute("aria-label", "Play frames");
+    $("play").title = "Play frames";
   }
 
   function showState(message: string, loading = false): void {
@@ -69,11 +69,9 @@ export function createInspector(root: HTMLElement, device: Device, toast: (messa
   function reset(message = "Not captured", loading = false): void {
     current = undefined;
     frameIndex = 0;
+    delete root.dataset.frameIndex;
     selectedRegion = undefined;
     selectedChange = undefined;
-    $("report-domain").textContent = "—";
-    $("report-domain").removeAttribute("title");
-    $("report-domain").removeAttribute("aria-label");
     $("report-notes").replaceChildren();
     for (const disclosure of root.querySelectorAll("details")) disclosure.open = false;
     $("export").removeAttribute("href");
@@ -89,10 +87,6 @@ export function createInspector(root: HTMLElement, device: Device, toast: (messa
     const completed = current?.status !== "complete" && audit.status === "complete";
     if (changed) { stopPlayback(); toggleAnnotation(false); selectedRegion = undefined; selectedChange = undefined; }
     current = audit;
-    const created = new Date(audit.createdAt);
-    $("report-domain").textContent = created.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
-    $("report-domain").title = `${created.toLocaleString()} · ${audit.config.url}`;
-    $("report-domain").setAttribute("aria-label", `Audit at ${created.toLocaleString()}`);
     $("export").setAttribute("aria-disabled", String(!audit.report));
     if (audit.report) $<HTMLAnchorElement>("export").href = `/api/audits/${encodeURIComponent(audit.id)}/report`;
     else $("export").removeAttribute("href");
@@ -147,9 +141,6 @@ export function createInspector(root: HTMLElement, device: Device, toast: (messa
       button.addEventListener("click", () => { stopPlayback(); selectFrame(index); });
       filmstrip.append(button);
     });
-    $<HTMLInputElement>("timeline").max = String(capture.frames.length - 1);
-    $("capture-end").textContent = `${capture.readyReached ? "✓ " : ""}${seconds(capture.durationMs)}`;
-    $("capture-end").title = capture.readyReached ? "Ready condition reached" : "Observation ended";
     renderTimelines(audit);
     renderDiagnostics(audit);
     const notes = new Set([
@@ -171,11 +162,10 @@ export function createInspector(root: HTMLElement, device: Device, toast: (messa
     if (!current || !frames?.length) return;
     cancelAnnotationDrag();
     frameIndex = Math.max(0, Math.min(index, frames.length - 1));
+    root.dataset.frameIndex = String(frameIndex);
     const frame = frames[frameIndex];
-    $<HTMLInputElement>("timeline").value = String(frameIndex);
-    $("timeline").setAttribute("aria-valuetext", `Frame ${frameIndex + 1} at ${seconds(frame.timestampMs)}`);
     $("frame-position").textContent = `${frameIndex + 1} / ${frames.length}`;
-    $("frame-position").setAttribute("aria-label", `Frame ${frameIndex + 1} of ${frames.length}`);
+    $("frame-position").setAttribute("aria-label", `Frame ${frameIndex + 1} of ${frames.length} at ${seconds(frame.timestampMs)}`);
     $("frame-time").textContent = seconds(frame.timestampMs);
     $("frame-pixel-change").textContent = frame.visualChange === undefined ? "" : `Δ ${(frame.visualChange * 100).toFixed(frame.visualChange > 0 && frame.visualChange < 0.001 ? 3 : 1)}%`;
     $("frame-pixel-change").title = "Pixel change from the previous captured frame";
@@ -199,8 +189,6 @@ export function createInspector(root: HTMLElement, device: Device, toast: (messa
         else if (item.right > bounds.right) strip.scrollLeft += item.right - bounds.right;
       }
     }
-    $<HTMLButtonElement>("previous").disabled = frameIndex === 0;
-    $<HTMLButtonElement>("next").disabled = frameIndex === frames.length - 1;
     carousel.refresh();
     renderFrameDetails(frame);
     renderOverlay(frame);
@@ -502,9 +490,6 @@ export function createInspector(root: HTMLElement, device: Device, toast: (messa
     const frame = current?.capture?.frames[frameIndex];
     if (frame) { renderFrameDetails(frame); renderOverlay(frame); }
   });
-  $("timeline").addEventListener("input", () => { stopPlayback(); selectFrame(Number(field("timeline").value)); });
-  $("previous").addEventListener("click", () => { stopPlayback(); selectFrame(frameIndex - 1); });
-  $("next").addEventListener("click", () => { stopPlayback(); selectFrame(frameIndex + 1); });
   $("play").addEventListener("click", () => {
     if (playTimer) { stopPlayback(); return; }
     if (!current?.capture?.frames.length) return;
@@ -512,6 +497,7 @@ export function createInspector(root: HTMLElement, device: Device, toast: (messa
     if (frameIndex === current.capture.frames.length - 1) selectFrame(0);
     $("play").textContent = "Ⅱ";
     $("play").setAttribute("aria-label", "Pause frames");
+    $("play").title = "Pause frames";
     playNext();
   });
   for (const id of ["show-labels", "show-human"]) $(id).addEventListener("change", () => { if (current?.capture?.frames[frameIndex]) renderOverlay(current.capture.frames[frameIndex]); });
