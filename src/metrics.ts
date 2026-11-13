@@ -18,6 +18,17 @@ export function aggregateReport(capture: CaptureResult, analyzed: SampleFrame[],
   const frames = [...analyzed].sort((a, b) => a.timestampMs - b.timestampMs);
   const timelines = new Map<string, LabelTimeline>();
   const diagnostics: Diagnostic[] = [];
+  const analyzedIds = new Set(frames.map(frame => frame.id));
+  const timelineFrames = capture.frames.filter(frame => analyzedIds.has(frame.id) || frame.analysis === "tracked").sort((a, b) => a.timestampMs - b.timestampMs);
+  for (const frame of timelineFrames) frame.labels.forEach((label, rank) => {
+    let timeline = timelines.get(label.regionId);
+    if (!timeline) {
+      timeline = { regionId: label.regionId, name: label.name, firstAppearanceMs: frame.timestampMs, persistence: 0, samples: [] };
+      timelines.set(label.regionId, timeline);
+    }
+    timeline.samples.push({ frameId: frame.id, timestampMs: frame.timestampMs, score: label.score,
+      ...(label.attention ? { attentionScore: label.attention.score } : {}), ...(label.tracking ? { tracking: { ...label.tracking } } : {}), rank: rank + 1, bbox: { ...label.bbox } });
+  });
   let previous: SampleFrame | undefined;
   for (const frame of frames) {
     const oldLabels = new Map(previous?.labels.map(label => [label.regionId, label]));
@@ -27,17 +38,11 @@ export function aggregateReport(capture: CaptureResult, analyzed: SampleFrame[],
       diagnostics.push({ type, timestampMs: frame.timestampMs, regionIds: ids, detail });
       changes.push(...ids);
     };
-    frame.labels.forEach((label, rank) => {
-      let timeline = timelines.get(label.regionId);
-      if (!timeline) {
-        timeline = { regionId: label.regionId, name: label.name, firstAppearanceMs: frame.timestampMs, persistence: 0, samples: [] };
-        timelines.set(label.regionId, timeline);
-      }
-      timeline.samples.push({ frameId: frame.id, timestampMs: frame.timestampMs, score: label.score, ...(label.attention ? { attentionScore: label.attention.score } : {}), rank: rank + 1, bbox: { ...label.bbox } });
+    frame.labels.forEach(label => {
       const old = oldLabels.get(label.regionId);
       if (!old) add("appearance", [label.regionId], `${label.name} entered the sampled Top N.`);
       else {
-        if (Math.abs(label.score - old.score) >= 0.75) add("prominence", [label.regionId], `${label.name}: prominence ${old.score.toFixed(1)} → ${label.score.toFixed(1)} between analyzed samples.`);
+        if (!label.tracking && Math.abs(label.score - old.score) >= 0.75) add("prominence", [label.regionId], `${label.name}: prominence ${old.score.toFixed(1)} → ${label.score.toFixed(1)} between analyzed samples.`);
         const displacement = Math.hypot(label.bbox.x + label.bbox.width / 2 - old.bbox.x - old.bbox.width / 2, label.bbox.y + label.bbox.height / 2 - old.bbox.y - old.bbox.height / 2);
         if (displacement >= 8) add("displacement", [label.regionId], `${label.name} moved ${Math.round(displacement)} viewport pixels between analyzed samples.`);
       }
@@ -55,15 +60,15 @@ export function aggregateReport(capture: CaptureResult, analyzed: SampleFrame[],
     }
     previous = frame;
   }
-  for (const timeline of timelines.values()) timeline.persistence = frames.length ? timeline.samples.length / frames.length : 0;
+  for (const timeline of timelines.values()) timeline.persistence = capture.frames.length ? timeline.samples.length / capture.frames.length : 0;
   const paints = (type: CaptureEvent["type"]) => capture.events.filter(event => event.type === type).map(event => event.timestampMs).sort((a, b) => a - b);
   return {
     cls: cumulativeLayoutShift(capture.events), fcpMs: paints("fcp")[0], lcpMs: paints("lcp").at(-1),
     timelines: [...timelines.values()], diagnostics, analyzedFrames: frames.length, model,
     notes: [
       "Prominence ratings are experimental 0–4 ordinal expectations, not gaze probabilities or a quality score.",
-      `Analyzed ${frames.length} of ${capture.frames.length} recorded frames. Unanalyzed frames have no inferred labels; transitions describe intervals between analyzed samples.`,
-      "Persistence is the fraction of analyzed samples containing a region in Top N, not a measured fraction of viewing time.",
+      `Analyzed ${frames.length} of ${capture.frames.length} recorded frames; ${capture.frames.filter(frame => frame.analysis === "tracked").length} additional frames track still-visible labels forward from earlier measurements. Held labels preserve their score source; diagnostics describe analyzed-sample intervals.`,
+      "Persistence is the fraction of recorded frames containing a measured or validated held region in Top N, not a measured fraction of viewing time.",
       "Candidate selection is bounded to eight DOM or coordinate regions. Regions outside this set can still attract attention.",
       "CLS uses the largest session window during this recording only; this is not a full-page-lifetime field measurement.",
     ],
