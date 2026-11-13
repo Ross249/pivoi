@@ -13,6 +13,21 @@ export interface AuditConfig {
   ready: ReadyCondition;
 }
 export interface Box { x: number; y: number; width: number; height: number }
+export interface DomSource {
+  id: string;
+  name: string;
+  selector: string;
+  tag: string;
+  bbox: Box;
+  snippet?: string;
+  snippetTruncated?: boolean;
+  points: { x: number; y: number }[];
+}
+export interface DomSourceMatch {
+  sourceId: string;
+  evidence: "direct" | "parent" | "hit-test" | "overlap";
+  coverage: number;
+}
 export interface Region {
   id: string;
   type: "dom" | "visual-region";
@@ -23,6 +38,7 @@ export interface Region {
   text?: string;
   kind?: "text" | "control" | "media" | "surface" | "image-patch" | "pixel-change";
   parentId?: string;
+  domSource?: DomSourceMatch;
   snippet?: string;
   snippetTruncated?: boolean;
 }
@@ -42,6 +58,7 @@ export interface AttentionLabel {
 }
 export interface VisualChangeRegion {
   id: string;
+  domSource?: DomSourceMatch;
   bbox: Box;
   changedPixels: number;
   meanDelta: number;
@@ -53,6 +70,8 @@ export interface SampleFrame {
   width: number;
   height: number;
   regions: Region[];
+  domSources?: DomSource[];
+  domTimestampMs?: number;
   labels: AttentionLabel[];
   eventIds: string[];
   visualChange?: number;
