@@ -89,8 +89,64 @@ export function installCaptureObserver(viewport: { width: number; height: number
   };
   const topScope = (): Scope => ({ root: document, view: window, x: 0, y: 0, sx: viewport.width / innerWidth, sy: viewport.height / innerHeight, clip: { x: 0, y: 0, ...viewport }, selectorPrefix: "", depth: 0 });
   const visibleBox = (element: Element) => geometry(element, element.getBoundingClientRect(), topScope());
+  const domSnippet = (element: Element) => {
+    let truncated = false, visited = 0;
+    const escape = (text: string) => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
+    const attributes = new Set(["id", "class", "style", "role", "title", "alt", "type", "name", "href", "src", "width", "height", "rel", "target", "loading", "tabindex", "disabled", "contenteditable", "data-testid", "data-test", "aria-label", "aria-labelledby", "aria-describedby", "aria-controls", "aria-expanded", "aria-hidden", "viewbox", "fill", "stroke", "stroke-width", "d", "cx", "cy", "r", "x", "y", "transform"]);
+    const omitted = new Set(["script", "style", "noscript", "template", "object", "embed"]);
+    const empty = new Set(["area", "base", "br", "col", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"]);
+    const serialize = (node: Node, budget: number, depth: number): string => {
+      if (++visited > 48 || budget < 1) { truncated = true; return ""; }
+      if (node.nodeType === 3) {
+        const text = node.textContent ?? "";
+        const encoded = escape(text.slice(0, budget));
+        if (text.length > budget || encoded.length > budget) truncated = true;
+        return encoded.slice(0, budget).replace(/&[^;]*$/, "").replace(/[\uD800-\uDBFF]$/, "");
+      }
+      if (node.nodeType !== 1) return "";
+      const current = node as Element;
+      const tag = current.localName;
+      if (omitted.has(tag.toLowerCase()) || (tag === "input" && current.getAttribute("type")?.toLowerCase() === "hidden")) return "";
+      const closing = empty.has(tag) ? "" : `</${tag}>`;
+      let opening = `<${tag}`;
+      if (opening.length + 1 + closing.length > budget) { truncated = true; return ""; }
+      let count = 0, examined = 0;
+      for (const attribute of current.attributes) {
+        if (++examined > 48) { truncated = true; break; }
+        const name = attribute.name.toLowerCase();
+        if (!attributes.has(name) || name.startsWith("on")) continue;
+        if (++count > 24) { truncated = true; break; }
+        const raw = attribute.value;
+        const value = raw.slice(0, 512);
+        if (value.length < raw.length) truncated = true;
+        // HTML is retained only as inert text, but omit executable URL and CSS
+        // payloads as well as form values and event-handler attributes.
+        if (["href", "src"].includes(name) && /^(?:javascript|vbscript|data):/i.test([...value].filter(char => char.charCodeAt(0) > 32).join(""))) continue;
+        if (name === "style" && /(?:expression\s*\(|javascript\s*:|vbscript\s*:)/i.test(value)) continue;
+        const part = ` ${attribute.name}="${escape(value)}"`;
+        if (opening.length + part.length + 1 + closing.length > budget) { truncated = true; break; }
+        opening += part;
+      }
+      opening += ">";
+      // Read DOM nodes directly. Cloning custom elements can invoke their
+      // constructors; neither cloning nor insertion is needed for a code block.
+      let children = "";
+      const omitValues = ["textarea", "select", "option"].includes(tag) || (current as HTMLElement).isContentEditable;
+      if (!empty.has(tag) && !omitValues) {
+        if (depth >= 4 && current.childNodes.length) truncated = true;
+        else for (const child of current.childNodes) {
+          const remaining = budget - opening.length - children.length - closing.length;
+          if (remaining <= 0 || visited >= 48) { truncated = true; break; }
+          children += serialize(child, remaining, depth + 1);
+        }
+      }
+      return opening + children + closing;
+    };
+    const snippet = serialize(element, 1500, 0);
+    return { snippet, snippetTruncated: truncated };
+  };
   window.__vaiSnapshot = ready => {
-    const candidates: { region: Region; priority: number }[] = [];
+    const candidates: { region: Region; priority: number; element: Element }[] = [];
     const controls = new Set<Element>();
     const seen = new Set<string>();
     let scanned = 0;
@@ -128,7 +184,7 @@ export function installCaptureObserver(viewport: { width: number; height: number
       const key = `${region.kind}:${Math.round(region.bbox.x)}:${Math.round(region.bbox.y)}:${Math.round(region.bbox.width)}:${Math.round(region.bbox.height)}`;
       if (seen.has(key)) return;
       seen.add(key);
-      candidates.push({ region, priority });
+      candidates.push({ region, priority, element });
     };
     const textRuns = (element: Element, scope: Scope, fontSize: number) => {
       const action = element.closest(controlSelector);
@@ -229,8 +285,14 @@ export function installCaptureObserver(viewport: { width: number; height: number
     }
     const groups = [...buckets.values()].sort((a, b) => b[0].priority - a[0].priority);
     const regions: Region[] = [];
+    const snippets = new WeakMap<Element, ReturnType<typeof domSnippet>>();
     for (let round = 0; regions.length < 80 && groups.some(group => group.length > round); round++) {
-      for (const group of groups) if (group[round] && regions.length < 80) regions.push(group[round].region);
+      for (const group of groups) if (group[round] && regions.length < 80) {
+        const candidate = group[round];
+        let snippet = snippets.get(candidate.element);
+        if (!snippet) { snippet = domSnippet(candidate.element); snippets.set(candidate.element, snippet); }
+        regions.push({ ...candidate.region, ...snippet });
+      }
     }
     let isReady = false;
     if (ready.type === "window-flag") isReady = (window as unknown as Record<string, unknown>)[ready.name] === true;
