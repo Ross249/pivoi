@@ -46,8 +46,9 @@ export async function capturePage(config: AuditConfig, outputDir: string, onProg
   const maxFrames = Math.min(2402, Math.ceil(config.durationMs / minCaptureGapMs) + 2);
   const warnings = new Set<string>([
     "Cold start means a fresh browser context with cache disabled; the target server is not restarted.",
-    "Screenshots and DOM boxes are sampled sequentially, not atomically. Recording adds overhead; timestamps reflect actual capture times.",
+    "Screenshots precede DOM sampling; domTimestampMs records the separate DOM sample time. These observations are sequential, not atomic.",
     "Up to 80 localized DOM candidates are selected from 6,000 elements, including open shadow roots and accessible frames. Cross-origin frame internals and closed shadow roots remain image-only.",
+    "DOM source evidence uses up to 256 viewport hit-test points on a 96 CSS-pixel grid and 128 distinct elements. Hit-test samples are associations, not proof of pixel ownership; inaccessible internals remain host-only.",
   ]);
   let startedAt = Infinity;
   let wake: (() => void) | undefined;
@@ -115,18 +116,6 @@ export async function capturePage(config: AuditConfig, outputDir: string, onProg
     let lastCaptureAt = startedAt;
     let nextIntervalAt = startedAt + config.intervalMs;
     const sample = async () => {
-      let snapshot: BrowserSnapshot | undefined;
-      try {
-        // Runtime evaluation is bounded even if the target executes a long task.
-        const result = await cdp.send("Runtime.evaluate", {
-          expression: `window.__vaiSnapshot?.(${JSON.stringify(config.ready)})`, returnByValue: true,
-        }, { timeout: 1500 });
-        if (result.exceptionDetails) throw new Error("The target document's capture observer failed.");
-        snapshot = result.result.value as BrowserSnapshot | undefined;
-      } catch (error) {
-        if (Date.now() >= deadline) warnings.add("DOM sampling exceeded the observation deadline.");
-        else if (!(error instanceof Error) || !/context|navigation|target/i.test(error.message)) throw error;
-      }
       const before = Date.now();
       let image: { data: string };
       try {
@@ -142,10 +131,24 @@ export async function capturePage(config: AuditConfig, outputDir: string, onProg
         throw error;
       }
       const timestampMs = Math.max(1, Math.round((before + Date.now()) / 2 - startedAt));
+      let snapshot: BrowserSnapshot | undefined;
+      try {
+        // A screenshot can span navigation/first paint. Sample DOM immediately
+        // afterwards, rather than retaining the preceding blank document.
+        // Runtime evaluation stays bounded even during a target's long task.
+        const result = await cdp.send("Runtime.evaluate", {
+          expression: `window.__vaiSnapshot?.(${JSON.stringify(config.ready)})`, returnByValue: true,
+        }, { timeout: 1500 });
+        if (result.exceptionDetails) throw new Error("The target document's capture observer failed.");
+        snapshot = result.result.value as BrowserSnapshot | undefined;
+      } catch (error) {
+        if (Date.now() >= deadline) warnings.add("DOM sampling exceeded the observation deadline.");
+        else if (!(error instanceof Error) || !/context|navigation|target/i.test(error.message)) throw error;
+      }
       const id = `frame-${String(frames.length).padStart(4, "0")}`;
       await Bun.write(join(outputDir, `${id}.png`), Buffer.from(image.data, "base64"));
-      frames.push({ id, timestampMs, screenshot: `${id}.png`, ...viewport, regions: snapshot?.regions ?? [],
-        ...(snapshot ? { domTimestampMs: snapshot.epochMs - startedAt } : {}), labels: [], eventIds: [] });
+      frames.push({ id, timestampMs, screenshot: `${id}.png`, ...viewport, regions: snapshot?.regions ?? [], labels: [], eventIds: [],
+        ...(snapshot ? { domSources: snapshot.domSources, domTimestampMs: Math.round(snapshot.epochMs - startedAt) } : {}) });
       lastCaptureAt = Date.now();
       if (snapshot?.ready) {
         readyReached = true;

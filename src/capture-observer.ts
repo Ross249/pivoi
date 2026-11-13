@@ -1,9 +1,9 @@
-import type { CaptureEvent, ReadyCondition, Region } from "./types";
+import type { CaptureEvent, DomSource, ReadyCondition, Region } from "./types";
 
 export interface BrowserCaptureEvent extends Omit<CaptureEvent, "id" | "timestampMs"> {
   epochMs: number;
 }
-export interface BrowserSnapshot { regions: Region[]; ready: boolean; epochMs: number }
+export interface BrowserSnapshot { regions: Region[]; domSources: DomSource[]; ready: boolean; epochMs: number }
 
 declare global {
   interface Window {
@@ -348,15 +348,126 @@ export function installCaptureObserver(viewport: { width: number; height: number
       if (!buckets.has(cell)) buckets.set(cell, []);
       buckets.get(cell)!.push(candidate);
     }
+    const sourcePaths = new WeakMap<Element, string | undefined>();
+    const sourceSelector = (element: Element): string | undefined => {
+      if (sourcePaths.has(element)) return sourcePaths.get(element);
+      const root = element.getRootNode() as Document | ShadowRoot;
+      const unique = (path: string) => {
+        const matches = root.querySelectorAll(path);
+        return matches.length === 1 && matches[0] === element;
+      };
+      const parts: string[] = [];
+      let node: Element | null = element, result: string | undefined;
+      for (let depth = 0; node && depth < 32; depth++, node = node.parentElement) {
+        if (node.id && node.id.length <= 512) {
+          const path = [`#${CSS.escape(node.id)}`, ...parts].join(" > ");
+          if (path.length <= 2048 && unique(path)) { result = path; break; }
+        }
+        let index = 1, examined = 0;
+        for (let sibling = node.previousElementSibling; sibling; sibling = sibling.previousElementSibling) {
+          if (++examined > 6000) break;
+          if (sibling.localName === node.localName && sibling.namespaceURI === node.namespaceURI) index++;
+        }
+        if (examined > 6000) break;
+        parts.unshift(`${CSS.escape(node.localName)}:nth-of-type(${index})`);
+        const path = parts.join(" > ");
+        if (path.length > 2048) break;
+        if (!node.parentElement && unique(path)) { result = path; break; }
+      }
+      // Omit evidence if no bounded path uniquely identifies this exact node.
+      sourcePaths.set(element, result);
+      return result;
+    };
+    const scopedSelector = (element: Element, frameDepth = 0): string | undefined => {
+      let path = sourceSelector(element), root = element.getRootNode();
+      if (!path) return;
+      for (let depth = 0; depth < 5 && "host" in root; depth++) {
+        const host = (root as ShadowRoot).host;
+        const hostPath = sourceSelector(host);
+        if (!hostPath) return;
+        path = `${hostPath} >>> ${path}`;
+        root = host.getRootNode();
+      }
+      if ("host" in root) return;
+      const frame = element.ownerDocument.defaultView?.frameElement;
+      if (frame) {
+        if (frameDepth >= 4) return;
+        const framePath = scopedSelector(frame, frameDepth + 1);
+        if (!framePath) return;
+        path = `${framePath} ::frame ${path}`;
+      }
+      return path.length <= 4096 ? path : undefined;
+    };
     const groups = [...buckets.values()].sort((a, b) => b[0].priority - a[0].priority);
     const regions: Region[] = [];
     const snippets = new WeakMap<Element, ReturnType<typeof domSnippet>>();
+    const snippetFor = (element: Element) => {
+      let snippet = snippets.get(element);
+      if (!snippet) { snippet = domSnippet(element); snippets.set(element, snippet); }
+      return snippet;
+    };
     for (let round = 0; regions.length < 80 && groups.some(group => group.length > round); round++) {
       for (const group of groups) if (group[round] && regions.length < 80) {
         const candidate = group[round];
-        let snippet = snippets.get(candidate.element);
-        if (!snippet) { snippet = domSnippet(candidate.element); snippets.set(candidate.element, snippet); }
-        regions.push({ ...candidate.region, ...snippet, capture: captureState(candidate.element, candidate.region) });
+        const region = { ...candidate.region, ...snippetFor(candidate.element), capture: captureState(candidate.element, candidate.region) };
+        const path = scopedSelector(candidate.element);
+        if (path) region.selector = path;
+        else delete region.selector;
+        regions.push(region);
+      }
+    }
+    const sourceAt = (point: { x: number; y: number }, scope: Scope): { element: Element; scope: Scope; bbox: Region["bbox"] } | undefined => {
+      const x = (point.x - scope.x) / scope.sx, y = (point.y - scope.y) / scope.sy;
+      for (const element of new Set(hitStack(scope.root, x, y))) {
+        // An empty-looking host may contain a closed shadow root. For source
+        // evidence, skip only proven invisible nodes, not transparent boxes.
+        if (!element.checkVisibility({ opacityProperty: true, visibilityProperty: true, contentVisibilityAuto: true })) continue;
+        const rect = element.getBoundingClientRect(), bbox = geometry(element, rect, scope);
+        if (!bbox) continue;
+        if (element.tagName.toLowerCase() === "iframe" && scope.depth < 4) {
+          const frame = element as HTMLIFrameElement;
+          try {
+            const doc = frame.contentDocument, view = frame.contentWindow;
+            const path = scopedSelector(element);
+            if (doc && view && path && frame.clientWidth && frame.clientHeight) {
+              const sx = scope.sx * rect.width / (frame.offsetWidth || frame.clientWidth), sy = scope.sy * rect.height / (frame.offsetHeight || frame.clientHeight);
+              const child = sourceAt(point, { root: doc, view, x: scope.x + rect.x * scope.sx + frame.clientLeft * sx, y: scope.y + rect.y * scope.sy + frame.clientTop * sy,
+                sx, sy, clip: bbox, selectorPrefix: path + " ::frame ", depth: scope.depth + 1 });
+              if (child) return child;
+            }
+          } catch { /* Cross-origin frame internals are unavailable; retain the actual iframe host. */ }
+        }
+        return { element, scope, bbox };
+      }
+    };
+    // These are observed pointer hit-test samples, not asserted pixel owners.
+    // Keep the evidence separate from the smaller prominence candidate set.
+    const sources = new Map<Element, DomSource>();
+    let points = 0;
+    for (let top = 0; top < viewport.height && points < 256; top += 96) {
+      for (let left = 0; left < viewport.width && points < 256; left += 96) {
+        const point = { x: left + Math.min(96, viewport.width - left) / 2, y: top + Math.min(96, viewport.height - top) / 2 };
+        points++;
+        const hit = sourceAt(point, topScope());
+        if (!hit) continue;
+        let source = sources.get(hit.element);
+        if (!source && sources.size < 128) {
+          const path = scopedSelector(hit.element);
+          if (!path) continue;
+          const tag = hit.element.tagName.toLowerCase();
+          let text = "", children = 0;
+          if (!["input", "textarea", "select", "option"].includes(tag) && !(hit.element as HTMLElement).isContentEditable) {
+            for (const node of hit.element.childNodes) {
+              if (++children > 40 || text.length >= 160) break;
+              if (node.nodeType === 3) text += ` ${(node.textContent ?? "").slice(0, 160)}`;
+            }
+          }
+          text = text.replace(/\s+/g, " ").trim();
+          source = { id: regionId(hit.element), name: (hit.element.getAttribute("aria-label") || hit.element.getAttribute("alt") || text || `${tag} element`).slice(0, 100),
+            selector: path, tag, bbox: hit.bbox, ...snippetFor(hit.element), points: [] };
+          sources.set(hit.element, source);
+        }
+        source?.points.push(point);
       }
     }
     let isReady = false;
@@ -365,6 +476,6 @@ export function installCaptureObserver(viewport: { width: number; height: number
       const element = document.querySelector(ready.selector);
       isReady = !!element && !!visibleBox(element) && !element.matches(":disabled,[aria-disabled='true']") && getComputedStyle(element).pointerEvents !== "none";
     }
-    return { regions, ready: isReady, epochMs: performance.timeOrigin + performance.now() };
+    return { regions, domSources: [...sources.values()], ready: isReady, epochMs: performance.timeOrigin + performance.now() };
   };
 }
