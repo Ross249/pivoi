@@ -48,45 +48,171 @@ export function installCaptureObserver(viewport: { width: number; height: number
     setTimeout(() => { mutationPending = false; emit({ type: "mutation", detail: "DOM changed (batched)" }); }, 125);
   }).observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
 
-  const visibleBox = (element: Element) => {
-    if (!element.checkVisibility({ opacityProperty: true, visibilityProperty: true, contentVisibilityAuto: true })) return;
-    const rect = element.getBoundingClientRect();
-    const style = getComputedStyle(element);
+  type Scope = { root: Document | ShadowRoot; view: Window; x: number; y: number; sx: number; sy: number; clip: Region["bbox"]; selectorPrefix: string; depth: number };
+  const controlSelector = "button,a[href],input:not([type='hidden']),select,textarea,[role='button'],[role='link'],[role='checkbox'],[role='switch']";
+  const intersect = (a: Region["bbox"], b: Region["bbox"]) => {
+    const x = Math.max(a.x, b.x), y = Math.max(a.y, b.y);
+    return { x, y, width: Math.max(0, Math.min(a.x + a.width, b.x + b.width) - x), height: Math.max(0, Math.min(a.y + a.height, b.y + b.height) - y) };
+  };
+  const mapRect = (rect: DOMRect, scope: Scope) => ({ x: scope.x + rect.x * scope.sx, y: scope.y + rect.y * scope.sy, width: rect.width * scope.sx, height: rect.height * scope.sy });
+  const styleOf = (element: Element) => element.ownerDocument.defaultView!.getComputedStyle(element);
+  const geometry = (element: Element, rect: DOMRect, scope: Scope) => {
+    const style = styleOf(element);
     if (style.visibility === "hidden" || style.display === "none" || Number(style.opacity) === 0) return;
-    const x = Math.max(0, rect.x), y = Math.max(0, rect.y);
-    const width = Math.min(innerWidth, rect.right) - x, height = Math.min(innerHeight, rect.bottom) - y;
-    if (width < 8 || height < 8) return;
-    // Mobile documents without a viewport meta tag can use a 980px layout
-    // viewport while Chromium produces a 390px screenshot.
-    const scaleX = viewport.width / innerWidth, scaleY = viewport.height / innerHeight;
-    return { x: x * scaleX, y: y * scaleY, width: width * scaleX, height: height * scaleY };
+    if (style.display !== "contents" && !element.checkVisibility({ opacityProperty: true, visibilityProperty: true, contentVisibilityAuto: true })) return;
+    let bbox = intersect(mapRect(rect, scope), scope.clip);
+    let parent = element.parentElement;
+    for (let depth = 0; parent && depth < 20; depth++, parent = parent.parentElement) {
+      const parentStyle = styleOf(parent);
+      const clipX = /hidden|clip|scroll|auto/.test(parentStyle.overflowX), clipY = /hidden|clip|scroll|auto/.test(parentStyle.overflowY);
+      if (clipX || clipY) {
+        const box = mapRect(parent.getBoundingClientRect(), scope);
+        bbox = intersect(bbox, { x: clipX ? box.x : bbox.x, y: clipY ? box.y : bbox.y, width: clipX ? box.width : bbox.width, height: clipY ? box.height : bbox.height });
+      }
+    }
+    if (bbox.width < 2 || bbox.height < 2) return;
+    return bbox;
   };
   const selector = (element: Element) => {
     if (element.id) return `#${CSS.escape(element.id)}`;
     const parts: string[] = [];
     let node: Element | null = element;
-    while (node && node !== document.documentElement && parts.length < 5) {
+    while (node && node !== node.ownerDocument.documentElement && parts.length < 5) {
       const siblings = node.parentElement ? [...node.parentElement.children].filter(sibling => sibling.tagName === node!.tagName) : [];
       parts.unshift(`${node.tagName.toLowerCase()}:nth-of-type(${siblings.indexOf(node) + 1})`);
       node = node.parentElement;
     }
     return parts.join(" > ");
   };
+  const topScope = (): Scope => ({ root: document, view: window, x: 0, y: 0, sx: viewport.width / innerWidth, sy: viewport.height / innerHeight, clip: { x: 0, y: 0, ...viewport }, selectorPrefix: "", depth: 0 });
+  const visibleBox = (element: Element) => geometry(element, element.getBoundingClientRect(), topScope());
   window.__vaiSnapshot = ready => {
-    const regions: Region[] = [];
-    const elements = document.querySelectorAll("h1,h2,h3,p,img,svg,video,canvas,button,a,input,section,header,[role='button']");
-    for (const element of [...elements].slice(0, 1200)) {
-      const bbox = visibleBox(element);
-      if (!bbox) continue;
-      const tag = element.tagName.toLowerCase();
-      if (["section", "header"].includes(tag)) {
-        const style = getComputedStyle(element);
-        if (style.backgroundImage === "none" && ["rgba(0, 0, 0, 0)", "transparent"].includes(style.backgroundColor)) continue;
+    const candidates: { region: Region; priority: number }[] = [];
+    const controls = new Set<Element>();
+    const seen = new Set<string>();
+    let scanned = 0;
+    const isExposed = (element: Element, box: Region["bbox"], scope: Scope) => {
+      // Three probes avoid labeling content completely covered by a dialog.
+      return [0.2, 0.5, 0.8].some(fraction => {
+        const x = (box.x + box.width * fraction - scope.x) / scope.sx;
+        const y = (box.y + box.height / 2 - scope.y) / scope.sy;
+        let hit = element.ownerDocument.elementFromPoint(x, y);
+        for (let depth = 0; hit?.shadowRoot && depth < 5; depth++) {
+          const inner = hit.shadowRoot.elementFromPoint(x, y);
+          if (!inner || inner === hit) break;
+          hit = inner;
+        }
+        return !!hit && (element === hit || element.contains(hit) || hit.contains(element));
+      });
+    };
+    const add = (region: Region, priority: number, element: Element, scope: Scope) => {
+      if (candidates.length >= 1500 || !isExposed(element, region.bbox, scope)) return;
+      const key = `${region.kind}:${Math.round(region.bbox.x)}:${Math.round(region.bbox.y)}:${Math.round(region.bbox.width)}:${Math.round(region.bbox.height)}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+      candidates.push({ region, priority });
+    };
+    const textRuns = (element: Element, scope: Scope, fontSize: number) => {
+      const action = element.closest(controlSelector);
+      if (action && controls.has(action)) return;
+      const textNodes = [...element.childNodes].filter(node => node.nodeType === 3);
+      for (let nodeIndex = 0; nodeIndex < textNodes.length; nodeIndex++) {
+        const node = textNodes[nodeIndex];
+        const content = (node.textContent ?? "").slice(0, 2000);
+        const words = [...content.matchAll(/\S+/g)].slice(0, 100).map(match => ({ start: match.index!, end: match.index! + match[0].length }));
+        const range = element.ownerDocument.createRange();
+        let runIndex = 0;
+        const emitRun = (start: number, end: number) => {
+          range.setStart(node, start); range.setEnd(node, end);
+          for (const rect of [...range.getClientRects()].slice(0, 12)) {
+            const bbox = geometry(element, rect, scope);
+            const index = runIndex++;
+            if (!bbox) continue;
+            const text = content.slice(start, end).trim().slice(0, 100);
+            add({ id: `${regionId(element)}-text-${nodeIndex}-${index}`, parentId: regionId(element), kind: "text", type: "dom", name: text,
+              selector: scope.selectorPrefix + selector(element), bbox, tag: element.tagName.toLowerCase(), text },
+              35 + Math.min(85, fontSize) + (/^H[1-6]$/.test(element.tagName) ? 20 : 0), element, scope);
+          }
+        };
+        for (let index = 0; index < words.length; index++) {
+          const first = words[index];
+          range.setStart(node, first.start); range.setEnd(node, first.end);
+          const firstWidth = [...range.getClientRects()].reduce((sum, rect) => sum + rect.width * scope.sx, 0);
+          if (firstWidth > 320) {
+            // Large typography is split at real character boundaries; each box
+            // comes from a Range, never an invented crop inside the element.
+            const units = Array.from(content.slice(first.start, first.end));
+            const chunkSize = Math.max(1, Math.floor(units.length * 240 / firstWidth));
+            let cursor = first.start;
+            for (let offset = 0; offset < units.length; offset += chunkSize) {
+              const length = units.slice(offset, offset + chunkSize).join("").length;
+              emitRun(cursor, cursor + length); cursor += length;
+            }
+            continue;
+          }
+          let last = index;
+          while (last + 1 < words.length && last - index < 2) {
+            range.setEnd(node, words[last + 1].end);
+            const rects = range.getClientRects();
+            if (rects.length !== 1 || rects[0].width * scope.sx > 280) break;
+            last++;
+          }
+          emitRun(first.start, words[last].end);
+          index = last;
+        }
       }
-      const text = (element.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 120);
-      const name = (element.getAttribute("aria-label") || element.getAttribute("alt") || text || `${tag} region`).slice(0, 100);
-      regions.push({ id: regionId(element), type: "dom", name, selector: selector(element), bbox, tag, text });
-      if (regions.length >= 40) break;
+    };
+    const collect = (scope: Scope) => {
+      if (scope.depth > 4 || scanned >= 6000) return;
+      for (const element of scope.root.querySelectorAll("*")) {
+        if (++scanned > 6000) break;
+        const tag = element.tagName.toLowerCase();
+        if (["script", "style", "noscript", "template", "head", "meta", "link"].includes(tag)) continue;
+        if (element.shadowRoot) collect({ ...scope, root: element.shadowRoot, selectorPrefix: scope.selectorPrefix + selector(element) + " >>> ", depth: scope.depth + 1 });
+        const rect = element.getBoundingClientRect();
+        const bbox = geometry(element, rect, scope);
+        if (!bbox && styleOf(element).display !== "contents") continue;
+        const style = styleOf(element);
+        const text = (element.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 120);
+        const name = (element.getAttribute("aria-label") || element.getAttribute("alt") || text || `${tag} region`).slice(0, 100);
+        const base = { id: regionId(element), type: "dom" as const, name, selector: scope.selectorPrefix + selector(element), tag, text };
+        const area = bbox ? bbox.width * bbox.height : 0;
+        if (bbox && element.matches(controlSelector) && area < viewport.width * viewport.height * 0.15) {
+          controls.add(element);
+          add({ ...base, bbox, kind: "control" }, 85 + Math.min(25, Number.parseFloat(style.fontSize) || 0), element, scope);
+        }
+        const media = ["img", "svg", "video", "canvas", "iframe"].includes(tag) || style.backgroundImage !== "none";
+        if (bbox && media && !element.parentElement?.closest("svg")) add({ ...base, bbox, kind: "media" }, 65 + Math.min(20, Math.log2(Math.max(1, area))), element, scope);
+        if (bbox && tag === "iframe" && scope.depth < 4) {
+          const frame = element as HTMLIFrameElement;
+          try {
+            const doc = frame.contentDocument, view = frame.contentWindow;
+            if (doc && view && frame.clientWidth && frame.clientHeight && isExposed(element, bbox, scope)) {
+              const sx = scope.sx * rect.width / (frame.offsetWidth || frame.clientWidth), sy = scope.sy * rect.height / (frame.offsetHeight || frame.clientHeight);
+              collect({ root: doc, view, x: scope.x + rect.x * scope.sx + frame.clientLeft * sx, y: scope.y + rect.y * scope.sy + frame.clientTop * sy,
+                sx, sy, clip: bbox, selectorPrefix: base.selector + " ::frame ", depth: scope.depth + 1 });
+            }
+          } catch { /* Cross-origin frame pixels remain available to the visual analyzer. */ }
+        }
+        if (!element.closest("svg") && !["input", "textarea", "select", "option", "script", "style"].includes(tag)) textRuns(element, scope, Number.parseFloat(style.fontSize) || 16);
+        if (bbox && !media && !text && !element.children.length && !controls.has(element) && area <= viewport.width * viewport.height * 0.1 &&
+            !["rgba(0, 0, 0, 0)", "transparent"].includes(style.backgroundColor)) add({ ...base, bbox, kind: "surface" }, 25, element, scope);
+      }
+    };
+    collect(topScope());
+    // Spatial coverage prevents a long navigation list from consuming the
+    // whole candidate budget before a later hero, modal or status indicator.
+    const buckets = new Map<number, typeof candidates>();
+    for (const candidate of candidates.sort((a, b) => b.priority - a.priority)) {
+      const box = candidate.region.bbox;
+      const cell = Math.min(2, Math.floor((box.y + box.height / 2) / viewport.height * 3)) * 4 + Math.min(3, Math.floor((box.x + box.width / 2) / viewport.width * 4));
+      if (!buckets.has(cell)) buckets.set(cell, []);
+      buckets.get(cell)!.push(candidate);
+    }
+    const groups = [...buckets.values()].sort((a, b) => b[0].priority - a[0].priority);
+    const regions: Region[] = [];
+    for (let round = 0; regions.length < 80 && groups.some(group => group.length > round); round++) {
+      for (const group of groups) if (group[round] && regions.length < 80) regions.push(group[round].region);
     }
     let isReady = false;
     if (ready.type === "window-flag") isReady = (window as unknown as Record<string, unknown>)[ready.name] === true;
