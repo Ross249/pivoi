@@ -119,6 +119,9 @@ export function createInspector(root: HTMLElement, device: Device, toast: (messa
     const capture = audit.capture!;
     const report = audit.report;
     const created = new Date(audit.createdAt);
+    // Reserve from the whole report so changing frames never moves the controls.
+    const maxChanges = capture.frames.reduce((maximum, frame) => Math.max(maximum, frame.changes?.length ?? 0), 0);
+    root.style.setProperty("--change-count-digits", String(Math.max(3, String(maxChanges).length)));
     $("metrics").replaceChildren(
       metric("Duration", seconds(capture.durationMs), "Observation window"),
       metric("Frames", `${report?.analyzedFrames ?? 0}/${capture.frames.length}`, `Analyzed / captured; top ${audit.config.topN} focus regions`),
