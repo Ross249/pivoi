@@ -191,3 +191,23 @@ test("nav controls cannot crowd out a prominent heading or micro-change/image co
   expect(candidates.filter(region=>region.kind==="pixel-change")).toHaveLength(2);
   expect(candidates.some(region=>region.kind==="image-patch")).toBe(true);
 });
+
+
+test("large-font measured word runs survive nav controls without admitting hero wrappers", () => {
+  const f=frame("large-type",500);
+  const image:Raster={data:new Uint8Array(800*600*3).fill(255),width:800,height:600,viewportWidth:800,viewportHeight:600};
+  f.regions=Array.from({length:6},(_,i)=>({id:`nav-${i}`,name:`Action ${i}`,type:"dom" as const,kind:"control" as const,tag:"button",bbox:{x:20+i*120,y:20,width:100,height:32}}));
+  // A ~150px display font can yield this 180px-high Range for one word.
+  const measured={x:80,y:190,width:250,height:180};
+  f.regions.push({id:"large-word",name:"The",text:"The",type:"dom",kind:"text",tag:"h1",bbox:measured});
+  f.regions.push({id:"hero-wrapper",name:"All hero content",type:"dom",kind:"text",tag:"h1",bbox:{x:0,y:100,width:800,height:400}});
+  f.regions.push({id:"large-control",name:"Large wrapper control",type:"dom",kind:"control",tag:"button",bbox:{x:400,y:190,width:250,height:180}});
+  const candidates=selectRegions(f,image);
+  expect(candidates.find(region=>region.id==="large-word")?.bbox).toEqual(measured);
+  expect(candidates.some(region=>region.kind==="control")).toBe(true);
+  expect(candidates.some(region=>region.id==="hero-wrapper")).toBe(false);
+  expect(candidates.some(region=>region.id==="large-control")).toBe(false);
+  expect(candidates.length).toBeLessThanOrEqual(8);
+  const smallViewport={...f,width:400,height:400};
+  expect(selectRegions(smallViewport,{...image,viewportWidth:400,viewportHeight:400}).some(region=>region.id==="large-word")).toBe(false);
+});
