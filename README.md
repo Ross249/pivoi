@@ -29,7 +29,7 @@ bun run audit https://paper.design/ --device mobile --duration 8000
 bun run audit https://example.com --analyzer heuristic --selector '#start'
 ```
 
-Run `bun run audit --help` for options. CLI reports appear in the web app after restarting it. Exit status is nonzero on failure.
+Run `bun run audit --help` for options. Stop the web server before using the CLI with the same report directory, or choose a different `DATA_DIR`. One process owns each report directory to protect active jobs and annotations; stale ownership is recovered after process death. CLI reports appear after starting the web app again. Exit status is nonzero on failure.
 
 ## Files and configuration
 
@@ -63,6 +63,8 @@ bun run check
 ```
 
 Runs Oxc lint, TypeScript, and Bun tests. Chromium fixture tests cover frame/event alignment, stable region IDs, readiness, mobile coordinates, and network boundaries. API tests cover persistence, failure states, annotations and export. Analyzer tests cover Jev wire format/errors, image dimensions, real pixel difference, sampling, candidate selection and temporal metrics. Tests do not require a live Jev key or call the paid API.
+
+With the local server running, `bun run smoke` explicitly runs two **live paid Jev audits** through the UI (typesafe.ai desktop and paper.design mobile) and checks overlays, annotations, JSON export, reload and mobile layout. It saves evidence under `~/Downloads/lighthouse-vai/acceptance` and is not part of CI.
 
 ## Modules
 
