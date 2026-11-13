@@ -4,10 +4,12 @@ import { join } from "node:path";
 import { chromium } from "playwright";
 import type { Audit, AuditPair } from "../src/types";
 
-// Explicit acceptance: two paired submissions, four live paid Jev audits.
+// Two paired submissions. Jev is paid; choose VAI_SMOKE_ANALYZER=heuristic for local acceptance.
 const base = process.env.VAI_BASE_URL ?? "http://127.0.0.1:3000";
 if (!["127.0.0.1", "localhost"].includes(new URL(base).hostname)) throw new Error("Smoke tests require a local app server.");
-const directory = join(homedir(), "Downloads/lighthouse-vai-v3/acceptance");
+const analyzer = process.env.VAI_SMOKE_ANALYZER ?? "jev";
+if (analyzer !== "jev" && analyzer !== "heuristic") throw new Error("VAI_SMOKE_ANALYZER must be jev or heuristic.");
+const directory = join(homedir(), "Downloads/lighthouse-vai-v4/acceptance");
 await mkdir(directory, { recursive: true });
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1440, height: 1050 } });
@@ -22,7 +24,7 @@ try {
   for (const [url, name] of [["https://typesafe.ai", "typesafe"], ["https://paper.design/", "paper"]] as const) {
     await page.locator("#url").fill(url);
     if (!await page.locator("#advanced").isVisible()) await page.locator("#advanced-toggle").click();
-    await page.locator("#analyzer").selectOption("jev");
+    await page.locator("#analyzer").selectOption(analyzer);
     await page.locator("#duration").selectOption("5000");
     await page.locator("#advanced-toggle").click();
     const previousId = new URL(page.url()).searchParams.get("pair");
@@ -42,26 +44,33 @@ try {
       await Bun.sleep(1000);
     }
     if (!pair) throw new Error("Missing paired report");
+    const wells: { width: number; height: number }[] = [];
     for (const device of ["desktop", "mobile"] as const) {
       const audit = pair.audits[device];
       if (audit.status !== "complete" || !audit.capture || !audit.report) throw new Error(`${name} ${device}: ${audit.error ?? "did not complete"}`);
       if (audit.capture.pageAccess !== "ok" || (audit.capture.httpStatus ?? 0) >= 400) throw new Error(`${name} ${device}: homepage access failed`);
-      if (!audit.report.model.startsWith("jev-") || audit.capture.frames.length < 2 || !audit.capture.frames.some(frame => frame.labels.some(label => label.source === "jev"))) throw new Error(`${name} ${device}: missing real Jev results`);
+      if (audit.config.analyzer !== analyzer || audit.capture.frames.length < 2 || !audit.capture.frames.some(frame => frame.labels.some(label => label.source === analyzer))) throw new Error(`${name} ${device}: missing ${analyzer} results`);
+      if (analyzer === "jev" && !audit.report.model.startsWith("jev-")) throw new Error("Missing real Jev model");
       if (audit.config.device !== device || audit.capture.deviceProfile?.isMobile !== (device === "mobile")) throw new Error(`${name}: wrong actual browser device`);
       if (!audit.capture.frames.every(frame => frame.changes !== undefined && frame.diffResolution)) throw new Error(`${name}: missing per-frame visual changes`);
       if (name === "typesafe" && !audit.capture.frames.at(-1)!.regions.some(region => region.tag === "h1" && region.kind === "text")) throw new Error("Typesafe visible heading was excluded from capture");
       if (audit.capture.frames.some(frame => frame.labels.some(label => label.bbox.width * label.bbox.height > frame.width * frame.height * 0.15))) throw new Error(`${name}: oversized focus region`);
       if (!audit.capture.frames.some(frame => frame.regions.some(region => region.snippet?.startsWith("<")))) throw new Error(`${name}: missing captured HTML`);
+      await page.getByRole("tab", { name: device === "desktop" ? "Desktop" : "Mobile", exact: true }).click();
       const panel = page.locator(`.report-panel[data-device="${device}"]`);
       const role = (name: string) => panel.locator(`[data-role="${name}"]`);
       await role("report-content").waitFor({ state: "visible" });
+      if (await page.locator(".report-panel:visible").count() !== 1) throw new Error("Report view must show one device at a time");
+      const well = await role("frame-well").boundingBox();
+      if (!well) throw new Error("Missing active device viewport");
+      wells.push({ width: well.width, height: well.height });
       await panel.locator(".film-frame").last().click();
       await role("frame-image").evaluate(async node => { await (node as HTMLImageElement).decode(); });
       if (!await role("frame-labels").locator(".label-item").count()) throw new Error(`${name} ${device}: missing rendered labels`);
       if (!/^\d{2}:\d{2}:\d{2}$/.test((await role("report-domain").textContent()) ?? "")) throw new Error("Report heading is not a time");
       if (await role("report-meta").textContent() !== `${audit.capture.viewport.width} × ${audit.capture.viewport.height}`) throw new Error("Report subtitle is not dimensions only");
-      const badge = await role("report-device").boundingBox(), download = await role("export").boundingBox();
-      if (!badge || !download || Math.abs(badge.height - download.height) > 1) throw new Error("Device badge and download heights differ");
+      const tabs = await page.getByRole("tab").evaluateAll(nodes => nodes.map(node => { const box = node.getBoundingClientRect(); return { width: box.width, height: box.height }; }));
+      if (tabs.length !== 2 || Math.abs(tabs[0].width - tabs[1].width) > 1) throw new Error("Device tabs differ in width");
       await role("tip").locator(":scope > summary").focus();
       await page.keyboard.press("Enter");
       if (!await role("tip").getAttribute("open").then(value => value !== null)) throw new Error("Tip is not keyboard accessible");
@@ -98,26 +107,26 @@ try {
       await role("human-marks").locator("button").click();
       await role("human-marks").locator(".human-item").waitFor({ state: "detached" });
       await role("annotate").click();
+      await page.locator("#toast").waitFor({ state: "hidden" });
+      await page.screenshot({ path: join(directory, `${name}-${device}-tab.png`), fullPage: true });
+      await page.setViewportSize({ width: 390, height: 844 });
+      if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)) throw new Error("Mobile viewport overflows");
+      await page.screenshot({ path: join(directory, `${name}-${device}-tab-390.png`), fullPage: true });
+      await page.setViewportSize({ width: 1440, height: 1050 });
       results.push({ url, device, pairId: id, id: audit.id, frames: audit.capture.frames.length, analyzed: audit.report.analyzedFrames,
         labels: audit.capture.frames.flatMap(frame => frame.labels).length, refined: audit.capture.frames.flatMap(frame => frame.labels).filter(label => label.localization === "jev-box").length,
         snippets: audit.capture.frames.flatMap(frame => frame.regions).filter(region => region.snippet).length,
         changes: audit.capture.frames.flatMap(frame => frame.changes ?? []).length, viewport: audit.capture.viewport, model: audit.report.model });
     }
-    const wells = await page.locator('[data-role="frame-well"]').evaluateAll(nodes => nodes.map(node => { const box = node.getBoundingClientRect(); return { width: box.width, height: box.height }; }));
     if (wells.length !== 2 || Math.abs(wells[0].width - wells[1].width) > 1 || Math.abs(wells[0].height - wells[1].height) > 1) throw new Error("Device viewport wells differ in size");
-    await page.locator("#toast").waitFor({ state: "hidden" });
-    await page.screenshot({ path: join(directory, `${name}-pair-desktop.png`), fullPage: true });
-    await page.setViewportSize({ width: 390, height: 844 });
-    if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)) throw new Error("Mobile viewport overflows");
-    await page.screenshot({ path: join(directory, `${name}-pair-mobile.png`), fullPage: true });
     await page.reload();
-    for (const device of ["desktop", "mobile"]) await page.locator(`.report-panel[data-device="${device}"] [data-role="report-content"]`).waitFor({ state: "visible" });
-    await page.setViewportSize({ width: 1440, height: 1050 });
+    await page.locator('.report-panel[data-device="mobile"] [data-role="report-content"]').waitFor({ state: "visible" });
+    if (await page.getByRole("tab", { name: "Mobile", exact: true }).getAttribute("aria-selected") !== "true") throw new Error("Selected device did not survive reload");
   }
   if (pageErrors.length) throw new Error(`Browser exceptions: ${pageErrors.join("; ")}`);
   await page.goto(base);
   await page.waitForFunction(() => !(document.querySelector("#analyze") as HTMLButtonElement).disabled);
   if (await page.locator("#reports").isVisible() || await page.locator("#recent-section").count()) throw new Error("Home reused a previous report");
-  await Bun.write(join(directory, "results.json"), JSON.stringify({ results, checks: ["fresh paired UI submissions", "four real Jev reports", "actual desktop/mobile profiles", "equal device viewport wells and control heights", "localized focus and per-frame changes", "captured HTML snippets", "diagnostic code blocks", "keyboard Tip", "independent human annotations", "JSON export", "390px layout", "paired permalink reload", "no automatic reuse", "no browser exceptions"] }, null, 2));
+  await Bun.write(join(directory, "results.json"), JSON.stringify({ analyzer, results, checks: ["fresh paired UI submissions", `four ${analyzer} reports`, "actual desktop/mobile profiles", "one visible device tab at a time", "equal device tabs and viewport wells", "localized focus and per-frame changes", "captured HTML snippets", "diagnostic code blocks", "keyboard Tip", "independent human annotations", "JSON export", "390px layout", "paired permalink and selected tab reload", "no automatic reuse", "no browser exceptions"] }, null, 2));
   console.log(JSON.stringify(results, null, 2));
 } finally { await browser.close(); }
