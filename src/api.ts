@@ -2,7 +2,7 @@ import { basename, join } from "node:path";
 import { defaultConfig, parseConfig } from "./config";
 import { assertTargetUrl } from "./security";
 import { AuditStore } from "./store";
-import type { Annotation, Audit, AuditConfig, AttentionReport, CaptureResult, ProgressCallback } from "./types";
+import type { Annotation, Audit, AuditConfig, AuditPair, AttentionReport, CaptureResult, ProgressCallback } from "./types";
 
 interface Pipeline {
   capture(config: AuditConfig, directory: string, progress: ProgressCallback): Promise<CaptureResult>;
@@ -36,7 +36,7 @@ async function body(request: Request): Promise<unknown> {
 
 export function createApi(store: AuditStore, pipeline: Pipeline, options: { blockedLoopbackPorts?: readonly number[] } = {}) {
   const queue: Audit[] = [];
-  let running = false;
+  let running = 0;
   let admissions = 0;
   const annotationWrites = new Map<string, Promise<Response>>();
   async function serializeAnnotations(id: string, operation: () => Promise<Response>): Promise<Response> {
@@ -48,35 +48,50 @@ export function createApi(store: AuditStore, pipeline: Pipeline, options: { bloc
   const listeners = new Map<string, Set<(audit: Audit) => void>>();
   const notify = (audit: Audit) => { for (const fn of listeners.get(audit.id) ?? []) fn(audit); };
 
-  async function drain() {
-    if (running) return;
-    running = true;
+  async function run(audit: Audit) {
+    const progress = (message: string) => { audit.progress = message; notify(audit); };
     try {
-      while (queue.length) {
-        const audit = queue.shift()!;
-        const progress = (message: string) => { audit.progress = message; notify(audit); };
-        try {
-          audit.status = "recording";
-          progress("Opening a fresh browser session…");
-          await store.save(audit);
-          audit.capture = await pipeline.capture(audit.config, store.path(audit.id), progress);
-          audit.status = "analyzing";
-          progress(audit.config.analyzer === "jev" ? "Scoring visual regions with Jev…" : "Computing heuristic preview…");
-          await store.save(audit);
-          audit.report = await pipeline.analyze(audit.capture, audit.config, store.path(audit.id), progress);
-          audit.status = "complete";
-          audit.progress = "Analysis complete";
-        } catch (error) {
-          audit.status = "failed";
-          audit.progress = "Analysis failed";
-          audit.error = error instanceof Error ? error.message : "Unexpected analysis error";
-          // Avoid leaking credentials from upstream error strings.
-          if (process.env.JEV_API_KEY) audit.error = audit.error.split(process.env.JEV_API_KEY).join("[redacted]");
-        }
-        try { await store.save(audit); } catch { audit.status = "failed"; audit.error = "Could not save the report. Check disk access and free space."; }
-        notify(audit);
+      audit.status = "recording";
+      progress("Opening a fresh browser session…");
+      await store.save(audit);
+      audit.capture = await pipeline.capture(audit.config, store.path(audit.id), progress);
+      if (audit.capture.pageAccess === "challenge") throw new Error("The website presented an access challenge. Visual analysis was skipped.");
+      if (audit.capture.pageAccess === "http-error" || (audit.capture.httpStatus ?? 200) >= 400) throw new Error(`The website returned an HTTP error${audit.capture.httpStatus ? ` (${audit.capture.httpStatus})` : ""}. Visual analysis was skipped.`);
+      audit.status = "analyzing";
+      progress(audit.config.analyzer === "jev" ? "Scoring visual regions with Jev…" : "Computing heuristic preview…");
+      await store.save(audit);
+      audit.report = await pipeline.analyze(audit.capture, audit.config, store.path(audit.id), progress);
+      audit.status = "complete";
+      audit.progress = "Analysis complete";
+    } catch (error) {
+      audit.status = "failed";
+      audit.progress = "Analysis failed";
+      audit.error = error instanceof Error ? error.message : "Unexpected analysis error";
+      if (process.env.JEV_API_KEY) audit.error = audit.error.split(process.env.JEV_API_KEY).join("[redacted]");
+    }
+    try { await store.save(audit); } catch { audit.status = "failed"; audit.error = "Could not save the report. Check disk access and free space."; }
+    notify(audit);
+  }
+  function drain() {
+    while (running < 2 && queue.length) {
+      // A linked pair waits for both worker slots, rather than recording one
+      // device while its sibling remains queued behind an unrelated job.
+      const first = queue[0];
+      const together = first.pairedAuditId && queue[1]?.id === first.pairedAuditId;
+      if (together && running !== 0) return;
+      const group = queue.splice(0, together ? 2 : 1);
+      for (const audit of group) {
+        running++;
+        void run(audit).finally(() => { running--; drain(); });
       }
-    } finally { running = false; }
+    }
+  }
+
+  function sharedInput(input: unknown): Record<string, unknown> {
+    if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error("Expected a JSON settings object.");
+    const value = input as Record<string, unknown>;
+    if (value.network !== undefined && value.network !== "public") throw new Error("Only public websites can be analyzed.");
+    return value;
   }
 
   return async function api(request: Request): Promise<Response> {
@@ -90,6 +105,29 @@ export function createApi(store: AuditStore, pipeline: Pipeline, options: { bloc
       if (url.pathname === "/api/config" && request.method === "GET") {
         return json({ jevConfigured: Boolean(process.env.JEV_API_KEY), defaults: defaultConfig() });
       }
+      if (url.pathname === "/api/audit-pairs") {
+        if (request.method !== "POST") return failure("Method not allowed", 405);
+        if (queue.length + admissions + 2 > 4) return failure("The local queue is full. Wait for an audit to finish.", 429);
+        admissions += 2;
+        try {
+          const input = sharedInput(await body(request));
+          const config = parseConfig({ ...input, device: "desktop", network: "public" });
+          await assertTargetUrl(config.url, { network: "public", blockedLoopbackPorts: options.blockedLoopbackPorts });
+          const id = crypto.randomUUID(), desktopId = crypto.randomUUID(), mobileId = crypto.randomUUID(), createdAt = new Date().toISOString();
+          const make = (device: "desktop" | "mobile", auditId: string, siblingId: string): Audit => ({ id: auditId, createdAt, pairId: id, pairedAuditId: siblingId,
+            config: { ...structuredClone(config), device }, status: "queued", progress: "Waiting for browser…", annotations: [] });
+          const pair: AuditPair = { id, createdAt, audits: { desktop: make("desktop", desktopId, mobileId), mobile: make("mobile", mobileId, desktopId) } };
+          await store.savePair(pair);
+          queue.push(pair.audits.desktop, pair.audits.mobile);
+          const response = json(pair, 202);
+          drain();
+          return response;
+        } finally { admissions -= 2; }
+      }
+      if (parts[0] === "api" && parts[1] === "audit-pairs" && parts.length === 3 && request.method === "GET") {
+        const pair = store.getPair(parts[2]);
+        return pair ? json(pair) : failure("Audit pair not found", 404);
+      }
       if (url.pathname === "/api/audits") {
         if (request.method === "GET") return json(store.list().slice(0, 30).map(audit => ({ ...audit, capture: undefined, report: undefined })));
         if (request.method !== "POST") return failure("Method not allowed", 405);
@@ -98,14 +136,14 @@ export function createApi(store: AuditStore, pipeline: Pipeline, options: { bloc
         if (queue.length + admissions >= 4) return failure("The local queue is full. Wait for an audit to finish.", 429);
         admissions++;
         try {
-          const config = parseConfig(await body(request));
-          await assertTargetUrl(config.url, { network: config.network, blockedLoopbackPorts: options.blockedLoopbackPorts });
+          const config = parseConfig(sharedInput(await body(request)));
+          await assertTargetUrl(config.url, { network: "public", blockedLoopbackPorts: options.blockedLoopbackPorts });
           const audit: Audit = { id: crypto.randomUUID(), createdAt: new Date().toISOString(), config,
             status: "queued", progress: "Waiting for browser…", annotations: [] };
           await store.save(audit);
           queue.push(audit);
           const response = json(audit, 202);
-          void drain();
+          drain();
           return response;
         } finally { admissions--; }
       }

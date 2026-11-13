@@ -67,7 +67,7 @@ test("rejects cross-origin actions and invalid requests", async () => {
   expect((await api(new Request("http://localhost/api/audits/missing/frames/%2e%2e%2f.env"))).status).toBe(404);
 });
 
-test("local mode admits development targets but never the running app port", async () => {
+test("public API rejects local mode and retains harmless public compatibility", async () => {
   const blockedPorts: number[] = [];
   const {api, store} = await setup(false, undefined, blockedPorts);
   // The actual port can be assigned by Bun.serve after creating the handler.
@@ -75,10 +75,11 @@ test("local mode admits development targets but never the running app port", asy
   expect((await api(post("/api/audits", {url:"http://127.0.0.1:3123", network:"local"}))).status).toBe(400);
   expect((await api(post("/api/audits", {url:"http://localhost:3123", network:"local"}))).status).toBe(400);
   expect((await api(post("/api/audits", {url:"http://127.0.0.1:3000", analyzer:"heuristic"}))).status).toBe(400);
-  const accepted = await api(post("/api/audits", {url:"http://127.0.0.1:3000/#app", network:"local", analyzer:"heuristic"}));
+  expect((await api(post("/api/audits", {url:"https://8.8.8.8", network:"local", analyzer:"heuristic"}))).status).toBe(400);
+  const accepted = await api(post("/api/audits", {url:"https://8.8.8.8/#app", network:"public", analyzer:"heuristic"}));
   expect(accepted.status).toBe(202);
   const audit = await accepted.json() as Audit;
-  expect(audit.config.url).toBe("http://127.0.0.1:3000/#app");
+  expect(audit.config.network).toBe("public");
   expect((await terminal(store, audit.id)).status).toBe("complete");
 });
 
