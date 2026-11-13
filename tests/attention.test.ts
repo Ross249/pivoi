@@ -15,15 +15,15 @@ function sample(tracker: TemporalAttention, time: number, items: Region[], image
   return tracker.rank(items.map(item => label(item)), topN);
 }
 
-test("static candidates decay with elapsed time while raw Jev prominence stays unchanged", () => {
+test("static candidates stay visible while elapsed staleness is retained for competition", () => {
   const tracker = new TemporalAttention();
   const first = sample(tracker, 0, [region()])[0];
   const afterHalfLife = sample(tracker, 2000, [region()])[0];
   const afterTwo = sample(tracker, 4000, [region()])[0];
   expect(first.attention?.evidence).toEqual(["appeared"]);
   expect(afterHalfLife.score).toBe(4);
-  expect(afterHalfLife.attention).toEqual({ score: 2, decay: 0.5, unchangedMs: 2000, evidence: [] });
-  expect(afterTwo.attention?.score).toBe(1);
+  expect(afterHalfLife.attention).toEqual({ score: 4, decay: 1, unchangedMs: 2000, evidence: [] });
+  expect(afterTwo.attention?.score).toBe(4);
 });
 
 test("one changed pixel renews an evicted candidate and beats a stronger faded region", () => {
@@ -50,7 +50,7 @@ test("a candidate leaving Top N does not regain novelty when it returns", () => 
   const labels = tracker.rank([label(second[0], 2), label(second[1], 4)], 1);
   expect(labels[0].regionId).toBe("b");
   expect(labels[0].attention?.unchangedMs).toBe(6000);
-  expect(labels[0].attention?.score).toBe(0.5);
+  expect(labels[0].attention?.score).toBe(4);
 });
 
 test("replacement DOM identity starts fresh even at the same coordinates", () => {
@@ -75,16 +75,16 @@ test("layout evidence only associates targeted shifted elements, not unrelated m
   tracker.observe(frame(3000, [unchanged]), [unchanged], raster(), [
     { id: "aria", type: "mutation", timestampMs: 2000, regionIds: ["button"] },
   ]);
-  expect(tracker.rank([label(unchanged)], 1)[0].attention?.decay).toBe(0.5);
+  expect(tracker.rank([label(unchanged)], 1)[0].attention?.unchangedMs).toBe(2000);
 });
 
-test("running no-op animation and unchanged video pixels decay; visible animation renews", () => {
+test("running no-op animation and unchanged video pixels age; visible animation renews", () => {
   const tracker = new TemporalAttention();
   const animated = (signature: string, mediaTime: number) => ({ ...region(), capture: { visualSignature: signature, animation: { running: true, count: 1 }, mediaTime } });
   sample(tracker, 0, [animated("transform-a", 0)]);
   const still = sample(tracker, 2000, [animated("transform-b", 2)])[0];
   expect(still.attention?.evidence).toEqual([]);
-  expect(still.attention?.decay).toBe(0.5);
+  expect(still.attention?.unchangedMs).toBe(2000);
   const pixels = raster(); paint(pixels, 12, 12, [255, 0, 0]);
   const moving = sample(tracker, 3000, [animated("transform-c", 3)], pixels)[0];
   expect(moving.attention?.evidence).toContain("animation");
@@ -117,7 +117,7 @@ test("tiny active pixel detail survives an unchanged sample and expires if pixel
   const retained = tracker.retainedPixels(frame(2000, []), pixels);
   expect(retained).toHaveLength(1);
   tracker.observe(frame(2000, []), retained, pixels, []);
-  expect(tracker.rank(retained.map(item => label(item)), 1)[0].attention?.score).toBe(2);
+  expect(tracker.rank(retained.map(item => label(item)), 1)[0].attention?.score).toBe(4);
   expect(tracker.retainedPixels(frame(3000, []), raster())).toEqual([]);
 });
 
@@ -145,7 +145,7 @@ test("metadata-only DOM changes cannot refresh visual attention", () => {
   const next = { ...region(), name: "New aria label", capture: { visualSignature: "unpainted-css-color" } };
   const result = sample(tracker, 2000, [next])[0];
   expect(result.attention?.evidence).toEqual([]);
-  expect(result.attention?.score).toBe(2);
+  expect(result.attention?.unchangedMs).toBe(2000);
 });
 
 
@@ -166,4 +166,150 @@ test("solid animated surfaces supply animation evidence to their changed pixel c
   const moving = candidates.find(item => item.parentId === "moving-square" && tracker.evidence(item.id).includes("animation"));
   expect(moving).toBeDefined();
   expect(tracker.evidence(moving!.id)).toContain("pixels");
+});
+
+test("a stable incumbent remains visible for long gaps without inventing fresh scores", () => {
+  const tracker = new TemporalAttention();
+  const original = sample(tracker, 100, [region()])[0];
+  for (const time of [500, 4000, 15000]) {
+    const current = region();
+    tracker.observe(frame(time, [current]), [current], raster(), []);
+    const [held] = tracker.rank([], 3);
+    expect(held.frameId).toBe(String(time));
+    expect(held.score).toBe(original.score);
+    expect(held.attention).toEqual({ score: 4, decay: 1, unchangedMs: time - 100, evidence: [] });
+    expect(held.tracking).toEqual({ mode: "held", sourceFrameId: "100", sourceTimestampMs: 100 });
+    expect(tracker.activeRegions().map(item => item.id)).toEqual([current.id]);
+  }
+});
+
+test("the window retains unscored incumbents and replaces them atomically with scored newcomers", () => {
+  const tracker = new TemporalAttention();
+  const old = [region("old-a", 0), region("old-b", 24)];
+  sample(tracker, 0, old, raster(), 2);
+  const next = [...old.map(item => structuredClone(item)), { ...region("incoming", 46), bbox: { x: 46, y: 8, width: 18, height: 20 } }];
+  tracker.observe(frame(12000, next), next, raster(), []);
+  const beforeScore = tracker.rank([], 2);
+  expect(beforeScore.map(item => item.regionId)).toEqual(["old-a", "old-b"]);
+  expect(beforeScore.every(item => item.attention?.decay === 1 && item.tracking?.sourceFrameId === "0")).toBe(true);
+  const replaced = tracker.rank([label(next[2], 2)], 2);
+  expect(replaced).toHaveLength(2);
+  expect(replaced.map(item => item.regionId)).toContain("incoming");
+  expect(replaced.filter(item => item.tracking?.mode === "held")).toHaveLength(1);
+  expect(replaced.find(item => item.regionId === "incoming")?.tracking).toBeUndefined();
+  expect(replaced.every(item => item.attention?.decay === 1)).toBe(true);
+});
+
+test("removal clears an incumbent and same-ID reentry needs a new score", () => {
+  const tracker = new TemporalAttention();
+  sample(tracker, 0, [region()]);
+  tracker.observe(frame(1000, []), [], raster(), []);
+  expect(tracker.rank([], 3)).toEqual([]);
+  expect(tracker.activeRegions()).toEqual([]);
+  const returned = region();
+  tracker.observe(frame(2000, [returned]), [returned], raster(), []);
+  expect(tracker.rank([], 3)).toEqual([]);
+  const refreshed = tracker.rank([label(returned, 2)], 3)[0];
+  expect(refreshed.attention?.evidence).toContain("appeared");
+  expect(refreshed.tracking).toBeUndefined();
+  tracker.observe(frame(3000, [returned]), [returned], raster(), []);
+  expect(tracker.rank([], 3)[0].tracking).toEqual({ mode: "held", sourceFrameId: "2000", sourceTimestampMs: 2000 });
+});
+
+test("a held score cannot transfer to wholly different pixels at the same visual coordinates", () => {
+  const tracker = new TemporalAttention();
+  const target: Region = { id: "image-detail", name: "Feature", type: "visual-region", kind: "image-patch", bbox: { x: 10, y: 10, width: 20, height: 20 } };
+  const before = raster();
+  for (let y = 10; y < 30; y++) for (let x = 10; x < 30; x++) paint(before, x, y, [255, 0, 0]);
+  sample(tracker, 0, [target], before);
+  const changed = structuredClone(target);
+  tracker.observe(frame(1000, [changed]), [changed], raster(), []);
+  expect(tracker.rank([], 3)).toEqual([]);
+  expect(tracker.activeRegions()).toEqual([]);
+});
+
+test("held refined bounds follow a visibly matching parent and preserve their score origin", () => {
+  const tracker = new TemporalAttention();
+  const first = region("moving", 5);
+  tracker.observe(frame(0, [first]), [first], raster(), []);
+  tracker.rank([{ ...label(first), localization: "jev-box", localizationConfidence: 0.9,
+    candidateBbox: first.bbox, bbox: { x: 10, y: 10, width: 5, height: 8 } }], 1);
+  const next = region("moving", 15);
+  tracker.observe(frame(1000, [next]), [next], raster(), []);
+  const held = tracker.rank([], 1)[0];
+  expect(held.bbox).toEqual({ x: 20, y: 10, width: 5, height: 8 });
+  expect(held.localization).toBe("jev-box");
+  expect(held.tracking?.sourceFrameId).toBe("0");
+  expect(held.attention?.evidence).toEqual(["displacement"]);
+});
+
+test("distinct text parents leave room for a low-scoring visible boundary without boosting it", () => {
+  const tracker = new TemporalAttention();
+  const words: Region[] = [0, 1, 2].map(index => ({ ...region(`word-${index}`, index * 20), kind: "text", parentId: "heading", bbox: { x: index * 20, y: 0, width: 18, height: 10 } }));
+  const action = { ...region("action"), bbox: { x: 0, y: 30, width: 20, height: 10 } };
+  const boundary: Region = { id: "boundary", name: "Color boundary", type: "visual-region", kind: "color-boundary", bbox: { x: 35, y: 30, width: 5, height: 30 } };
+  const items = [...words, action, boundary];
+  tracker.observe(frame(0, items), items, raster(), []);
+  const result = tracker.rank([...words.map(item => label(item, 3.2)), label(action, 2), label(boundary, 0.7)], 3);
+  expect(result.map(item => item.regionId)).toEqual(["word-0", "action", "boundary"]);
+  expect(result[2].score).toBe(0.7);
+  expect(result[2].attention?.score).toBe(0.7);
+  const fill = tracker.rank(words.map(item => label(item, 3.2)), 5);
+  expect(fill).toHaveLength(5);
+  expect(fill.filter(item => item.regionId.startsWith("word"))).toHaveLength(3);
+});
+
+test("small score noise does not swap a heading word until another word visibly changes", () => {
+  const tracker = new TemporalAttention();
+  const words = [region("word-a", 0), region("word-b", 30)].map(item => ({ ...item, kind: "text" as const, parentId: "heading" }));
+  tracker.observe(frame(0, words), words, raster(), []);
+  expect(tracker.rank([label(words[0], 3.2), label(words[1], 3.1)], 1)[0].regionId).toBe("word-a");
+  tracker.observe(frame(1000, words), words, raster(), []);
+  expect(tracker.rank([label(words[0], 3.1), label(words[1], 3.2)], 1)[0].regionId).toBe("word-a");
+  const pixels = raster(); paint(pixels, 35, 10, [0, 255, 0]);
+  tracker.observe(frame(2000, words), words, pixels, []);
+  expect(tracker.rank([label(words[0], 3.1), label(words[1], 3.2)], 1)[0].regionId).toBe("word-b");
+});
+
+test("pixel retention tolerates invisible raster jitter while rejecting a lost feature", () => {
+  const tracker = new TemporalAttention(), pixels = raster();
+  paint(pixels, 20, 20, [255, 0, 0]);
+  const target: Region = { id: "pixel", name: "Pixel", type: "visual-region", kind: "pixel-change", bbox: { x: 20, y: 20, width: 1, height: 1 } };
+  sample(tracker, 0, [target], pixels);
+  const jitter = { ...pixels, data: pixels.data.slice() }; paint(jitter, 20, 20, [254, 0, 0]);
+  const retained = tracker.retainedPixels(frame(12000, []), jitter);
+  expect(retained).toHaveLength(1);
+  tracker.observe(frame(12000, []), retained, jitter, []);
+  const held = tracker.rank([], 1)[0];
+  expect(held.attention?.evidence).toEqual([]);
+  expect(held.attention?.decay).toBe(1);
+  expect(held.tracking?.sourceTimestampMs).toBe(0);
+  expect(tracker.retainedPixels(frame(13000, []), raster())).toEqual([]);
+});
+
+test("a scored candidate beyond the history budget remains valid and retains its identity", () => {
+  const tracker = new TemporalAttention();
+  const items = Array.from({ length: 257 }, (_, index) => region(`candidate-${index}`));
+  tracker.observe(frame(0, items), items, raster(), []);
+  expect(tracker.rank([label(items[256])], 1)[0].regionId).toBe("candidate-256");
+  expect(tracker.activeRegions()[0].id).toBe("candidate-256");
+  const next = items.map(item => structuredClone(item));
+  tracker.observe(frame(12000, next), next, raster(), []);
+  const held = tracker.rank([], 1)[0];
+  expect(held.tracking?.sourceTimestampMs).toBe(0);
+  expect(held.attention?.evidence).toEqual([]);
+  expect(held.attention?.unchangedMs).toBe(12000);
+});
+
+test("unchanged background cannot conceal a lost tiny feature in a larger held patch", () => {
+  const tracker = new TemporalAttention();
+  const pixels: Raster = { data: new Uint8Array(96 * 96 * 3).fill(255), width: 96, height: 96, viewportWidth: 96, viewportHeight: 96 };
+  for (let y = 45; y < 47; y++) for (let x = 45; x < 47; x++) paint(pixels, x, y, [0, 0, 0]);
+  const target: Region = { id: "tiny-feature-patch", name: "Small mark", type: "visual-region", kind: "image-patch", bbox: { x: 0, y: 0, width: 96, height: 96 } };
+  const first = { ...frame(0, [target]), width: 96, height: 96 };
+  tracker.observe(first, [target], pixels, []);
+  tracker.rank([label(target)], 1);
+  const blank = { ...pixels, data: new Uint8Array(96 * 96 * 3).fill(255) };
+  tracker.observe({ ...first, id: "gone", timestampMs: 1000 }, [structuredClone(target)], blank, []);
+  expect(tracker.rank([], 1)).toEqual([]);
 });

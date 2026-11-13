@@ -36,7 +36,7 @@ export interface Region {
   bbox: Box;
   tag?: string;
   text?: string;
-  kind?: "text" | "control" | "media" | "surface" | "image-patch" | "pixel-change";
+  kind?: "text" | "control" | "media" | "surface" | "image-patch" | "color-boundary" | "pixel-change";
   parentId?: string;
   domSource?: DomSourceMatch;
   snippet?: string;
@@ -62,6 +62,7 @@ export interface AttentionLabel {
   localization?: "candidate" | "jev-box";
   localizationConfidence?: number;
   candidateBbox?: Box;
+  tracking?: { mode: "held"; sourceFrameId: string; sourceTimestampMs: number };
   attention?: { score: number; decay: number; unchangedMs: number; evidence: AttentionEvidence[] };
 }
 export interface VisualChangeRegion {
@@ -83,7 +84,7 @@ export interface SampleFrame {
   labels: AttentionLabel[];
   eventIds: string[];
   visualChange?: number;
-  analysis?: "analyzed" | "skipped";
+  analysis?: "analyzed" | "tracked" | "skipped";
   changes?: VisualChangeRegion[];
   diffResolution?: { width: number; height: number };
 }
@@ -114,7 +115,7 @@ export interface LabelTimeline {
   name: string;
   firstAppearanceMs: number;
   persistence: number;
-  samples: { frameId: string; timestampMs: number; score: number; attentionScore?: number; rank: number; bbox: Box }[];
+  samples: { frameId: string; timestampMs: number; score: number; attentionScore?: number; tracking?: AttentionLabel["tracking"]; rank: number; bbox: Box }[];
 }
 export interface Diagnostic {
   type: "appearance" | "disappearance" | "reordering" | "displacement" | "prominence" | "competition" | "layout-correlation";
