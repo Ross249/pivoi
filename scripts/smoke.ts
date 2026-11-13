@@ -1,7 +1,7 @@
 import { mkdir } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { chromium } from "playwright";
+import { chromium, type Locator } from "playwright";
 import type { Audit, AuditPair } from "../src/types";
 
 // Two paired submissions. Jev is paid; choose VAI_SMOKE_ANALYZER=heuristic for local acceptance.
@@ -9,20 +9,45 @@ const base = process.env.VAI_BASE_URL ?? "http://127.0.0.1:3000";
 if (!["127.0.0.1", "localhost"].includes(new URL(base).hostname)) throw new Error("Smoke tests require a local app server.");
 const analyzer = process.env.VAI_SMOKE_ANALYZER ?? "jev";
 if (analyzer !== "jev" && analyzer !== "heuristic") throw new Error("VAI_SMOKE_ANALYZER must be jev or heuristic.");
-const directory = join(homedir(), "Downloads/lighthouse-vai-v5/acceptance");
+const directory = join(homedir(), "Downloads/lighthouse-vai-v6/acceptance");
 await mkdir(directory, { recursive: true });
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1440, height: 1050 } });
 const pageErrors: string[] = [];
 page.on("pageerror", error => pageErrors.push(error.message));
 const results: unknown[] = [];
+async function compactLayout(panel: Locator): Promise<void> {
+  const layout = await panel.evaluate(root => {
+    const toolbar = root.querySelector(".frame-toolbar")!;
+    const controls = ["frame-position", "frame-time", "play", "export"].map(role => toolbar.querySelector<HTMLElement>(`[data-role="${role}"]`));
+    const centers = controls.map(node => { const box = node?.getBoundingClientRect(); return box ? box.y + box.height / 2 : Number.NaN; });
+    const image = root.querySelector(".film-frame img")!.getBoundingClientRect();
+    const arrowCenters = [...root.querySelectorAll(".carousel-control")].map(node => { const box = node.getBoundingClientRect(); return box.y + box.height / 2; });
+    const summaries = [...root.querySelectorAll<HTMLElement>('[data-role="events-disclosure"] > summary, [data-role="timeline-disclosure"] > summary, [data-role="diagnostics-disclosure"] > summary, [data-role="tip"] > summary')];
+    const rows = summaries.map(node => node.getBoundingClientRect());
+    return { centers, arrowCenters, imageCenter: image.y + image.height / 2,
+      bold: summaries.length === 4 && summaries.every(node => Number(getComputedStyle(node).fontWeight) >= 600),
+      summaryHeights: rows.map(row => row.height), summaryGaps: rows.slice(1).map((row, index) => row.top - rows[index].bottom),
+      removed: root.querySelectorAll('[data-role="report-domain"], [data-role="report-meta"], [data-role="timeline"], [data-role="previous"], [data-role="next"], .timeline-endpoints').length };
+  });
+  if (layout.removed) throw new Error("Removed report heading or timeline controls remain");
+  if (layout.centers.some(center => !Number.isFinite(center)) || Math.max(...layout.centers) - Math.min(...layout.centers) > 2) throw new Error("Frame count, time, play and export must share one toolbar row");
+  if (layout.arrowCenters.length !== 2 || layout.arrowCenters.some(center => Math.abs(center - layout.imageCenter) > 2)) throw new Error("Carousel arrows are not centered on the thumbnail image");
+  if (!layout.bold || Math.max(...layout.summaryHeights) - Math.min(...layout.summaryHeights) > 2 || Math.max(...layout.summaryGaps) - Math.min(...layout.summaryGaps) > 2) throw new Error("Expandable section headings differ in weight, height or spacing");
+}
 try {
   await page.goto(base);
   await page.waitForFunction(() => !(document.querySelector("#analyze") as HTMLButtonElement).disabled);
   if (await page.title() !== "lighthouse" || await page.locator("#recent-section, #network, [data-capture-device]").count()) throw new Error("Brand, fresh-report home, or simplified controls regressed");
+  const homePosition = await page.locator(".analyze-card").boundingBox();
+  if (!homePosition || Math.abs(homePosition.y + homePosition.height / 2 - 525) > 105) throw new Error("Fresh home search is not centered");
   await page.screenshot({ path: join(directory, "home-desktop.png"), fullPage: true });
   for (const [url, name] of [["https://typesafe.ai", "typesafe"], ["https://paper.design/", "paper"]] as const) {
     await page.locator("#url").fill(url);
+    if (name === "typesafe") {
+      const typed = await page.locator(".analyze-card").boundingBox();
+      if (!typed || Math.abs(typed.y - homePosition.y) > 2) throw new Error("Typing moved the home search before submission");
+    }
     if (!await page.locator("#advanced").isVisible()) await page.locator("#advanced-toggle").click();
     await page.locator("#analyzer").selectOption(analyzer);
     await page.locator("#duration").selectOption("5000");
@@ -31,6 +56,8 @@ try {
     const response = page.waitForResponse(response => response.url().endsWith("/api/audit-pairs") && response.request().method() === "POST");
     await page.locator("#analyze").click();
     if ((await response).status() !== 202) throw new Error("Pair submission failed");
+    const submittedPosition = await page.locator(".analyze-card").boundingBox();
+    if (!submittedPosition || submittedPosition.y > 260) throw new Error("Submitted search did not move above the report");
     await page.waitForFunction(id => new URL(location.href).searchParams.has("pair") && new URL(location.href).searchParams.get("pair") !== id, previousId);
     const id = new URL(page.url()).searchParams.get("pair")!;
     let pair: AuditPair | undefined;
@@ -79,8 +106,9 @@ try {
       await panel.locator(".film-frame").last().click();
       await role("frame-image").evaluate(async node => { await (node as HTMLImageElement).decode(); });
       if (!await role("frame-labels").locator(".label-item").count()) throw new Error(`${name} ${device}: missing rendered labels`);
-      if (!/^\d{2}:\d{2}:\d{2}$/.test((await role("report-domain").textContent()) ?? "")) throw new Error("Report heading is not a time");
-      if (await role("report-meta").count()) throw new Error("Removed dimensions subtitle remains");
+      if (await panel.getAttribute("data-frame-index") !== String(audit.capture.frames.length - 1)) throw new Error("Selected frame metadata is incorrect");
+      if (await role("frame-position").textContent() !== `${audit.capture.frames.length} / ${audit.capture.frames.length}` || !await role("frame-time").textContent()) throw new Error("Frame count or timestamp is missing");
+      await compactLayout(panel);
       const tabs = await page.getByRole("tab").evaluateAll(nodes => nodes.map(node => { const box = node.getBoundingClientRect(); return { width: box.width, height: box.height }; }));
       if (tabs.length !== 2 || Math.abs(tabs[0].width - tabs[1].width) > 1) throw new Error("Device tabs differ in width");
       await role("tip").locator(":scope > summary").focus();
@@ -143,10 +171,11 @@ try {
         await page.mouse.down();
         await page.mouse.move(stripBox.x + 20, stripBox.y + 25, { steps: 8 });
         await page.mouse.up();
-        if (await strip.evaluate(node => node.scrollLeft) <= before || await role("timeline").inputValue() !== "0") throw new Error("Carousel pan failed or selected a frame");
+        if (await strip.evaluate(node => node.scrollLeft) <= before || await panel.getAttribute("data-frame-index") !== "0") throw new Error("Carousel pan failed or selected a frame");
       }
       await panel.locator(".film-frame").last().click();
-      if (await role("timeline").inputValue() !== String(audit.capture.frames.length - 1)) throw new Error("Carousel click failed after pan");
+      if (await panel.getAttribute("data-frame-index") !== String(audit.capture.frames.length - 1)) throw new Error("Carousel click failed after pan");
+      await compactLayout(panel);
       await page.evaluate(() => scrollTo(0, 0));
       await page.screenshot({ path: join(directory, `${name}-${device}-tab-390.png`), fullPage: true });
       await page.setViewportSize({ width: 1440, height: 1050 });
@@ -165,6 +194,6 @@ try {
   await page.goto(base);
   await page.waitForFunction(() => !(document.querySelector("#analyze") as HTMLButtonElement).disabled);
   if (await page.locator("#reports").isVisible() || await page.locator("#recent-section").count()) throw new Error("Home reused a previous report");
-  await Bun.write(join(directory, "results.json"), JSON.stringify({ analyzer, results, checks: ["fresh paired UI submissions", `four ${analyzer} reports`, "actual desktop/mobile profiles", "one visible device tab at a time", "equal device tabs and viewport wells", "localized focus and per-frame changes", "bounded DOM evidence and sample timestamps", "same-frame DOM source links", "named diagnostic DOM selectors", "collapsed unavailable coordinates", "keyboard Tip below Diagnostics", "no dimensions subtitle", "carousel pan without selecting", "hidden carousel scrollbars and full timestamps", "independent human annotations", "JSON export", "390px layout", "paired permalink and selected tab reload", "no automatic reuse", "no browser exceptions"] }, null, 2));
+  await Bun.write(join(directory, "results.json"), JSON.stringify({ analyzer, results, checks: ["centered home until submission", "fresh paired UI submissions", `four ${analyzer} reports`, "actual desktop/mobile profiles", "one visible device tab at a time", "equal device tabs and viewport wells", "localized focus and per-frame changes", "bounded DOM evidence and sample timestamps", "same-frame DOM source links", "named diagnostic DOM selectors", "collapsed unavailable coordinates", "keyboard Tip below Diagnostics", "removed report heading and slider", "integrated frame toolbar", "bold even disclosure rows", "image-centered carousel arrows", "carousel pan without selecting", "hidden carousel scrollbars and full timestamps", "independent human annotations", "JSON export", "390px layout", "paired permalink and selected tab reload", "no automatic reuse", "no browser exceptions"] }, null, 2));
   console.log(JSON.stringify(results, null, 2));
 } finally { await browser.close(); }
