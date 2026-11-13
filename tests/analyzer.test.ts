@@ -77,8 +77,8 @@ test("temporal aggregation ignores skipped frames and distinguishes removal from
   c.labels = [label("button", "c", 3.7)];
   const report = aggregateReport(capture([a, skipped, b, c], [{ id: "shift", type: "layout-shift", timestampMs: 700, value: 0.1 }]), [a, b, c], "jev-1.14.0");
   expect(report.analyzedFrames).toBe(3);
-  expect(report.timelines.find(timeline => timeline.regionId === "button")?.persistence).toBe(1);
-  expect(report.timelines.find(timeline => timeline.regionId === "title")?.persistence).toBeCloseTo(2 / 3);
+  expect(report.timelines.find(timeline => timeline.regionId === "button")?.persistence).toBe(3 / 4);
+  expect(report.timelines.find(timeline => timeline.regionId === "title")?.persistence).toBe(2 / 4);
   expect(report.diagnostics.filter(d => d.type === "disappearance")).toHaveLength(1);
   expect(report.diagnostics.map(d => d.type)).toContain("reordering");
   expect(report.diagnostics.map(d => d.type)).toContain("displacement");
@@ -234,7 +234,8 @@ test("Jev compares consecutive analyzed samples and detects changes hidden by sk
       return new Response(JSON.stringify({ model: "jev-1.14.0", answers }), { headers: { "content-type": "application/json" } });
     },
   });
-  expect(frames[3].analysis).toBe("skipped");
+  expect(frames[3].analysis).toBe("tracked");
+  expect(frames[3].labels.find(item => item.regionId === "color-target")?.tracking?.mode).toBe("held");
   const firstAfter = frames.find(f => f.timestampMs > 300 && f.analysis === "analyzed")!;
   expect(firstAfter.visualChange).toBe(0);
   expect(firstAfter.labels.find(item => item.regionId === "color-target")?.attention?.evidence).toContain("pixels");
@@ -281,4 +282,32 @@ test("DOM association runs on every measured frame even when salience is skipped
   expect(skipped.every(f => f.labels.length === 0 && f.changes?.length === 1)).toBe(true);
   expect(skipped.every(f => f.changes?.[0].domSource?.sourceId === "canvas")).toBe(true);
   expect(frames.slice(1).every(f => f.changes?.[0].bbox.width === 2 && f.changes[0].bbox.height === 2)).toBe(true);
+});
+
+test("static targets retain an uninterrupted Top N window across unscored screenshots", async () => {
+  const frames = Array.from({ length: 20 }, (_, index) => ({ ...frame(`hold-${index}`, index * 1000), screenshot: "b.png",
+    regions: [{ id: "button", name: "Start", type: "dom" as const, kind: "control" as const, bbox: { x: 20, y: 20, width: 100, height: 40 } }] }));
+  const report = await analyzeCapture(capture(frames), config, directory);
+  expect(report.analyzedFrames).toBe(8);
+  expect(frames.every(item => item.labels.some(label => label.regionId === "button"))).toBe(true);
+  const tracked = frames.filter(item => item.analysis === "tracked");
+  expect(tracked).toHaveLength(12);
+  expect(tracked.every(item => item.labels.every(label => (label.tracking?.sourceTimestampMs ?? Infinity) < item.timestampMs && label.attention?.decay === 1))).toBe(true);
+  expect(report.timelines.find(item => item.regionId === "button")?.samples).toHaveLength(20);
+});
+
+test("chromatic transitions receive candidates while text edges are not duplicated as image detail", () => {
+  const f = frame("color-plus-type", 500);
+  const image: Raster = { data: new Uint8Array(800 * 600 * 3).fill(255), width: 800, height: 600, viewportWidth: 800, viewportHeight: 600 };
+  for (let y = 0; y < 160; y++) for (let x = 0; x < 800; x++) image.data.set([220 - Math.floor(x / 5), 90 + Math.floor(x / 5), 220], (y * 800 + x) * 3);
+  f.regions = Array.from({ length: 8 }, (_, index) => ({ id: `word-${index}`, name: "Text", parentId: "heading", type: "dom" as const,
+    kind: "text" as const, tag: "h1", bbox: { x: index % 4 * 190, y: 250 + Math.floor(index / 4) * 150, width: 180, height: 120 } }));
+  for (const region of f.regions) for (let y = region.bbox.y; y < region.bbox.y + 120; y++) for (let x = region.bbox.x; x < region.bbox.x + 180; x++) {
+    if (x % 20 < 10) image.data.fill(0, (y * 800 + x) * 3, (y * 800 + x) * 3 + 3);
+  }
+  const candidates = selectRegions(f, image);
+  expect(candidates.length).toBeLessThanOrEqual(8);
+  expect(candidates.some(region => region.kind === "color-boundary" && region.bbox.y < 160)).toBe(true);
+  expect(candidates.some(region => region.kind === "text")).toBe(true);
+  expect(candidates.filter(region => region.kind === "image-patch").every(region => region.bbox.y < 250)).toBe(true);
 });

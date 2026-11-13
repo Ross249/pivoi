@@ -1,0 +1,93 @@
+import { expect, test } from "bun:test";
+import { trackLabels } from "../src/label-tracking";
+import { aggregateReport } from "../src/metrics";
+import type { AttentionLabel, CaptureResult, Region, SampleFrame } from "../src/types";
+import type { Raster } from "../src/visual-diff";
+
+const raster = (): Raster => ({ data: new Uint8Array(200 * 200 * 3).fill(255), width: 200, height: 200, viewportWidth: 200, viewportHeight: 200 });
+const region = (id = "button"): Region => ({ id, type: "dom", kind: "control", name: "Start", bbox: { x: 20, y: 20, width: 80, height: 40 } });
+const label = (target: Region): AttentionLabel => ({ frameId: "a", regionId: target.id, name: target.name, type: target.type, bbox: { ...target.bbox }, candidateBbox: { ...target.bbox }, score: 3, source: "jev", reason: "contrast", attention: { score: 3, decay: 1, unchangedMs: 0, evidence: ["appeared"] } });
+const frame = (id: string, timestampMs: number, regions: Region[], labels: AttentionLabel[] = []): SampleFrame => ({ id, timestampMs, width: 200, height: 200, screenshot: `${id}.png`, eventIds: [], regions, labels });
+const paint = (image: Raster, x: number, y: number, width: number, height: number, rgb: number[]) => {
+  for (let row = y; row < y + height; row++) for (let col = x; col < x + width; col++) image.data.set(rgb, (row * image.width + col) * 3);
+};
+
+test("held DOM labels remain visible, relocate refined bounds, and retain their measurement source", () => {
+  const target = region(), scored = label(target);
+  scored.bbox = { x: 30, y: 30, width: 30, height: 10 }; scored.localization = "jev-box";
+  const measured = frame("a", 0, [target], [scored]);
+  const current = frame("b", 12_000, [{ ...target, bbox: { ...target.bbox, x: 50 } }]);
+  const held = trackLabels(measured, current, raster(), raster())[0];
+  expect(held.bbox).toEqual({ x: 60, y: 30, width: 30, height: 10 });
+  expect(held.candidateBbox).toEqual({ x: 50, y: 20, width: 80, height: 40 });
+  expect(held.attention).toEqual({ score: 3, decay: 1, unchangedMs: 12_000, evidence: [] });
+  expect(held.tracking).toEqual({ mode: "held", sourceFrameId: "a", sourceTimestampMs: 0 });
+  expect(held.frameId).toBe("b");
+  expect(scored.tracking).toBeUndefined();
+  expect(scored.bbox.x).toBe(30);
+});
+
+test("tracking never invents labels before measurement or retains removed or replaced DOM text", () => {
+  const target = { ...region(), kind: "text" as const, text: "Start" };
+  const measured = frame("a", 500, [target], [label(target)]);
+  expect(trackLabels(measured, frame("early", 400, [target]), raster(), raster())).toEqual([]);
+  expect(trackLabels(measured, frame("removed", 600, []), raster(), raster())).toEqual([]);
+  expect(trackLabels(measured, frame("replaced", 600, [{ ...target, text: "Loading" }]), raster(), raster())).toEqual([]);
+});
+
+test("changed DOM rendering retains the current candidate without stale Jev precision", () => {
+  const target = { ...region(), capture: { visualSignature: "old-font" } };
+  const scored = { ...label(target), localization: "jev-box" as const, localizationConfidence: 0.9, bbox: { x: 30, y: 30, width: 30, height: 10 } };
+  const current = frame("b", 500, [{ ...target, capture: { visualSignature: "new-font" } }]);
+  const held = trackLabels(frame("a", 0, [target], [scored]), current, raster(), raster())[0];
+  expect(held.bbox).toEqual(target.bbox);
+  expect(held.localization).toBe("candidate");
+  expect(held.localizationConfidence).toBeUndefined();
+  const oldPixels = raster(), newPixels = raster();
+  paint(newPixels, 30, 30, 30, 10, [0, 0, 0]);
+  expect(trackLabels(frame("a", 0, [target], [scored]), frame("b", 500, [target]), oldPixels, newPixels)[0].localization).toBe("candidate");
+});
+
+test("a local color boundary follows a translated media parent only while the feature persists", () => {
+  const parent: Region = { ...region("image"), kind: "media", bbox: { x: 10, y: 10, width: 120, height: 120 } };
+  const patch: Region = { id: "color", name: "Color transition boundary", type: "visual-region", kind: "color-boundary", parentId: parent.id, bbox: { x: 30, y: 30, width: 32, height: 32 } };
+  const original = raster(), translated = raster();
+  for (let x = 0; x < 32; x++) {
+    const color = [220 - x * 3, 80 + x * 4, 220];
+    paint(original, 30 + x, 30, 1, 32, color); paint(translated, 60 + x, 40, 1, 32, color);
+  }
+  const measured = frame("a", 0, [parent, patch], [label(patch)]);
+  const current = frame("b", 500, [{ ...parent, bbox: { ...parent.bbox, x: 40, y: 20 } }]);
+  const labels = trackLabels(measured, current, original, translated);
+  expect(labels).toHaveLength(1);
+  expect(labels[0].bbox).toEqual({ x: 60, y: 40, width: 32, height: 32 });
+  expect(current.regions.find(item => item.id === "color")?.bbox).toEqual(labels[0].bbox);
+  expect(trackLabels(measured, frame("gone", 1000, current.regions.filter(item => item.type === "dom")), original, raster())).toEqual([]);
+  expect(trackLabels(measured, frame("no-parent", 1000, []), original, translated)).toEqual([]);
+});
+
+test("white background cannot conceal loss of a tiny feature inside a larger visual patch", () => {
+  const target: Region = { id: "detail", name: "Detail", type: "visual-region", kind: "image-patch", bbox: { x: 20, y: 20, width: 96, height: 96 } };
+  const original = raster(); paint(original, 60, 60, 2, 2, [0, 0, 0]);
+  const measured = frame("a", 0, [target], [label(target)]);
+  expect(trackLabels(measured, frame("same", 500, []), original, original)).toHaveLength(1);
+  expect(trackLabels(measured, frame("gone", 500, []), original, raster())).toEqual([]);
+  const tiny = { ...target, kind: "pixel-change" as const, bbox: { x: 60, y: 60, width: 2, height: 2 } };
+  expect(trackLabels(frame("a", 0, [tiny], [label(tiny)]), frame("gone", 500, []), original, raster())).toEqual([]);
+});
+
+test("tracked timeline samples do not inflate model measurements or repeat prominence diagnostics", () => {
+  const target = region(), measured = frame("a", 0, [target], [label(target)]);
+  measured.analysis = "analyzed";
+  const current = frame("b", 500, [target]);
+  current.labels = trackLabels(measured, current, raster(), raster()); current.analysis = "tracked";
+  const last = frame("c", 1000, [target], [{ ...label(target), frameId: "c", score: 4 }]); last.analysis = "analyzed";
+  const capture: CaptureResult = { frames: [measured, current, last], events: [], durationMs: 1000, viewport: { width: 200, height: 200 }, finalUrl: "https://example.com", readyReached: false, warnings: [] };
+  const report = aggregateReport(capture, [measured, last], "jev");
+  expect(report.analyzedFrames).toBe(2);
+  expect(report.timelines[0].samples).toHaveLength(3);
+  expect(report.timelines[0].samples[1].tracking?.sourceFrameId).toBe("a");
+  expect(report.timelines[0].persistence).toBe(1);
+  expect(report.diagnostics.filter(item => item.type === "prominence")).toHaveLength(1);
+  expect(report.notes.join(" ")).toContain("1 additional frames");
+});
