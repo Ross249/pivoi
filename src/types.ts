@@ -41,6 +41,12 @@ export interface Region {
   domSource?: DomSourceMatch;
   snippet?: string;
   snippetTruncated?: boolean;
+  /** Observed DOM state at domTimestampMs; a running animation alone is not proof of pixel motion. */
+  capture?: {
+    visualSignature: string;
+    animation?: { running: boolean; count: number };
+    mediaTime?: number;
+  };
 }
 export type SalienceReason = "contrast" | "size" | "position" | "texture" | "motion" | "content" | "other";
 export interface AttentionLabel {

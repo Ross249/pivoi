@@ -39,6 +39,8 @@ describe("fresh browser capture", () => {
     expect(parseCaptureEvent({ type: "layout-shift", epochMs: 1100, value: -1, hadRecentInput: false }, 1000, 1200)).toBeUndefined();
     expect(parseCaptureEvent({ type: "layout-shift", epochMs: 1100, value: 0.2, hadRecentInput: false, regionIds: ["dom-123-1", 5, "bad"] }, 1000, 1200)).toEqual({ type: "layout-shift", timestampMs: 100, value: 0.2, hadRecentInput: false, regionIds: ["dom-123-1"] });
     expect(parseCaptureEvent({ type: "mutation", epochMs: 1100, detail: "x".repeat(1000) }, 1000, 1200)?.detail?.length).toBe(160);
+    expect(parseCaptureEvent({ type: "mutation", epochMs: 1100, regionIds: ["dom-123-1", "unsafe", 42] }, 1000, 1200)?.regionIds).toEqual(["dom-123-1"]);
+    expect(parseCaptureEvent({ type: "mutation", epochMs: 1100, regionIds: Array.from({ length: 30 }, (_, i) => `dom-123-${i}`) }, 1000, 1200)?.regionIds).toHaveLength(20);
   });
   test("records actual frames, stable regions, layout shifts, and a bounded observation timeline", async () => {
     const path = join(directory, "timeline");
@@ -53,9 +55,13 @@ describe("fresh browser capture", () => {
     expect(headings.length).toBeGreaterThan(1);
     const headingSamples = result.frames.map(frame => frame.regions.filter(region => region.selector === "#headline").map(region => region.id)).filter(ids => ids.length);
     expect(headingSamples.every(ids => ids.join() === headingSamples[0].join())).toBe(true);
+    expect(new Set(headings.filter(region => region.id === headings[0].id).map(region => region.capture?.visualSignature)).size).toBe(2);
+    expect(headings.every(region => /^[0-9a-f]{8}$/.test(region.capture?.visualSignature ?? ""))).toBe(true);
+    expect(result.frames.slice(1).every(frame => typeof frame.domTimestampMs === "number" && frame.domTimestampMs >= frame.timestampMs)).toBe(true);
     expect(result.events.some(event => event.type === "fcp")).toBe(true);
     expect(result.events.some(event => event.type === "layout-shift" && (event.value ?? 0) > 0)).toBe(true);
     expect(result.events.some(event => event.type === "mutation")).toBe(true);
+    expect(result.events.some(event => event.type === "mutation" && event.regionIds?.includes(headings[0].parentId!))).toBe(true);
     expect(result.events.some(event => event.type === "ready")).toBe(false);
     expect(result.events.at(-1)?.type).toBe("timeout");
     expect(result.frames.flatMap(frame => frame.eventIds).sort()).toEqual(result.events.map(event => event.id).sort());
@@ -65,6 +71,33 @@ describe("fresh browser capture", () => {
     expect(dimensions.width).toBe(result.viewport.width);
     expect(dimensions.height).toBe(result.viewport.height);
     expect(await Bun.file(join(path, result.frames[0].screenshot)).arrayBuffer()).not.toEqual(await Bun.file(join(path, last.screenshot)).arrayBuffer());
+  }, 15_000);
+
+  test("captures active animation evidence separately from paused and delayed animations", async () => {
+    const html = `<style>
+      body{margin:0;font:24px Arial}button{display:block;margin:20px;width:220px;height:50px}
+      @keyframes drift{from{transform:translateX(0)}to{transform:translateX(80px)}}
+      .moving{animation:drift 2s linear infinite alternate}#paused{animation-play-state:paused}
+      #delayed{animation-delay:5s;animation-fill-mode:both}#host{display:block;width:300px;height:60px}
+      svg{width:220px;height:80px}circle{animation:drift 2s linear infinite alternate}
+    </style><button id="moving" class="moving">Moving</button><button id="paused" class="moving">Paused</button>
+      <button id="delayed" class="moving">Delayed</button><div id="host" class="moving"></div>
+      <svg id="vector"><circle cx="20" cy="30" r="20" fill="red"/></svg>
+      <video id="video" style="display:block;width:220px;height:80px;background:gray"></video>
+      <script>const shadow=document.querySelector('#host').attachShadow({mode:'open'});shadow.innerHTML='<button id="shadow">Shadow child</button>';setTimeout(()=>shadow.querySelector('button').textContent='Shadow updated',500);</script>`;
+    const result = await capturePage({ ...config, durationMs: 1000 }, join(directory, "animations"), undefined, routeFixture(html));
+    const regions = result.frames.at(-1)!.regions;
+    for (const selector of ["#moving", "#vector", "#host >>> #shadow"]) {
+      expect(regions.find(region => region.selector === selector)?.capture?.animation).toEqual({ running: true, count: 1 });
+    }
+    for (const selector of ["#paused", "#delayed"]) {
+      expect(regions.find(region => region.selector === selector)?.capture?.animation).toEqual({ running: false, count: 0 });
+    }
+    expect(regions.find(region => region.selector === "#video")?.capture?.mediaTime).toBe(0);
+    const shadow = regions.find(region => region.selector === "#host >>> #shadow")!;
+    expect(result.events.some(event => event.type === "mutation" && event.regionIds?.includes(shadow.id))).toBe(true);
+    const signatures = result.frames.flatMap(frame => frame.regions.filter(region => region.selector === "#moving").map(region => region.capture!.visualSignature));
+    expect(new Set(signatures).size).toBeGreaterThan(1);
   }, 15_000);
 
   test("explicit readiness waits for an enabled selector and stops before the deadline", async () => {
