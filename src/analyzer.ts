@@ -76,16 +76,23 @@ export function selectRegions(frame: SampleFrame, raster: Raster): Region[] {
   const changes: Region[] = (frame.changes ?? []).filter(change => change.bbox.width * change.bbox.height <= 4096)
     .sort((a, b) => b.meanDelta / Math.sqrt(Math.max(1, b.changedPixels)) - a.meanDelta / Math.sqrt(Math.max(1, a.changedPixels)))
     .map(change => ({ id: change.id, type: "visual-region", kind: "pixel-change", name: "Local visual change", bbox: { ...change.bbox } }));
-  const priority = (region: Region) => (region.kind === "control" ? 3 : region.kind === "text" ? 2.5 : 1) + contrast(region.bbox, raster) / 128;
+  const priority = (region: Region) => (region.kind === "control" ? 3 : region.kind === "text" ? 2.5 : 1)
+    + contrast(region.bbox, raster) / 128 + Math.min(1.5, region.bbox.height / 56)
+    + (/^h[1-3]$/i.test(region.tag ?? "") ? 1.25 : 0);
   dom.sort((a, b) => priority(b) - priority(a));
+  // Keep a visually prominent text run and an action in the bounded DOM pool.
+  // Otherwise a row of high-contrast nav controls can displace every heading.
+  const preferred = [dom.find(region => region.kind === "text"), dom.find(region => region.kind === "control"), ...dom]
+    .filter((region): region is Region => !!region)
+    .filter((region, index, all) => all.findIndex(item => item.id === region.id) === index);
   const selected: Region[] = [];
   const add = (region: Region) => {
     if (selected.length < 8 && !selected.some(item => item.id === region.id || intersectionOverUnion(item.bbox, region.bbox) > 0.7)) selected.push(region);
   };
   changes.slice(0, 2).forEach(add);
-  dom.slice(0, 4).forEach(add);
+  preferred.slice(0, 4).forEach(add);
   patches.slice(0, 2).forEach(add);
-  [...dom.slice(4), ...changes.slice(2), ...patches.slice(2)].forEach(add);
+  [...preferred.slice(4), ...changes.slice(2), ...patches.slice(2)].forEach(add);
   return selected;
 }
 

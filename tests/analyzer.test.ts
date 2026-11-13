@@ -170,3 +170,24 @@ test("every frame keeps precise changes even when its salience analysis is skipp
   expect(frames.slice(1).every(f=>f.changes?.every(change=>change.bbox.width*change.bbox.height===4))).toBe(true);
   expect(result.events.filter(event=>event.type==="visual-change")).toHaveLength(13);
 });
+
+
+test("nav controls cannot crowd out a prominent heading or micro-change/image coverage", () => {
+  const f=frame("diverse",500);
+  const image:Raster={data:new Uint8Array(800*600*3).fill(255),width:800,height:600,viewportWidth:800,viewportHeight:600};
+  const paint=(x:number,y:number,width:number,height:number,value:number)=>{
+    for(let row=y;row<y+height;row++) for(let col=x;col<x+width;col++) image.data.fill(value,(row*800+col)*3,(row*800+col)*3+3);
+  };
+  f.regions=Array.from({length:6},(_,i)=>({id:`nav-${i}`,name:`Action ${i}`,type:"dom" as const,kind:"control" as const,tag:"button",bbox:{x:20+i*120,y:20,width:100,height:32}}));
+  for(const region of f.regions){paint(region.bbox.x,20,100,32,0);paint(region.bbox.x+10,28,80,8,255);}
+  f.regions.push({id:"heading",name:"Prominent headline",type:"dom",kind:"text",tag:"h1",bbox:{x:80,y:190,width:280,height:88}});
+  paint(90,200,250,60,0); paint(100,210,230,30,255);
+  paint(560,350,24,24,0);
+  f.changes=[{id:"tiny-one",bbox:{x:700,y:500,width:2,height:2},changedPixels:4,meanDelta:200},{id:"tiny-two",bbox:{x:710,y:510,width:8,height:8},changedPixels:64,meanDelta:100}];
+  const candidates=selectRegions(f,image);
+  expect(candidates).toHaveLength(8);
+  expect(candidates.some(region=>region.id==="heading")).toBe(true);
+  expect(candidates.some(region=>region.kind==="control")).toBe(true);
+  expect(candidates.filter(region=>region.kind==="pixel-change")).toHaveLength(2);
+  expect(candidates.some(region=>region.kind==="image-patch")).toBe(true);
+});
