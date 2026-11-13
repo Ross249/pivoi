@@ -18,8 +18,8 @@ export function parseCaptureEvent(input: unknown, startEpochMs: number, nowEpoch
     if (typeof event.value !== "number" || !Number.isFinite(event.value) || event.value < 0 || event.value > 1 || typeof event.hadRecentInput !== "boolean") return;
     result.value = event.value;
     result.hadRecentInput = event.hadRecentInput;
-    if (Array.isArray(event.regionIds)) result.regionIds = event.regionIds.slice(0, 20).filter((id): id is string => typeof id === "string" && /^dom-\d+-\d+$/.test(id) && id.length < 80);
   }
+  if ((event.type === "layout-shift" || event.type === "mutation") && Array.isArray(event.regionIds)) result.regionIds = event.regionIds.slice(0, 20).filter((id): id is string => typeof id === "string" && /^dom-\d+-\d+$/.test(id) && id.length < 80);
   if (typeof event.detail === "string") result.detail = event.detail.slice(0, 160);
   return result;
 }

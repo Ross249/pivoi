@@ -42,11 +42,35 @@ export function installCaptureObserver(viewport: { width: number; height: number
   document.addEventListener("DOMContentLoaded", () => emit({ type: "dom-content-loaded" }), { once: true });
   window.addEventListener("load", () => emit({ type: "load" }), { once: true });
   let mutationPending = false;
-  new MutationObserver(() => {
+  const mutationIds = new Set<string>();
+  const mutationObserver = new MutationObserver(records => {
+    // Retain only identities, never changed attribute values or form contents.
+    const remember = (node: Node) => {
+      const element = node.nodeType === 1 ? node as Element : node.parentElement;
+      if (element && mutationIds.size < 20) mutationIds.add(regionId(element));
+    };
+    for (const record of records) {
+      if (mutationIds.size >= 20) break;
+      remember(record.target);
+      for (const nodes of [record.addedNodes, record.removedNodes]) {
+        for (let index = 0; index < Math.min(nodes.length, 20) && mutationIds.size < 20; index++) remember(nodes[index]);
+      }
+    }
     if (mutationPending) return;
     mutationPending = true;
-    setTimeout(() => { mutationPending = false; emit({ type: "mutation", detail: "DOM changed (batched)" }); }, 125);
-  }).observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
+    setTimeout(() => {
+      mutationPending = false;
+      emit({ type: "mutation", detail: "DOM changed (batched)", regionIds: [...mutationIds] });
+      mutationIds.clear();
+    }, 125);
+  });
+  const observedRoots = new WeakSet<Node>();
+  const observeMutations = (root: Document | ShadowRoot) => {
+    if (observedRoots.has(root)) return;
+    observedRoots.add(root);
+    mutationObserver.observe(root, { subtree: true, childList: true, attributes: true, characterData: true });
+  };
+  observeMutations(document);
 
   type Scope = { root: Document | ShadowRoot; view: Window; x: number; y: number; sx: number; sy: number; clip: Region["bbox"]; selectorPrefix: string; depth: number };
   const controlSelector = "button,a[href],input:not([type='hidden']),select,textarea,[role='button'],[role='link'],[role='checkbox'],[role='switch']";
@@ -56,6 +80,46 @@ export function installCaptureObserver(viewport: { width: number; height: number
   };
   const mapRect = (rect: DOMRect, scope: Scope) => ({ x: scope.x + rect.x * scope.sx, y: scope.y + rect.y * scope.sy, width: rect.width * scope.sx, height: rect.height * scope.sy });
   const styleOf = (element: Element) => element.ownerDocument.defaultView!.getComputedStyle(element);
+  const captureState = (element: Element, region: Region): NonNullable<Region["capture"]> => {
+    const style = styleOf(element);
+    // A compact equality hint, not a pixel checksum. Layout remains in bbox and
+    // canvas/video pixels are independently compared from the screenshots.
+    const fields = [region.text ?? "", ...[
+      "color", "background-color", "background-image", "background-position", "background-size",
+      "opacity", "transform", "filter", "clip-path", "border-color", "border-width", "border-radius",
+      "box-shadow", "text-shadow", "font", "letter-spacing", "fill", "stroke", "stroke-width",
+    ].map(property => style.getPropertyValue(property).slice(0, 512))];
+    let hash = 2166136261;
+    const signature = fields.join("\u0000");
+    for (let index = 0; index < signature.length; index++) hash = Math.imul(hash ^ signature.charCodeAt(index), 16777619);
+    const state: NonNullable<Region["capture"]> = { visualSignature: (hash >>> 0).toString(16).padStart(8, "0") };
+    const animations = new Set<Animation>();
+    // Descendants matter for an SVG/media candidate; ancestors may move or
+    // fade a text run. Paused/delayed animations are not reported as active.
+    for (const animation of element.getAnimations({ subtree: region.kind === "media" }).slice(0, 64)) animations.add(animation);
+    const parent = (node: Element): Element | null => {
+      if (node.parentElement) return node.parentElement;
+      const root = node.getRootNode();
+      return root.nodeType === 11 ? (root as ShadowRoot).host : node.ownerDocument.defaultView?.frameElement ?? null;
+    };
+    let ancestor = parent(element);
+    for (let depth = 0; ancestor && depth < 20; depth++, ancestor = parent(ancestor)) {
+      for (const animation of ancestor.getAnimations().slice(0, 64)) animations.add(animation);
+      if (animations.size >= 64) break;
+    }
+    const running = [...animations].filter(animation => {
+      const timing = animation.effect?.getComputedTiming();
+      return animation.playState === "running" && animation.playbackRate !== 0 && timing?.progress !== null &&
+        typeof timing?.localTime === "number" && timing.localTime >= (timing.delay ?? 0) &&
+        typeof timing.activeDuration === "number" && timing.localTime < (timing.delay ?? 0) + timing.activeDuration;
+    }).length;
+    if (animations.size) state.animation = { running: running > 0, count: Math.min(64, running) };
+    if (element.localName === "video") {
+      const time = (element as HTMLVideoElement).currentTime;
+      if (Number.isFinite(time) && time >= 0) state.mediaTime = time;
+    }
+    return state;
+  };
   const geometry = (element: Element, rect: DOMRect, scope: Scope) => {
     const style = styleOf(element);
     if (style.visibility === "hidden" || style.display === "none" || Number(style.opacity) === 0) return;
@@ -238,6 +302,7 @@ export function installCaptureObserver(viewport: { width: number; height: number
     };
     const collect = (scope: Scope) => {
       if (scope.depth > 4 || scanned >= 6000) return;
+      observeMutations(scope.root);
       for (const element of scope.root.querySelectorAll("*")) {
         if (++scanned > 6000) break;
         const tag = element.tagName.toLowerCase();
@@ -344,7 +409,7 @@ export function installCaptureObserver(viewport: { width: number; height: number
     for (let round = 0; regions.length < 80 && groups.some(group => group.length > round); round++) {
       for (const group of groups) if (group[round] && regions.length < 80) {
         const candidate = group[round];
-        const region = { ...candidate.region, ...snippetFor(candidate.element) };
+        const region = { ...candidate.region, ...snippetFor(candidate.element), capture: captureState(candidate.element, candidate.region) };
         const path = scopedSelector(candidate.element);
         if (path) region.selector = path;
         else delete region.selector;
