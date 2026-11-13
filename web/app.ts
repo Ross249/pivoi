@@ -1,4 +1,4 @@
-import type { Annotation, Audit, AuditConfig, Box, SampleFrame } from "../src/types";
+import type { Annotation, Audit, AuditConfig, Box, Device, SampleFrame, VisualChangeRegion } from "../src/types";
 
 const $ = <T extends HTMLElement>(id: string): T => {
   const element = document.getElementById(id);
@@ -10,6 +10,8 @@ const palette = ["#d96b3b", "#718f5a", "#627ca3", "#a27d38", "#9b7397"];
 let current: Audit | undefined;
 let frameIndex = 0;
 let selectedRegion: string | undefined;
+let selectedChange: string | undefined;
+let overlayMode: "focus" | "changes" = "focus";
 let stream: EventSource | undefined;
 let pollTimer: ReturnType<typeof setTimeout> | undefined;
 let playTimer: ReturnType<typeof setTimeout> | undefined;
@@ -74,7 +76,7 @@ function screenshot(audit: Audit, frame: SampleFrame): string {
 function updateMethodNote(): void {
   $("method-note").textContent = field("analyzer").value === "jev"
     ? "Jev sends selected screenshots and region metadata to TypeSafe's API."
-    : "Local geometry only. No screenshots are sent to Jev.";
+    : "Local contrast and changes. No screenshots are sent to Jev.";
 }
 
 function updateReadyField(): void {
@@ -95,8 +97,14 @@ function setSelect(id: string, value: string): void {
   select.value = value;
 }
 
+function setCaptureDevice(device: Device): void {
+  field("device").value = device;
+  for (const button of document.querySelectorAll<HTMLButtonElement>("[data-capture-device]")) button.setAttribute("aria-pressed", String(button.dataset.captureDevice === device));
+}
+
 function fillConfig(config: AuditConfig): void {
-  for (const [id, value] of Object.entries({ device: config.device, duration: config.durationMs, interval: config.intervalMs, "top-n": config.topN, analyzer: config.analyzer, "ready-type": config.ready.type })) setSelect(id, String(value));
+  setCaptureDevice(config.device);
+  for (const [id, value] of Object.entries({ duration: config.durationMs, interval: config.intervalMs, "top-n": config.topN, analyzer: config.analyzer, network: config.network ?? "public", "ready-type": config.ready.type })) setSelect(id, String(value));
   field("ready-value").value = config.ready.type === "selector" ? config.ready.selector : config.ready.type === "window-flag" ? config.ready.name : "";
   updateReadyField();
   updateMethodNote();
@@ -112,6 +120,7 @@ function readConfig(): AuditConfig {
     intervalMs: Number(field("interval").value),
     topN: Number(field("top-n").value),
     analyzer: field("analyzer").value as AuditConfig["analyzer"],
+    network: field("network").value as AuditConfig["network"],
     ready: readyType === "selector" ? { type: "selector", selector: value } : readyType === "window-flag" ? { type: "window-flag", name: value } : { type: "timeout" },
   };
 }
@@ -119,7 +128,8 @@ function readConfig(): AuditConfig {
 function setBusy(value: boolean): void {
   busy = value;
   $<HTMLButtonElement>("analyze").disabled = value;
-  $("analyze").textContent = value ? "Analyzing…" : "Analyze page ↗";
+  $("analyze").textContent = value ? "Running…" : "Analyze ↗";
+  for (const button of document.querySelectorAll<HTMLButtonElement>("[data-capture-device]")) button.disabled = value;
 }
 
 function stopPlayback(): void {
@@ -138,8 +148,10 @@ function stopWatching(): void {
 
 function receiveAudit(audit: Audit): void {
   const changedAudit = current?.id !== audit.id;
+  const wasComplete = current?.status === "complete";
   current = audit;
-  if (changedAudit) { frameIndex = 0; selectedRegion = undefined; stopPlayback(); toggleAnnotation(false); }
+  if (changedAudit) { frameIndex = 0; selectedRegion = undefined; selectedChange = undefined; stopPlayback(); toggleAnnotation(false); }
+  if (audit.status === "complete" && (changedAudit || !wasComplete)) frameIndex = Math.max(0, (audit.capture?.frames.length ?? 1) - 1);
   const running = !["complete", "failed"].includes(audit.status);
   $<HTMLButtonElement>("annotate").disabled = audit.status !== "complete";
   if (audit.status !== "complete") toggleAnnotation(false);
@@ -154,7 +166,6 @@ function receiveAudit(audit: Audit): void {
   document.body.classList.toggle("has-report", showReport);
   $("report").hidden = !showReport;
   if (showReport) renderReport(audit);
-  if (!running) void loadRecent();
 }
 
 function watchAudit(id: string): void {
@@ -202,26 +213,34 @@ async function openAudit(id: string, changeLocation = true): Promise<void> {
   }
 }
 
-function metric(label: string, value: string, foot: string): HTMLElement {
+function metric(label: string, value: string, detail: string): HTMLElement {
   const node = element("div", "metric");
   node.append(element("p", "metric-label", label), element("p", "metric-value", value));
-  if (foot) node.append(element("p", "metric-foot", foot));
+  node.title = detail;
+  node.setAttribute("aria-label", `${label}: ${value}. ${detail}`);
   return node;
 }
 
 function renderReport(audit: Audit): void {
   const capture = audit.capture!;
   const report = audit.report;
-  $("report-domain").textContent = domain(capture.finalUrl || audit.config.url);
-  $("report-meta").textContent = `${audit.config.device === "mobile" ? "Mobile" : "Desktop"} · ${capture.viewport.width} × ${capture.viewport.height} · ${audit.config.analyzer === "jev" ? "Jev visual model" : "Local heuristic"} · ${new Date(audit.createdAt).toLocaleString()}`;
+  const created = new Date(audit.createdAt);
+  $("report-domain").textContent = created.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
+  $("report-domain").title = `${created.toLocaleString()} · ${audit.config.url}`;
+  $("report-domain").setAttribute("aria-label", `Audit at ${created.toLocaleString()}`);
+  $("report-meta").textContent = `${capture.viewport.width} × ${capture.viewport.height}`;
+  $("report-device").textContent = audit.config.device === "mobile" ? "Mobile" : "Desktop";
+  $("report-device").title = capture.deviceProfile?.name ?? audit.config.device;
   $<HTMLAnchorElement>("export").href = `/api/audits/${encodeURIComponent(audit.id)}/report`;
-  $("report-warning").textContent = "Partial report · Analysis failed.";
-  $("report-warning").hidden = audit.status !== "failed";
+  const accessProblem = capture.pageAccess === "challenge" ? "Access challenge" : capture.pageAccess === "http-error" ? `HTTP ${capture.httpStatus ?? "error"}` : "";
+  $("report-warning").textContent = audit.status === "failed" ? "Analysis failed · Partial report" : accessProblem;
+  $("report-warning").title = capture.pageTitle ?? "";
+  $("report-warning").hidden = audit.status !== "failed" && !accessProblem;
   $("metrics").replaceChildren(
-    metric("Observation window", seconds(capture.durationMs), `${capture.frames.length} CAPTURED FRAMES`),
-    metric("Analyzed frames", String(report?.analyzedFrames ?? 0), `TOP ${audit.config.topN} REGIONS`),
-    metric("Cumulative layout shift", report ? report.cls.toFixed(3) : "—", ""),
-    metric("First contentful paint", seconds(report?.fcpMs), report?.lcpMs === undefined ? "" : `LCP ${seconds(report.lcpMs)}`),
+    metric("Duration", seconds(capture.durationMs), "Observation window"),
+    metric("Frames", `${report?.analyzedFrames ?? 0}/${capture.frames.length}`, `Analyzed / captured; top ${audit.config.topN} focus regions`),
+    metric("CLS", report ? report.cls.toFixed(3) : "—", "Cumulative layout shift, measured within the capture"),
+    metric("FCP", seconds(report?.fcpMs), `First contentful paint; LCP ${seconds(report?.lcpMs)}`),
   );
   const filmstrip = $("filmstrip");
   filmstrip.replaceChildren();
@@ -239,15 +258,19 @@ function renderReport(audit: Audit): void {
     filmstrip.append(button);
   });
   $<HTMLInputElement>("timeline").max = String(capture.frames.length - 1);
-  $("capture-end").textContent = capture.readyReached ? "Ready condition reached" : `Observation ended · ${seconds(capture.durationMs)}`;
+  $("capture-end").textContent = `${capture.readyReached ? "✓ " : ""}${seconds(capture.durationMs)}`;
+  $("capture-end").title = capture.readyReached ? "Ready condition reached" : "Observation ended";
   renderTimelines(audit);
   renderDiagnostics(audit);
   const notes = new Set([
     ...capture.warnings,
     ...(report?.notes ?? []),
     "CLS is the maximum session-window layout shift during this capture. FCP and LCP are browser-observed paint timings.",
+    `Device: ${audit.config.device}, ${capture.viewport.width} × ${capture.viewport.height}. Interval: ${audit.config.intervalMs} ms. Network: ${audit.config.network ?? "public"}.`,
+    "Focus scores are experimental prominence ratings from 0 to 4, not eye-tracking measurements. Changes are local image differences from the previous captured frame.",
+    `Analyzer: ${audit.config.analyzer}. Recorded: ${created.toLocaleString()}. URL: ${audit.config.url}.`,
   ]);
-  if (audit.config.analyzer === "heuristic") notes.add("Heuristic labels use local geometry, without Jev.");
+  if (audit.config.analyzer === "heuristic") notes.add("Heuristic labels use local contrast and changes, without Jev.");
   $("report-notes").replaceChildren(...[...notes].map(note => element("li", "", note)));
   if (report?.model) $("report-notes").append(element("li", "", `Analysis model: ${report.model}`));
   selectFrame(frameIndex);
@@ -261,8 +284,12 @@ function selectFrame(index: number): void {
   const frame = frames[frameIndex];
   $<HTMLInputElement>("timeline").value = String(frameIndex);
   $("timeline").setAttribute("aria-valuetext", `Frame ${frameIndex + 1} at ${seconds(frame.timestampMs)}`);
-  $("frame-position").textContent = `FRAME ${String(frameIndex + 1).padStart(2, "0")} / ${String(frames.length).padStart(2, "0")}`;
+  $("frame-position").textContent = `${frameIndex + 1} / ${frames.length}`;
+  $("frame-position").setAttribute("aria-label", `Frame ${frameIndex + 1} of ${frames.length}`);
   $("frame-time").textContent = seconds(frame.timestampMs);
+  $("frame-pixel-change").textContent = frame.visualChange === undefined ? "" : `Δ ${(frame.visualChange * 100).toFixed(frame.visualChange > 0 && frame.visualChange < 0.001 ? 3 : 1)}%`;
+  $("frame-pixel-change").title = "Pixel change from the previous captured frame";
+  $("change-count").textContent = String(frame.changes?.length ?? 0);
   const image = $<HTMLImageElement>("frame-image");
   image.src = screenshot(current, frame);
   image.alt = `Captured frame of ${domain(current.config.url)} at ${seconds(frame.timestampMs)}`;
@@ -273,6 +300,13 @@ function selectFrame(index: number): void {
     const active = thumb.dataset.index === String(frameIndex);
     thumb.classList.toggle("active", active);
     thumb.setAttribute("aria-current", String(active));
+    if (active) {
+      const strip = $("filmstrip");
+      const bounds = strip.getBoundingClientRect();
+      const item = thumb.getBoundingClientRect();
+      if (item.left < bounds.left) strip.scrollLeft -= bounds.left - item.left;
+      else if (item.right > bounds.right) strip.scrollLeft += item.right - bounds.right;
+    }
   }
   $<HTMLButtonElement>("previous").disabled = frameIndex === 0;
   $<HTMLButtonElement>("next").disabled = frameIndex === frames.length - 1;
@@ -280,47 +314,75 @@ function selectFrame(index: number): void {
   renderOverlay(frame);
 }
 
+function emptyState(title: string): HTMLElement {
+  const node = element("p", "empty-copy", "—");
+  node.title = title;
+  node.setAttribute("aria-label", title);
+  return node;
+}
+
+function changeTitle(change: VisualChangeRegion, frame: SampleFrame): string {
+  const resolution = frame.diffResolution ? ` at ${frame.diffResolution.width} × ${frame.diffResolution.height}` : "";
+  return `${Math.round(change.bbox.width)} × ${Math.round(change.bbox.height)} CSS px; ${change.changedPixels} changed samples${resolution}; mean difference ${change.meanDelta.toFixed(1)}/255`;
+}
+
+function selectRegion(id: string, frame: SampleFrame): void {
+  selectedRegion = selectedRegion === id ? undefined : id;
+  renderFrameDetails(frame);
+  renderOverlay(frame);
+}
+
 function renderFrameDetails(frame: SampleFrame): void {
   if (!current?.capture) return;
-  $("label-count").textContent = String(frame.labels.length);
+  const changes = frame.changes ?? [];
+  $("regions-heading").textContent = overlayMode === "focus" ? "Focus" : "Changes";
+  $("regions-heading").title = overlayMode === "focus" ? "Experimental prominence, scored 0–4. Not measured gaze." : "Local differences from the previous captured frame";
+  $("label-count").textContent = String(overlayMode === "focus" ? frame.labels.length : changes.length);
+  $("frame-labels").hidden = overlayMode !== "focus";
+  $("frame-changes").hidden = overlayMode !== "changes";
   const labels = $("frame-labels");
   labels.replaceChildren();
   for (const [index, label] of frame.labels.entries()) {
     const button = element("button", "label-item");
     button.type = "button";
-    button.classList.toggle("selected", selectedRegion === label.regionId);
+    const selected = selectedRegion === label.regionId;
+    button.classList.toggle("selected", selected);
     button.style.setProperty("--label-color", color(label.regionId));
     const name = element("span", "label-name", label.name);
-    name.append(element("small", "label-reason", label.reason));
-    button.append(element("span", "rank-dot", String(index + 1)), name, element("span", "score", `${Number(label.score.toFixed(1))}/4`));
     const region = frame.regions.find(candidate => candidate.id === label.regionId);
-    if (region?.selector) {
-      button.title = region.selector;
-      button.setAttribute("aria-expanded", String(selectedRegion === label.regionId));
-      if (selectedRegion === label.regionId) button.append(element("span", "label-selector", region.selector));
+    button.title = `${label.name} · ${label.localization === "jev-box" ? "candidate score " : ""}${label.score.toFixed(1)}/4 · ${label.reason} · ${label.source}${region?.selector ? ` · ${region.selector}` : ""}`;
+    button.setAttribute("aria-label", button.title);
+    button.setAttribute("aria-expanded", String(selected));
+    button.append(element("span", "rank-dot", String(index + 1)), name, element("span", "score", String(Number(label.score.toFixed(1)))));
+    if (selected) {
+      button.append(element("span", "label-reason", label.reason));
+      if (region?.selector) button.append(element("span", "label-selector", region.selector));
     }
-    button.addEventListener("click", () => { selectedRegion = label.regionId; renderFrameDetails(frame); renderOverlay(frame); });
+    button.addEventListener("click", () => { selectRegion(label.regionId, frame); });
     labels.append(button);
   }
-  if (!frame.labels.length) {
-    const skipped = (frame as SampleFrame & { analysis?: string }).analysis === "skipped";
-    labels.append(element("p", "empty-copy", skipped ? "Captured for context. This frame was not selected for analysis." : "No prominent regions labeled in this frame."));
-  }
+  if (!frame.labels.length) labels.append(emptyState(frame.analysis === "skipped" ? "Frame not selected for focus analysis" : "No focus regions"));
+  $("frame-changes").replaceChildren(...changes.map((change, index) => {
+    const button = element("button", "change-item");
+    button.type = "button";
+    button.title = changeTitle(change, frame);
+    button.setAttribute("aria-label", `Change ${index + 1}: ${button.title}`);
+    button.classList.toggle("selected", selectedChange === change.id);
+    button.append(element("span", "change-number", `Δ${index + 1}`), element("span", "", `${Math.round(change.bbox.width)} × ${Math.round(change.bbox.height)}`));
+    button.addEventListener("click", () => { selectedChange = selectedChange === change.id ? undefined : change.id; renderFrameDetails(frame); renderOverlay(frame); });
+    return button;
+  }));
+  if (!changes.length) $("frame-changes").append(emptyState(frame.changes === undefined ? "Change regions are unavailable in this older report" : "No changed regions"));
+  const names: Record<string, string> = { "dom-content-loaded": "DOM", "layout-shift": "Shift", "visual-change": "Δ", "mutation": "DOM", "timeout": "End", "fcp": "FCP", "lcp": "LCP", "load": "Load", "ready": "Ready" };
   const events = current.capture.events.filter(event => frame.eventIds.includes(event.id));
   $("event-count").textContent = String(events.length);
   $("frame-events").replaceChildren(...events.map(event => {
     const node = element("div", "event-item");
-    node.append(element("strong", "", `${event.type.replaceAll("-", " ")} · ${seconds(event.timestampMs)}`));
-    if (event.detail) node.title = event.detail;
-    if (event.value !== undefined) node.append(element("span", "", event.value.toFixed(4)));
+    node.title = `${event.type}${event.detail ? ` · ${event.detail}` : ""}${event.value !== undefined ? ` · ${event.value}` : ""}`;
+    node.append(element("strong", "", names[event.type] ?? event.type), element("span", "", seconds(event.timestampMs)));
     return node;
   }));
-  if (!events.length) $("frame-events").append(element("p", "empty-copy", "No recorded events associated with this frame."));
-  if (frame.visualChange !== undefined) {
-    const change = element("div", "event-item", `Pixel change · ${(frame.visualChange * 100).toFixed(1)}%`);
-    change.title = "Difference from the previous captured frame";
-    $("frame-events").append(change);
-  }
+  if (!events.length) $("frame-events").append(emptyState("No events"));
   renderHumanMarks(frame);
 }
 
@@ -334,17 +396,30 @@ function placeBox(node: HTMLElement, box: Box, frame: SampleFrame): void {
 function renderOverlay(frame: SampleFrame): void {
   const overlay = $("overlay");
   overlay.replaceChildren();
-  if ($<HTMLInputElement>("show-labels").checked) {
+  if ($<HTMLInputElement>("show-labels").checked && overlayMode === "focus") {
     frame.labels.forEach((label, index) => {
       const box = element("button", "focus-box");
       box.type = "button";
       box.style.setProperty("--label-color", color(label.regionId));
       box.classList.toggle("selected", selectedRegion === label.regionId);
-      box.title = `${label.name} · ${label.score}/4 · ${label.reason}`;
+      box.classList.toggle("candidate-box", label.localization !== "jev-box");
+      box.title = `${label.name} · ${label.localization === "jev-box" ? "candidate score " : ""}${label.score.toFixed(1)}/4 · ${label.reason} · ${label.source}${label.localization === "jev-box" ? " · localized" : " · candidate region"}`;
       box.setAttribute("aria-label", box.title);
       box.append(element("span", "label-badge", String(index + 1)));
       placeBox(box, label.bbox, frame);
-      box.addEventListener("click", () => { selectedRegion = label.regionId; renderFrameDetails(frame); renderOverlay(frame); });
+      box.addEventListener("click", () => { selectRegion(label.regionId, frame); });
+      overlay.append(box);
+    });
+  }
+  if ($<HTMLInputElement>("show-labels").checked && overlayMode === "changes") {
+    (frame.changes ?? []).forEach((change, index) => {
+      const box = element("button", "change-box");
+      box.type = "button";
+      box.title = `Change ${index + 1}: ${changeTitle(change, frame)}`;
+      box.setAttribute("aria-label", box.title);
+      box.classList.toggle("selected", selectedChange === change.id);
+      placeBox(box, change.bbox, frame);
+      box.addEventListener("click", () => { selectedChange = selectedChange === change.id ? undefined : change.id; renderFrameDetails(frame); renderOverlay(frame); });
       overlay.append(box);
     });
   }
@@ -363,10 +438,10 @@ function renderHumanMarks(frame: SampleFrame): void {
   holder.replaceChildren();
   const annotations = current?.annotations.filter(mark => mark.frameId === frame.id) ?? [];
   if (!annotations.length) return;
-  holder.append(element("h4", "human-title", "Human reference marks"));
+  holder.append(element("h4", "human-title", "Marks"));
   for (const annotation of annotations) {
     const row = element("div", "human-item");
-    const remove = element("button", "", "Remove");
+    const remove = element("button", "", "×");
     remove.type = "button";
     remove.disabled = current?.status !== "complete";
     remove.setAttribute("aria-label", `Remove ${annotation.note}`);
@@ -400,7 +475,8 @@ function renderTimelines(audit: Audit): void {
   const holder = $("label-timelines");
   holder.replaceChildren();
   const timelines = audit.report?.timelines ?? [];
-  if (!timelines.length) { holder.append(element("p", "empty-copy", "No analyzed label timelines are available.")); return; }
+  $("timeline-count").textContent = String(timelines.length);
+  if (!timelines.length) { holder.append(emptyState("No label timelines")); return; }
   const duration = Math.max(audit.capture?.durationMs ?? 1, 1);
   for (const timeline of timelines) {
     const row = element("div", "timeline-row");
@@ -429,7 +505,8 @@ function renderDiagnostics(audit: Audit): void {
   const holder = $("diagnostics");
   holder.replaceChildren();
   const diagnostics = audit.report?.diagnostics ?? [];
-  if (!diagnostics.length) { holder.append(element("p", "empty-copy", "No diagnostic changes detected in the analyzed samples.")); return; }
+  $("diagnostic-count").textContent = String(diagnostics.length);
+  if (!diagnostics.length) { holder.append(emptyState("No diagnostics")); return; }
   for (const diagnostic of diagnostics) {
     const row = element("div", "diagnostic-row");
     const jump = element("button", "diagnostic-time", seconds(diagnostic.timestampMs));
@@ -443,21 +520,6 @@ function renderDiagnostics(audit: Audit): void {
   }
 }
 
-async function loadRecent(): Promise<void> {
-  try {
-    const audits = await api<Audit[]>("/api/audits");
-    $("recent-section").hidden = !audits.length;
-    $("recent-list").replaceChildren(...audits.slice(0, 6).map(audit => {
-      const button = element("button", "recent-row");
-      button.type = "button";
-      const text = element("div");
-      text.append(element("div", "recent-name", domain(audit.config.url)), element("div", "recent-meta", `${audit.config.device} · ${audit.config.analyzer} · ${new Date(audit.createdAt).toLocaleString()}`));
-      button.append(text, element("span", `recent-state ${audit.status}`, `${audit.status} ↗`));
-      button.addEventListener("click", () => { void openAudit(audit.id); });
-      return button;
-    }));
-  } catch { /* Recent history is supplemental; the main form remains available. */ }
-}
 
 function toggleAnnotation(value: boolean): void {
   value = value && current?.status === "complete";
@@ -465,7 +527,9 @@ function toggleAnnotation(value: boolean): void {
   if (!value) cancelAnnotationDrag();
   if (value) stopPlayback();
   $("annotate").setAttribute("aria-pressed", String(value));
-  $("annotate").textContent = value ? "✓ Done marking" : "＋ Mark a region";
+  $("annotate").textContent = value ? "✓" : "＋";
+  $("annotate").title = value ? "Done marking" : "Mark a region";
+  $("annotate").setAttribute("aria-label", value ? "Done marking" : "Mark a region");
   $("annotation-help").hidden = !value;
   $("frame-stage").classList.toggle("annotating", value);
 }
@@ -546,7 +610,6 @@ $("audit-form").addEventListener("submit", event => {
       history.replaceState(null, "", `?audit=${encodeURIComponent(audit.id)}`);
       $("advanced").hidden = true;
       $("advanced-toggle").setAttribute("aria-expanded", "false");
-      $("advanced-toggle").textContent = "Settings ＋";
       receiveAudit(audit);
       if (busy) watchAudit(audit.id);
     } catch (error) {
@@ -561,7 +624,16 @@ $("advanced-toggle").addEventListener("click", () => {
   const expanded = $("advanced").hidden;
   $("advanced").hidden = !expanded;
   $("advanced-toggle").setAttribute("aria-expanded", String(expanded));
-  $("advanced-toggle").textContent = expanded ? "Settings −" : "Settings ＋";
+});
+for (const button of document.querySelectorAll<HTMLButtonElement>("[data-capture-device]")) button.addEventListener("click", () => {
+  if (!busy) setCaptureDevice(button.dataset.captureDevice as Device);
+});
+for (const button of document.querySelectorAll<HTMLButtonElement>("[data-overlay-mode]")) button.addEventListener("click", () => {
+  overlayMode = button.dataset.overlayMode as "focus" | "changes";
+  toggleAnnotation(false);
+  for (const mode of document.querySelectorAll<HTMLButtonElement>("[data-overlay-mode]")) mode.setAttribute("aria-pressed", String(mode.dataset.overlayMode === overlayMode));
+  const frame = current?.capture?.frames[frameIndex];
+  if (frame) { renderFrameDetails(frame); renderOverlay(frame); }
 });
 for (const button of document.querySelectorAll<HTMLButtonElement>("[data-example]")) button.addEventListener("click", () => { field("url").value = button.dataset.example!; field("url").focus(); });
 field("ready-type").addEventListener("change", updateReadyField);
@@ -600,7 +672,6 @@ async function initialize(): Promise<void> {
     const jevOption = [...$<HTMLSelectElement>("analyzer").options].find(option => option.value === "jev");
     if (jevOption && !jevConfigured) jevOption.textContent = "Jev · API key needed";
     setBusy(false);
-    await loadRecent();
     const auditId = new URLSearchParams(location.search).get("audit");
     if (auditId) await openAudit(auditId, false);
   } catch (error) {
