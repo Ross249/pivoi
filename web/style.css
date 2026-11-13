@@ -1014,6 +1014,9 @@ select, .advanced select {
   .report-panel .inspector > .panel-heading h3 { display: none; }
   .frame-toolbar, .frame-actions { gap: var(--shell-space-1); }
 }
+@media (max-width: 350px) {
+  .frame-toolbar, .frame-actions { gap: calc(var(--shell-space-1) / 2); }
+}
 
 .dom-source { margin-top: var(--shell-space-3); }
 .source-heading { display: flex; align-items: center; flex-wrap: wrap; gap: var(--shell-space-2); font-size: var(--shell-text-small); }
