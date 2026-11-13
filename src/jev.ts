@@ -170,6 +170,9 @@ async function requestJev(payload: unknown, options: JevOptions): Promise<unknow
         }, body, signal: AbortSignal.timeout(30_000), redirect: "error",
       });
     } catch {
+      // A transient connection failure should not discard a completed browser
+      // capture. Use the same bounded retry budget as retryable HTTP failures.
+      if (attempt < 2) { await sleep(500 * 2 ** attempt); continue; }
       // Never include fetch exception text or provider bodies: either may echo secrets or request content.
       throw new Error("Jev request failed or exceeded its 30-second timeout.");
     }

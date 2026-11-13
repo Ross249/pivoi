@@ -55,6 +55,22 @@ describe("Jev contract", () => {
     }) })).rejects.toThrow("HTTP 401");
     expect(calls).toBe(1);
   });
+  test("retries transient transport failures within the same bounded budget", async () => {
+    let calls = 0;
+    const delays: number[] = [];
+    const result = await scoreWithJev(frame, [region], undefined, directory, { apiKey: "secret", refineLimit: 0, sleep: async ms => { delays.push(ms); }, fetch: async () => {
+      if (++calls < 3) throw new Error("provider echoed secret");
+      return Response.json(response());
+    } });
+    expect(result.labels[0].score).toBe(3.2);
+    expect(calls).toBe(3);
+    expect(delays).toEqual([500, 1000]);
+    calls = 0;
+    await expect(scoreWithJev(frame, [region], undefined, directory, { apiKey: "secret", sleep: async () => {}, fetch: async () => {
+      calls++; throw new Error("provider echoed secret");
+    } })).rejects.toThrow("Jev request failed or exceeded its 30-second timeout.");
+    expect(calls).toBe(3);
+  });
   test("rejects missing key before reading images", async () => {
     await expect(scoreWithJev(frame, [region], undefined, "missing", { apiKey: "" })).rejects.toThrow("JEV_API_KEY");
   });

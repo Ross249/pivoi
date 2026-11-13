@@ -12,7 +12,8 @@ function focusSummary(label: AttentionLabel): string {
     appeared: "newly observed", pixels: "pixel change", "dom-change": "DOM change",
     displacement: "moved", "layout-shift": "layout shift", animation: "visible animation",
   })[value]).join(", ");
-  return `Active ${label.attention.score.toFixed(1)}/4 · ${prominence} ${label.score.toFixed(1)}/4${measured} · ${evidence || (label.tracking ? "not rescored" : `unchanged ${seconds(label.attention.unchangedMs)}`)}`;
+  const coverage = label.attention.selection === "feature-coverage" ? " · included for color-feature coverage" : "";
+  return `Active ${label.attention.score.toFixed(1)}/4 · ${prominence} ${label.score.toFixed(1)}/4${measured}${coverage} · ${evidence || (label.tracking ? "not rescored" : `unchanged ${seconds(label.attention.unchangedMs)}`)}`;
 }
 export function createInspector(root: HTMLElement, device: Device, toast: (message: string) => void) {
   const $ = <T extends HTMLElement>(role: string): T => {
@@ -120,6 +121,9 @@ export function createInspector(root: HTMLElement, device: Device, toast: (messa
     const capture = audit.capture!;
     const report = audit.report;
     const created = new Date(audit.createdAt);
+    // Reserve from the whole report so changing frames never moves the controls.
+    const maxChanges = capture.frames.reduce((maximum, frame) => Math.max(maximum, frame.changes?.length ?? 0), 0);
+    root.style.setProperty("--change-count-digits", String(Math.max(3, String(maxChanges).length)));
     $("metrics").replaceChildren(
       metric("Duration", seconds(capture.durationMs), "Observation window"),
       metric("Frames", `${report?.analyzedFrames ?? 0}/${capture.frames.length}`, `Analyzed / captured; top ${audit.config.topN} focus regions`),
@@ -239,7 +243,7 @@ export function createInspector(root: HTMLElement, device: Device, toast: (messa
       const score = element("span", "score", String(Number(focusScore(label).toFixed(1))));
       score.title = label.tracking ? `Prominence measured at ${seconds(label.tracking.sourceTimestampMs)}; held in this frame` : "Experimental prominence";
       button.append(element("span", "rank-dot", String(index + 1)), name, score);
-      if (label.tracking) button.append(element("span", "label-tracking", "Held"));
+      if (label.tracking || label.attention?.selection) button.append(element("span", "label-tracking", [label.tracking ? "Held" : "", label.attention?.selection === "feature-coverage" ? "Color feature" : ""].filter(Boolean).join(" · ")));
       if (selected) {
         button.append(element("span", "label-reason", `${focusSummary(label)} · ${label.reason}`));
         if (region?.selector) button.append(element("span", "label-selector", region.selector));
