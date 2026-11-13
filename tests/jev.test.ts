@@ -101,7 +101,7 @@ test("crop preparation maps device pixels back into original CSS coordinates", a
   expect(mapRefinedBox({type:"box",box:{left:0.25,right:0.75,top:0.25,bottom:0.75},confidence:0.9},{type:"noul",noul:0.9},image,candidate)?.bbox).toEqual({x:125,y:112.5,width:50,height:25});
 });
 
-test("real Box wire format includes presence gate and refines the displayed label", async () => {
+test("Box wire contract includes presence gate and refines the displayed label", async () => {
   let calls=0;
   const result=await scoreWithJev(frame,[region],undefined,directory,{apiKey:"test",fetch:async(_url,init)=>{
     calls++;
@@ -140,4 +140,23 @@ test("missing or hallucinated Box answers do not invent precision", async () => 
   expect(result.labels[0].localization).toBe("candidate");
   expect(result.labels[0].bbox).toEqual(region.bbox);
   expect(result.warnings[0]).toContain("retained");
+});
+
+
+test("tiny changed candidates send magnified current/previous evidence without enlarging their bounds", async () => {
+  const tiny:Region={...region,id:"tiny",kind:"pixel-change",bbox:{x:100,y:200,width:2,height:2}};
+  let calls=0;
+  const result=await scoreWithJev(frame,[tiny],frame,directory,{apiKey:"test",fetch:async(_url,init)=>{
+    calls++;
+    const payload=JSON.parse(String(init.body));
+    expect(payload.state.candidates[0].bounds).toEqual(tiny.bbox);
+    const detail=payload.state.detailImages[0];
+    expect(detail.bounds.width).toBe(64);
+    expect(payload.assets[detail.current].format).toBe("png");
+    expect(payload.assets[detail.previous].format).toBe("png");
+    return Response.json(response());
+  }});
+  expect(calls).toBe(1); // The measured two-pixel region does not need a Box guess.
+  expect(result.labels[0].bbox).toEqual(tiny.bbox);
+  expect(result.labels[0].localization).toBe("candidate");
 });

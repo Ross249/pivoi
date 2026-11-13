@@ -61,9 +61,8 @@ export function detectChanges(previous: Raster, current: Raster, prior: VisualCh
         if (mask[next]) { mask[next] = 0; queue[tail++] = next; }
       }
     }
-    // A one-raster-pixel high-contrast change can represent a 2px CSS feature
-    // after downsampling. Do not remove it just because its area is tiny.
-    if (component.pixels < 2 && component.delta < 32) continue;
+    // One raster pixel can represent a 2px CSS feature after downsampling;
+    // preserve it once the absolute color threshold has been met.
     if (component.right - component.left + 1 <= cellWidth && component.bottom - component.top + 1 <= cellHeight) components.push(component);
     else components.push(...cells.values());
     if (components.length > 512) { dense = true; break; }
@@ -108,7 +107,7 @@ export function detailPatches(raster: Raster, bounds?: Box): Box[] {
       if (bounds && (cssX < bounds.x || cssY < bounds.y || cssX >= bounds.x + bounds.width || cssY >= bounds.y + bounds.height)) continue;
       const p = (y * width + x) * 3;
       let edge = 0;
-      for (let c = 0; c < 3; c++) edge = Math.max(edge, Math.abs(data[p + c] - data[p - 6 + c]), Math.abs(data[p + c] - data[p - width * 6 + c]));
+      for (let c = 0; c < 3; c++) edge = Math.max(edge, Math.abs(data[p + c] - data[p - 3 + c]), Math.abs(data[p + c] - data[p - 6 + c]), Math.abs(data[p + c] - data[p - width * 3 + c]), Math.abs(data[p + c] - data[p - width * 6 + c]));
       if (edge >= 16) weight += edge;
       if (edge > peak) { peak = edge; peakX = x; peakY = y; }
     }
