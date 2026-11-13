@@ -67,9 +67,9 @@ test("adaptive PNG raster preserves tiny changes on desktop and mobile screensho
   const parent = join(homedir(), "Downloads/lighthouse-vai-v2/test-temp"); await mkdir(parent, { recursive: true });
   const directory = await mkdtemp(join(parent, "pixels-"));
   try {
-    for (const viewport of [{width:1440,height:900},{width:390,height:844}]) {
+    for (const viewport of [{width:1440,height:900},{width:390,height:844}]) for (const intensity of [0, 223]) {
       const before = raster(viewport.width, viewport.height), after = raster(viewport.width, viewport.height);
-      paint(after, 200, 300, 2, 2);
+      paint(after, 200, 300, 2, 2, intensity);
       for (const [name, image] of [["before",before],["after",after]] as const) await sharp(image.data,{raw:{width:image.width,height:image.height,channels:3}}).png().toFile(join(directory,`${name}.png`));
       const a = await readRaster(join(directory,"before.png"),viewport), b = await readRaster(join(directory,"after.png"),viewport);
       expect(Math.max(a.width,a.height)).toBeLessThanOrEqual(1024);
