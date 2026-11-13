@@ -875,6 +875,8 @@ select, .advanced select {
 .focus-box:hover, .focus-box.selected { border-width: 2px; background: color-mix(in srgb, var(--label-color) 6%, transparent); }
 .focus-box:hover, .focus-box.selected, .focus-box:focus-visible { opacity: 1; }
 .focus-box .label-badge { padding: var(--shell-space-1); min-width: var(--shell-space-4); font-size: var(--shell-text-small); }
+.focus-box.small-focus-box .label-badge { left: calc(100% + 4px); }
+.focus-box.small-focus-box.badge-before .label-badge { left: auto; right: calc(100% + 4px); }
 .change-box { position: absolute; border: 2px solid #ae4b8f; outline: 1px solid #ffffffb3; background: transparent; pointer-events: auto; padding: 0; min-width: 2px; min-height: 2px; }
 .change-box:hover, .change-box.selected { border-color: #7d2864; background: #ae4b8f33; outline-width: 2px; z-index: 4; }
 .frame-details { max-height: 48rem; padding: var(--shell-space-4) var(--shell-space-3); }

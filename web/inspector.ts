@@ -294,6 +294,9 @@ export function createInspector(root: HTMLElement, device: Device, toast: (messa
         box.style.setProperty("--label-color", color(label.regionId));
         box.classList.toggle("selected", selectedRegion === label.regionId);
         box.classList.toggle("candidate-box", label.localization !== "jev-box");
+        // Keep the numbered badge from covering an entire tiny visual target.
+        box.classList.toggle("small-focus-box", label.type === "visual-region" && Math.min(label.bbox.width, label.bbox.height) <= 32);
+        box.classList.toggle("badge-before", label.bbox.x + label.bbox.width > frame.width - 80);
         box.title = `${label.name} · ${focusSummary(label)} · ${label.reason} · ${label.source}${label.localization === "jev-box" ? " · localized" : " · candidate region"}`;
         if (label.attention) box.style.setProperty("--focus-opacity", String(0.35 + 0.65 * label.attention.decay));
         box.setAttribute("aria-label", box.title);
