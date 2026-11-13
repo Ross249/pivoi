@@ -43,7 +43,7 @@ export async function capturePage(config: AuditConfig, outputDir: string, onProg
   const warnings = new Set<string>([
     "Cold start means a fresh browser context with cache disabled; the target server is not restarted.",
     "Screenshots and DOM boxes are sampled sequentially, not atomically. Recording adds overhead; timestamps reflect actual capture times.",
-    "DOM candidates are limited to 40 visible elements in the main document; cross-origin iframe internals and shadow roots are not inspected.",
+    "Up to 80 localized DOM candidates are selected from 6,000 elements, including open shadow roots and accessible frames. Cross-origin frame internals and closed shadow roots remain image-only.",
   ]);
   let startedAt = Infinity;
   let wake: (() => void) | undefined;

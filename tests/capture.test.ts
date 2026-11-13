@@ -50,7 +50,8 @@ describe("fresh browser capture", () => {
     expect(result.durationMs).toBeLessThan(config.durationMs + 3000);
     const headings = result.frames.flatMap(frame => frame.regions.filter(region => region.selector === "#headline"));
     expect(headings.length).toBeGreaterThan(1);
-    expect(new Set(headings.map(region => region.id)).size).toBe(1);
+    const headingSamples = result.frames.map(frame => frame.regions.filter(region => region.selector === "#headline").map(region => region.id)).filter(ids => ids.length);
+    expect(headingSamples.every(ids => ids.join() === headingSamples[0].join())).toBe(true);
     expect(result.events.some(event => event.type === "fcp")).toBe(true);
     expect(result.events.some(event => event.type === "layout-shift" && (event.value ?? 0) > 0)).toBe(true);
     expect(result.events.some(event => event.type === "mutation")).toBe(true);
@@ -81,7 +82,8 @@ describe("fresh browser capture", () => {
     expect(result.viewport.width).toBe(412);
     const region = result.frames.at(-1)!.regions.find(item => item.selector === "#wide")!;
     expect(region.bbox.width).toBeLessThanOrEqual(result.viewport.width);
-    expect(region.bbox.width).toBeGreaterThan(300);
+    expect(region.bbox.width).toBeGreaterThan(10);
+    expect(region.bbox.width).toBeLessThan(200);
     const dimensions = await sharp(join(directory, "mobile", result.frames.at(-1)!.screenshot)).metadata();
     expect(dimensions.width).toBe(result.viewport.width);
   }, 15_000);
@@ -144,5 +146,38 @@ describe("fresh browser capture", () => {
     expect(result.httpStatus).toBe(403);
     expect(result.pageAccess).toBe("challenge");
     expect(result.warnings.some(warning => warning.includes("verification challenge"))).toBe(true);
+  }, 15_000);
+
+  test("localizes text runs, tiny surfaces, open shadow controls and accessible frame content", async () => {
+    const html = `<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><style>
+      body{margin:0;font:20px Arial}#hero{margin:0;padding:60px;width:1100px;height:220px;font-size:110px;line-height:1.1}
+      #dot{position:absolute;left:700px;top:400px;width:4px;height:4px;background:red}
+      #shadow{position:absolute;left:30px;top:400px}iframe{position:absolute;left:800px;top:500px;width:300px;height:180px;border:0}
+      #covered{position:absolute;left:600px;top:350px}#overlay{position:absolute;left:590px;top:340px;width:250px;height:50px;background:white;z-index:10}
+    </style><h1 id="hero">Extraordinary visual details</h1><span id="dot"></span><div id="shadow"></div>
+    <p id="covered">Hidden underneath</p><div id="overlay"></div><div style="opacity:0"><button>Invisible action</button></div>
+    <iframe srcdoc="<button style='font-size:20px'>Frame action</button>"></iframe>
+    <script>document.querySelector('#shadow').attachShadow({mode:'open'}).innerHTML='<button style="font-size:20px">Shadow action</button>';setTimeout(()=>window.appReady=true,400)</script>`;
+    const result = await capturePage({ ...config, ready: { type: "window-flag", name: "appReady" } }, join(directory, "localized"), undefined, routeFixture(html));
+    const regions = result.frames.at(-1)!.regions;
+    const text = regions.filter(region => region.selector === "#hero");
+    expect(text.length).toBeGreaterThan(3);
+    expect(text.every(region => region.kind === "text" && region.parentId && region.bbox.width <= 320 && region.bbox.height < 160)).toBe(true);
+    expect(regions.some(region => region.selector === "#dot" && region.kind === "surface" && region.bbox.width === 4)).toBe(true);
+    expect(regions.some(region => region.kind === "control" && region.name === "Shadow action" && region.selector?.includes(">>>"))).toBe(true);
+    const frameControl = regions.find(region => region.kind === "control" && region.name === "Frame action");
+    expect(frameControl?.bbox.x).toBeGreaterThanOrEqual(800);
+    expect(frameControl?.bbox.y).toBeGreaterThanOrEqual(500);
+    expect(regions.some(region => region.name.includes("Hidden underneath") || region.name === "Invisible action")).toBe(false);
+  }, 15_000);
+
+  test("spatial selection keeps a late hero after a dense navigation instead of taking the first40 elements", async () => {
+    const nav = Array.from({ length: 100 }, (_, index) => `<a href="#${index}" style="display:inline-block;width:90px;height:24px">Link ${index}</a>`).join("");
+    const html = `<style>body{margin:0;font:14px Arial}nav{width:900px}h1{position:absolute;left:1000px;top:600px;font:48px Arial}</style><nav>${nav}</nav><h1 id="late">Late hero</h1>`;
+    const result = await capturePage({ ...config, durationMs: 1000 }, join(directory, "coverage"), undefined, routeFixture(html));
+    const regions = result.frames.at(-1)!.regions;
+    expect(regions.length).toBeLessThanOrEqual(80);
+    expect(regions.some(region => region.selector === "#late" && region.kind === "text")).toBe(true);
+    expect(regions.some(region => region.kind === "control")).toBe(true);
   }, 15_000);
 });
