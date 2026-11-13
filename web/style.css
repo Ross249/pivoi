@@ -856,7 +856,7 @@ select, .advanced select {
 .inspector-options .square-button { width: var(--shell-control-segment-height); height: var(--shell-control-segment-height); }
 .overlay-modes button { min-height: var(--shell-space-7); padding: var(--shell-space-1) var(--shell-space-2); }
 .overlay-modes { min-height: var(--shell-control-segment-height); }
-[data-role="change-count"] { margin-left: var(--shell-space-1); opacity: 0.65; font-variant-numeric: tabular-nums; }
+[data-role="change-count"] { display: inline-block; inline-size: calc(var(--change-count-digits, 3) * 1ch); margin-left: var(--shell-space-1); opacity: 0.65; font-variant-numeric: tabular-nums; text-align: right; }
 .overlay-settings { position: relative; }
 .overlay-settings summary::-webkit-details-marker, .compact-details summary::-webkit-details-marker { display: none; }
 .overlay-settings > div { position: absolute; top: calc(100% + var(--shell-space-2)); right: 0; z-index: 8; min-width: 10rem; padding: var(--shell-space-4); border: var(--shell-border-width) solid var(--shell-line); background: var(--shell-background); }
