@@ -69,7 +69,7 @@ bun run check
 
 Runs Oxc lint, TypeScript, and Bun tests. Chromium fixture tests cover frame/event alignment, stable region IDs, readiness, mobile coordinates, and network boundaries. API tests cover persistence, failure states, annotations and export. Analyzer tests cover Jev wire format/errors, image dimensions, real pixel difference, sampling, candidate selection and temporal metrics. Tests do not require a live Jev key or call the paid API.
 
-With the local server running, `bun run smoke` explicitly runs two paired submissions through the UI (**four live paid Jev audits**: Desktop and Mobile for both typesafe.ai and paper.design). It checks device tab switching, DOM evidence and source links, named code blocks, Tip placement, carousel dragging and unclipped timestamps, overlays, annotations, JSON export, selected-tab reload, and mobile layout. Set `VAI_SMOKE_ANALYZER=heuristic` for local checks without paid API calls. Evidence is saved under `~/Downloads/lighthouse-vai-v5/acceptance`; this is not part of CI.
+With the local server running, `bun run smoke` explicitly runs two paired submissions through the UI (**four live paid Jev audits**: Desktop and Mobile for both typesafe.ai and paper.design). It checks device tab switching, DOM evidence and source links, named code blocks, Tip placement, carousel dragging and unclipped timestamps, overlays, annotations, JSON export, selected-tab reload, and mobile layout. Set `VAI_SMOKE_ANALYZER=heuristic` for local checks without paid API calls. Evidence is saved under `~/Downloads/lighthouse-vai-v6/acceptance`; this is not part of CI.
 
 ## Modules
 
