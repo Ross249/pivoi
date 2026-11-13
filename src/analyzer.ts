@@ -122,9 +122,23 @@ export function selectRegions(frame: SampleFrame, raster: Raster, tracker?: Temp
   for (const region of tracker?.retainedPixels(frame, raster) ?? []) {
     if (!changes.some(change => change.id === region.id || intersectionOverUnion(change.bbox, region.bbox) > 0.7)) changes.push(region);
   }
-  const priority = (region: Region) => (region.kind === "control" ? 3 : region.kind === "text" ? 2.5 : 1)
-    + contrast(region.bbox, raster) / 128 + Math.min(1.5, region.bbox.height / 56)
-    + (/^h[1-3]$/i.test(region.tag ?? "") ? 1.25 : 0);
+  const original = new Map(frame.regions.map(region => [region.id, region]));
+  const textHeight = new Map<string, number>();
+  for (const region of dom) if (region.kind === "text" && region.parentId) textHeight.set(region.parentId, Math.max(textHeight.get(region.parentId) ?? 0, region.bbox.height));
+  const priority = (region: Region) => {
+    const area = region.bbox.width * region.bbox.height;
+    const raw = original.get(region.id)?.bbox ?? region.bbox;
+    let clipped = Math.max(0, 1 - area / Math.max(1, raw.width * raw.height));
+    // Captured text bounds may already be clipped. A shorter run touching the
+    // top/bottom edge is compared with sibling runs from the same text element.
+    if (region.kind === "text" && region.parentId && (region.bbox.y <= 0.5 || region.bbox.y + region.bbox.height >= frame.height - 0.5)) {
+      clipped = Math.max(clipped, 1 - region.bbox.height / (textHeight.get(region.parentId) ?? region.bbox.height));
+    }
+    return (region.kind === "control" ? 3 : region.kind === "text" ? 2.5 : 1)
+      + contrast(region.bbox, raster) / 128 + Math.min(1.5, region.bbox.height / 56)
+      + (/^h[1-3]$/i.test(region.tag ?? "") ? 1.25 : 0)
+      + (region.kind === "text" ? 0.35 * Math.log2(1 + area / 1024) - clipped * 1.5 : 0);
+  };
   dom.sort((a, b) => priority(b) - priority(a));
   // Keep a visually prominent text run and an action in the bounded DOM pool.
   // Otherwise a row of high-contrast nav controls can displace every heading.
@@ -240,6 +254,7 @@ export async function analyzeCapture(capture: CaptureResult, config: AuditConfig
   report.notes.push("Every recorded frame retains local RGB changes measured at up to 1024 pixels per side (12/255 channel threshold), even when not selected for Jev. Dense changes are grouped into bounded local regions.");
   report.notes.push("Prominence scores describe candidateBbox in the original viewport. Jev Box localizes a feature within it; that feature is not independently rescored. Jev Box uses zoomed crops and a presence/confidence gate of 0.5; this application threshold is experimental. Candidate bounds are retained when refinement is unavailable or unsupported.");
   report.notes.push("Top N is a sliding attention window: visible incumbents stay at full visibility until a measured challenger replaces them or their target disappears. Age affects replacement priority, not display opacity. Tracked labels retain their original score source and do not constitute new Jev measurements. Pixel and geometry evidence compares consecutive analyzed samples; running animation alone does not imply visible motion. Candidate history is bounded to 256 regions.");
+  report.notes.push("Top N of at least three reserves at most one color-boundary candidate with Jev prominence >=0.5 when ordinary ranking omits all color features; raw scores stay unchanged and selection is marked feature-coverage. Text fragments from the same DOM element share coverage.");
   report.notes.push(...warnings);
   if (config.analyzer === "heuristic") report.notes.unshift("Heuristic mode ranks local pixel contrast and changes without interpreting content or calling Jev.");
   return report;
