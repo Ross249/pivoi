@@ -1,0 +1,103 @@
+export type Device = "desktop" | "mobile";
+export type AnalyzerMode = "jev" | "heuristic";
+export type ReadyCondition = { type: "timeout" } | { type: "selector"; selector: string } | { type: "window-flag"; name: string };
+export interface AuditConfig {
+  url: string;
+  device: Device;
+  durationMs: number;
+  intervalMs: number;
+  topN: number;
+  analyzer: AnalyzerMode;
+  ready: ReadyCondition;
+}
+export interface Box { x: number; y: number; width: number; height: number }
+export interface Region {
+  id: string;
+  type: "dom" | "visual-region";
+  name: string;
+  selector?: string;
+  bbox: Box;
+  tag?: string;
+  text?: string;
+}
+export type SalienceReason = "contrast" | "size" | "position" | "texture" | "motion" | "content" | "other";
+export interface AttentionLabel {
+  frameId: string;
+  regionId: string;
+  name: string;
+  type: Region["type"];
+  bbox: Box;
+  score: number;
+  reason: SalienceReason;
+  source: AnalyzerMode;
+}
+export interface SampleFrame {
+  id: string;
+  timestampMs: number;
+  screenshot: string;
+  width: number;
+  height: number;
+  regions: Region[];
+  labels: AttentionLabel[];
+  eventIds: string[];
+  visualChange?: number;
+}
+export interface CaptureEvent {
+  id: string;
+  type: "fcp" | "lcp" | "dom-content-loaded" | "load" | "layout-shift" | "mutation" | "ready" | "timeout" | "visual-change";
+  timestampMs: number;
+  value?: number;
+  detail?: string;
+  regionIds?: string[];
+  hadRecentInput?: boolean;
+}
+export interface CaptureResult {
+  frames: SampleFrame[];
+  events: CaptureEvent[];
+  finalUrl: string;
+  durationMs: number;
+  viewport: { width: number; height: number };
+  readyReached: boolean;
+  warnings: string[];
+}
+export interface LabelTimeline {
+  regionId: string;
+  name: string;
+  firstAppearanceMs: number;
+  persistence: number;
+  samples: { frameId: string; timestampMs: number; score: number; rank: number; bbox: Box }[];
+}
+export interface Diagnostic {
+  type: "appearance" | "disappearance" | "reordering" | "displacement" | "prominence" | "competition" | "layout-correlation";
+  timestampMs: number;
+  regionIds: string[];
+  detail: string;
+}
+export interface AttentionReport {
+  cls: number;
+  fcpMs?: number;
+  lcpMs?: number;
+  timelines: LabelTimeline[];
+  diagnostics: Diagnostic[];
+  analyzedFrames: number;
+  model: string;
+  notes: string[];
+}
+export interface Annotation {
+  id: string;
+  frameId: string;
+  bbox: Box;
+  note: string;
+}
+export interface Audit {
+  id: string;
+  createdAt: string;
+  config: AuditConfig;
+  status: "queued" | "recording" | "analyzing" | "complete" | "failed";
+  progress: string;
+  capture?: CaptureResult;
+  report?: AttentionReport;
+  annotations: Annotation[];
+  error?: string;
+}
+export type ProgressCallback = (message: string) => void;
