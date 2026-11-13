@@ -182,6 +182,17 @@ describe("fresh browser capture", () => {
     expect(regions.some(region => region.kind === "control")).toBe(true);
   }, 15_000);
 
+  test("transparent pointer interceptors do not hide visible text while opaque overlays still do", async () => {
+    const html = `<style>body{margin:0;font:40px Arial}h1{position:absolute;left:60px;top:100px;margin:0;font-size:100px}#clear-title{top:300px}#hidden-title{top:500px}#invisible{position:fixed;inset:0;z-index:30;opacity:0;pointer-events:auto;background:red}#transparent{position:absolute;left:0;top:280px;width:100%;height:140px;z-index:20;background:transparent;pointer-events:auto}#opaque{position:absolute;left:0;top:490px;width:100%;height:150px;z-index:20;background:white}</style>
+      <div style="display:contents;overflow:clip"><h1 id="hero">Visible heading</h1><h1 id="clear-title">Clear heading</h1><h1 id="hidden-title">Covered heading</h1></div><div id="opaque"></div><div id="transparent"></div><div id="invisible"><span>Invisible interceptor content</span></div>`;
+    const result = await capturePage({ ...config, durationMs: 1000 }, join(directory, "transparent-interceptor"), undefined, routeFixture(html));
+    const regions = result.frames.at(-1)!.regions;
+    expect(regions.some(region => region.selector === "#hero" && region.kind === "text")).toBe(true);
+    expect(regions.some(region => region.selector === "#clear-title" && region.kind === "text")).toBe(true);
+    expect(regions.some(region => region.selector === "#hidden-title")).toBe(false);
+    expect(regions.some(region => region.name.includes("Invisible interceptor"))).toBe(false);
+  }, 15_000);
+
   test("local WebSockets complete a real handshake and render live data", async () => {
     let upgrades = 0;
     const site = Bun.serve({ hostname: "127.0.0.1", port: 0,
