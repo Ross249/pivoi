@@ -37,6 +37,14 @@ async function body(request: Request): Promise<unknown> {
 export function createApi(store: AuditStore, pipeline: Pipeline) {
   const queue: Audit[] = [];
   let running = false;
+  let admissions = 0;
+  const annotationWrites = new Map<string, Promise<Response>>();
+  async function serializeAnnotations(id: string, operation: () => Promise<Response>): Promise<Response> {
+    const pending = (annotationWrites.get(id) ?? Promise.resolve()).catch(() => {}).then(operation);
+    annotationWrites.set(id, pending);
+    try { return await pending; }
+    finally { if (annotationWrites.get(id) === pending) annotationWrites.delete(id); }
+  }
   const listeners = new Map<string, Set<(audit: Audit) => void>>();
   const notify = (audit: Audit) => { for (const fn of listeners.get(audit.id) ?? []) fn(audit); };
 
@@ -85,16 +93,21 @@ export function createApi(store: AuditStore, pipeline: Pipeline) {
       if (url.pathname === "/api/audits") {
         if (request.method === "GET") return json(store.list().slice(0, 30).map(audit => ({ ...audit, capture: undefined, report: undefined })));
         if (request.method !== "POST") return failure("Method not allowed", 405);
-        if (queue.length >= 4) return failure("The local queue is full. Wait for an audit to finish.", 429);
-        const config = parseConfig(await body(request));
-        await assertPublicUrl(config.url);
-        const audit: Audit = { id: crypto.randomUUID(), createdAt: new Date().toISOString(), config,
-          status: "queued", progress: "Waiting for browser…", annotations: [] };
-        await store.save(audit);
-        queue.push(audit);
-        const response = json(audit, 202);
-        void drain();
-        return response;
+        // Reserve a slot before reading the body or resolving DNS: concurrent
+        // requests must not all pass the capacity check while awaiting I/O.
+        if (queue.length + admissions >= 4) return failure("The local queue is full. Wait for an audit to finish.", 429);
+        admissions++;
+        try {
+          const config = parseConfig(await body(request));
+          await assertPublicUrl(config.url);
+          const audit: Audit = { id: crypto.randomUUID(), createdAt: new Date().toISOString(), config,
+            status: "queued", progress: "Waiting for browser…", annotations: [] };
+          await store.save(audit);
+          queue.push(audit);
+          const response = json(audit, 202);
+          void drain();
+          return response;
+        } finally { admissions--; }
       }
       if (parts[0] !== "api" || parts[1] !== "audits" || !parts[2]) return failure("Not found", 404);
       const audit = store.get(parts[2]);
@@ -146,24 +159,32 @@ export function createApi(store: AuditStore, pipeline: Pipeline) {
       if (parts[3] === "annotations") {
         if (audit.status !== "complete") return failure("Annotations are available after analysis completes.", 409);
         if (request.method === "POST" && parts.length === 4) {
-          if (audit.annotations.length >= 200) return failure("This report has reached the 200 annotation limit.");
           const data = await body(request) as Partial<Annotation>;
-          const frame = audit.capture?.frames.find(frame => frame.id === data.frameId);
-          const box = data.bbox;
-          if (!frame || !box || ![box.x, box.y, box.width, box.height].every(Number.isFinite) || box.x < 0 || box.y < 0 || box.width < 1 || box.height < 1 || box.x + box.width > frame.width + 0.01 || box.y + box.height > frame.height + 0.01) return failure("Annotation must fit inside a captured frame.");
-          if (typeof data.note !== "string" || data.note.length > 500) return failure("Annotation note must be at most 500 characters.");
-          const annotation: Annotation = { id: crypto.randomUUID(), frameId: frame.id,
-            bbox: { x: box.x, y: box.y, width: box.width, height: box.height }, note: data.note };
-          audit.annotations.push(annotation);
-          await store.save(audit);
-          return json(annotation, 201);
+          return await serializeAnnotations(audit.id, async () => {
+            const current = store.get(audit.id)!;
+            if (current.annotations.length >= 200) return failure("This report has reached the 200 annotation limit.");
+            const frame = current.capture?.frames.find(frame => frame.id === data.frameId);
+            const box = data.bbox;
+            if (!frame || !box || ![box.x, box.y, box.width, box.height].every(Number.isFinite) || box.x < 0 || box.y < 0 || box.width < 1 || box.height < 1 || box.x + box.width > frame.width + 0.01 || box.y + box.height > frame.height + 0.01) return failure("Annotation must fit inside a captured frame.");
+            if (typeof data.note !== "string" || data.note.length > 500) return failure("Annotation note must be at most 500 characters.");
+            const annotation: Annotation = { id: crypto.randomUUID(), frameId: frame.id,
+              bbox: { x: box.x, y: box.y, width: box.width, height: box.height }, note: data.note };
+            const updated = structuredClone(current);
+            updated.annotations.push(annotation);
+            await store.save(updated);
+            return json(annotation, 201);
+          });
         }
         if (request.method === "DELETE" && parts.length === 5) {
-          const index = audit.annotations.findIndex(annotation => annotation.id === parts[4]);
-          if (index < 0) return failure("Annotation not found", 404);
-          audit.annotations.splice(index, 1);
-          await store.save(audit);
-          return new Response(null, { status: 204 });
+          return await serializeAnnotations(audit.id, async () => {
+            const current = store.get(audit.id)!;
+            const index = current.annotations.findIndex(annotation => annotation.id === parts[4]);
+            if (index < 0) return failure("Annotation not found", 404);
+            const updated = structuredClone(current);
+            updated.annotations.splice(index, 1);
+            await store.save(updated);
+            return new Response(null, { status: 204 });
+          });
         }
       }
       return failure("Not found", 404);

@@ -13,7 +13,13 @@ export class AuditStore {
       if (!entry.isDirectory() || !/^[\da-f-]{36}$/.test(entry.name)) continue;
       try {
         const audit = await Bun.file(join(this.directory, entry.name, "audit.json")).json() as Audit;
-        if (audit.id !== entry.name || !audit.config || !audit.createdAt) continue;
+        if (audit.id !== entry.name || typeof audit.createdAt !== "string" || !Number.isFinite(Date.parse(audit.createdAt)) ||
+          !audit.config || typeof audit.config !== "object" || typeof audit.config.url !== "string" ||
+          !Array.isArray(audit.annotations) || typeof audit.progress !== "string" ||
+          !["queued", "recording", "analyzing", "complete", "failed"].includes(audit.status) ||
+          (audit.status === "complete" && (!audit.capture || !audit.report)) ||
+          (audit.capture && (!Array.isArray(audit.capture.frames) || !Array.isArray(audit.capture.events))) ||
+          (audit.report && (!Array.isArray(audit.report.timelines) || !Array.isArray(audit.report.diagnostics) || !Array.isArray(audit.report.notes)))) continue;
         this.audits.set(audit.id, audit);
         if (!["complete", "failed"].includes(audit.status)) {
           audit.status = "failed";
@@ -30,7 +36,6 @@ export class AuditStore {
   get(id: string): Audit | undefined { return this.audits.get(id); }
 
   save(audit: Audit): Promise<void> {
-    this.audits.set(audit.id, audit);
     const snapshot = JSON.stringify(audit, null, 2);
     const pending = (this.writes.get(audit.id) ?? Promise.resolve()).catch(() => {}).then(async () => {
       const directory = this.path(audit.id);
@@ -38,8 +43,11 @@ export class AuditStore {
       const temp = join(directory, "audit.json.tmp");
       await Bun.write(temp, snapshot);
       await rename(temp, join(directory, "audit.json"));
+      this.audits.set(audit.id, audit);
     });
     this.writes.set(audit.id, pending);
-    return pending;
+    return pending.finally(() => {
+      if (this.writes.get(audit.id) === pending) this.writes.delete(audit.id);
+    });
   }
 }
