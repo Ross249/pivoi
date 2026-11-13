@@ -64,6 +64,9 @@ export function installCaptureObserver(viewport: { width: number; height: number
     let parent = element.parentElement;
     for (let depth = 0; parent && depth < 20; depth++, parent = parent.parentElement) {
       const parentStyle = styleOf(parent);
+      // display:contents generates no box, so its zero-sized client rect is
+      // not an overflow clipping boundary for its rendered descendants.
+      if (parentStyle.display === "contents") continue;
       const clipX = /hidden|clip|scroll|auto/.test(parentStyle.overflowX), clipY = /hidden|clip|scroll|auto/.test(parentStyle.overflowY);
       if (clipX || clipY) {
         const box = mapRect(parent.getBoundingClientRect(), scope);
@@ -91,18 +94,33 @@ export function installCaptureObserver(viewport: { width: number; height: number
     const controls = new Set<Element>();
     const seen = new Set<string>();
     let scanned = 0;
+    const nonPainting = (element: Element) => {
+      // Pointer hit testing includes opacity:0 elements. They cannot hide
+      // visible text, even when they intentionally intercept every pointer.
+      if (!element.checkVisibility({ opacityProperty: true, visibilityProperty: true, contentVisibilityAuto: true })) return true;
+      const style = styleOf(element);
+      const transparent = (color: string) => color === "transparent" || /^rgba\([^)]*,\s*0\)$/.test(color);
+      // Also skip provably empty transparent boxes. Do not guess about images,
+      // canvas pixels, children, pseudo-elements, borders or translucent paint.
+      if (element.children.length || element.shadowRoot || element.textContent?.trim() || /^(IMG|SVG|VIDEO|CANVAS|IFRAME|INPUT|BUTTON|SELECT|TEXTAREA|OBJECT|EMBED)$/.test(element.tagName) ||
+          !transparent(style.backgroundColor) || style.backgroundImage !== "none" || style.boxShadow !== "none" || style.filter !== "none" || style.backdropFilter !== "none") return false;
+      if ([style.borderTopWidth, style.borderRightWidth, style.borderBottomWidth, style.borderLeftWidth].some(width => Number.parseFloat(width) > 0)) return false;
+      return ["::before", "::after"].every(pseudo => ["none", "normal"].includes(element.ownerDocument.defaultView!.getComputedStyle(element, pseudo).content));
+    };
+    const hitStack = (root: Document | ShadowRoot, x: number, y: number, depth = 0): Element[] => root.elementsFromPoint(x, y).flatMap(hit => {
+      if (!hit.shadowRoot || depth >= 5 || hit.getRootNode() !== root) return [hit];
+      return [...hitStack(hit.shadowRoot, x, y, depth + 1).filter(inner => inner !== hit), hit];
+    });
     const isExposed = (element: Element, box: Region["bbox"], scope: Scope) => {
       // Three probes avoid labeling content completely covered by a dialog.
       return [0.2, 0.5, 0.8].some(fraction => {
         const x = (box.x + box.width * fraction - scope.x) / scope.sx;
         const y = (box.y + box.height / 2 - scope.y) / scope.sy;
-        let hit = element.ownerDocument.elementFromPoint(x, y);
-        for (let depth = 0; hit?.shadowRoot && depth < 5; depth++) {
-          const inner = hit.shadowRoot.elementFromPoint(x, y);
-          if (!inner || inner === hit) break;
-          hit = inner;
+        for (const hit of new Set(hitStack(element.ownerDocument, x, y))) {
+          if (element === hit || element.contains(hit) || hit.contains(element)) return true;
+          if (!nonPainting(hit)) return false;
         }
-        return !!hit && (element === hit || element.contains(hit) || hit.contains(element));
+        return false;
       });
     };
     const add = (region: Region, priority: number, element: Element, scope: Scope) => {
