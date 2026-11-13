@@ -93,32 +93,66 @@ export function detectChanges(previous: Raster, current: Raster, prior: VisualCh
   return { fraction: count ? changed / count : 0, regions };
 }
 
-/** Find compact image detail using local edge contrast. These are candidate
- * patches, not claims that an entire hero/image attracts attention. */
+/** Find local RGB boundaries at two scales. Chroma differences remain visible
+ * even at equal luminance; wider probes also find a soft color transition whose
+ * adjacent pixels barely differ. The scan is anchored to the media rectangle,
+ * and neither probes nor returned patches can leak into neighboring elements. */
 export function detailPatches(raster: Raster, bounds?: Box): Box[] {
   const { data, width, height, viewportWidth, viewportHeight } = raster;
+  if (width < 1 || height < 1 || data.length !== width * height * 3) return [];
   const sx = viewportWidth / width, sy = viewportHeight / height;
-  const stepX = Math.max(8, Math.round(64 / sx)), stepY = Math.max(8, Math.round(64 / sy));
-  const cells: { x: number; y: number; weight: number; peak: number }[] = [];
-  for (let top = 2; top < height - 1; top += stepY) for (let left = 2; left < width - 1; left += stepX) {
-    let weight = 0, peak = 0, peakX = left, peakY = top;
-    for (let y = top; y < Math.min(height - 1, top + stepY); y += 2) for (let x = left; x < Math.min(width - 1, left + stepX); x += 2) {
-      const cssX = x * sx, cssY = y * sy;
-      if (bounds && (cssX < bounds.x || cssY < bounds.y || cssX >= bounds.x + bounds.width || cssY >= bounds.y + bounds.height)) continue;
-      const p = (y * width + x) * 3;
-      let edge = 0;
-      for (let c = 0; c < 3; c++) edge = Math.max(edge, Math.abs(data[p + c] - data[p - 3 + c]), Math.abs(data[p + c] - data[p - 6 + c]), Math.abs(data[p + c] - data[p - width * 3 + c]), Math.abs(data[p + c] - data[p - width * 6 + c]));
-      if (edge >= 16) weight += edge;
-      if (edge > peak) { peak = edge; peakX = x; peakY = y; }
+  const area = bounds ?? { x: 0, y: 0, width: viewportWidth, height: viewportHeight };
+  const left = Math.max(0, Math.ceil(area.x / sx)), top = Math.max(0, Math.ceil(area.y / sy));
+  const right = Math.min(width, Math.floor((area.x + area.width) / sx)), bottom = Math.min(height, Math.floor((area.y + area.height) / sy));
+  if (right - left < 3 || bottom - top < 3) return [];
+  const stepX = Math.max(1, Math.round(64 / sx)), stepY = Math.max(1, Math.round(64 / sy));
+  const strideX = Math.max(1, Math.round(2 / sx)), strideY = Math.max(1, Math.round(2 / sy));
+  const colorDistance = (ax: number, ay: number, bx: number, by: number) => {
+    const a = (ay * width + ax) * 3, b = (by * width + bx) * 3;
+    return Math.max(Math.abs(data[a] - data[b]), Math.abs(data[a + 1] - data[b + 1]), Math.abs(data[a + 2] - data[b + 2]));
+  };
+  const cells: { x: number; y: number; weight: number; horizontal: number; vertical: number; sharp: boolean }[] = [];
+  for (let cellY = top; cellY < bottom; cellY += stepY) for (let cellX = left; cellX < right; cellX += stepX) {
+    let weight = 0, peak = 0, sumX = 0, sumY = 0, count = 0, horizontal = 0, vertical = 0, sharp = false;
+    for (let y = cellY; y < Math.min(bottom, cellY + stepY); y += strideY) for (let x = cellX; x < Math.min(right, cellX + stepX); x += strideX) {
+      const distances = [2, 12].map(radius => {
+        const rx = Math.max(1, Math.round(radius / sx)), ry = Math.max(1, Math.round(radius / sy));
+        return {
+          x: x - rx >= left && x + rx < right ? colorDistance(x - rx, y, x + rx, y) : 0,
+          y: y - ry >= top && y + ry < bottom ? colorDistance(x, y - ry, x, y + ry) : 0,
+        };
+      });
+      // Symmetric probes can alias repeating 1px/4px textures. Retain an
+      // immediate one-sided neighbor contrast even when both outer colors agree.
+      distances[0].x = Math.max(distances[0].x,
+        x > left ? colorDistance(x, y, x - 1, y) : 0,
+        x + 1 < right ? colorDistance(x, y, x + 1, y) : 0);
+      distances[0].y = Math.max(distances[0].y,
+        y > top ? colorDistance(x, y, x, y - 1) : 0,
+        y + 1 < bottom ? colorDistance(x, y, x, y + 1) : 0);
+      const fine = Math.max(distances[0].x, distances[0].y), broad = Math.max(distances[1].x, distances[1].y);
+      // A broad gradient needs meaningful color separation, while fine edges
+      // need enough contrast to reject small rasterization/noise fluctuations.
+      const edge = Math.max(fine >= 20 ? fine : 0, broad >= 28 ? broad * 0.7 : 0);
+      if (!edge) continue;
+      weight += edge;
+      if (edge > peak + 1) { peak = edge; sumX = 0; sumY = 0; count = 0; }
+      if (edge >= peak - 1) {
+        sumX += x; sumY += y; count++;
+        const dominant = fine >= broad * 0.7 ? distances[0] : distances[1];
+        horizontal = dominant.x; vertical = dominant.y; sharp = fine >= broad * 0.7;
+      }
     }
-    if (weight >= 80) cells.push({ x: peakX * sx, y: peakY * sy, weight, peak });
+    if (weight >= 80 && count) cells.push({ x: sumX / count * sx, y: sumY / count * sy, weight, horizontal, vertical, sharp });
   }
   const result: Box[] = [];
-  for (const cell of cells.sort((a, b) => b.weight - a.weight || b.peak - a.peak)) {
-    const area = bounds ?? { x: 0, y: 0, width: viewportWidth, height: viewportHeight };
-    const w = Math.min(128, area.width), h = Math.min(128, area.height);
-    const box = { x: Math.max(area.x, Math.min(area.x + area.width - w, cell.x - w / 2)), y: Math.max(area.y, Math.min(area.y + area.height - h, cell.y - h / 2)), width: w, height: h };
-    if (result.some(existing => intersectionOverUnion(existing, box) > 0.2)) continue;
+  const visible = { x: left * sx, y: top * sy, width: (right - left) * sx, height: (bottom - top) * sy };
+  for (const cell of cells.sort((a, b) => b.weight - a.weight || a.y - b.y || a.x - b.x)) {
+    const narrow = cell.sharp ? 32 : 64;
+    const w = Math.min(cell.horizontal > cell.vertical * 1.5 ? narrow : 96, visible.width);
+    const h = Math.min(cell.vertical > cell.horizontal * 1.5 ? narrow : 96, visible.height);
+    const box = { x: Math.max(visible.x, Math.min(visible.x + visible.width - w, cell.x - w / 2)), y: Math.max(visible.y, Math.min(visible.y + visible.height - h, cell.y - h / 2)), width: w, height: h };
+    if (result.some(existing => intersectionOverUnion(existing, box) >= 0.2)) continue;
     result.push(box); if (result.length >= 12) break;
   }
   return result;
