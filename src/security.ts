@@ -6,6 +6,7 @@ export interface TargetPolicy {
   /** Trusted server-owned ports, never accepted from an audit request body. */
   blockedLoopbackPorts?: readonly number[];
 }
+export interface ResolvedTarget { url: URL; address: string; addresses: string[] }
 
 function normalizedAddress(address: string): string {
   const ip = address.toLowerCase().replace(/^\[|\]$/g, "");
@@ -86,7 +87,7 @@ export function parseTargetUrl(input: string, policy: TargetPolicy = {}): URL {
 
 export function parsePublicUrl(input: string): URL { return parseTargetUrl(input); }
 
-export async function resolveTarget(input: string, policy: TargetPolicy = {}): Promise<{ url: URL; address: string }> {
+export async function resolveTarget(input: string, policy: TargetPolicy = {}): Promise<ResolvedTarget> {
   const url = parseTargetUrl(input, policy);
   const host = url.hostname.replace(/^\[|\]$/g, "");
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -94,20 +95,21 @@ export async function resolveTarget(input: string, policy: TargetPolicy = {}): P
     lookup(host, { all: true, verbatim: true }),
     new Promise<never>((_resolve, reject) => { timer = setTimeout(() => reject(new Error("Website DNS lookup timed out.")), 5000); }),
   ]).finally(() => clearTimeout(timer));
-  assertNotBlocked(url, policy, records.map(record => record.address));
+  const addresses = [...new Set(records.map(record => record.address))];
+  assertNotBlocked(url, policy, addresses);
   if (process.env.VAI_TRUST_FAKE_IP_DNS === "1" && !isIP(host) && records.length && records.every(record => /^198\.(18|19)\./.test(record.address))) {
     // Explicit compatibility with local proxy fake-IP DNS. Validate the real public
     // destination independently; raw benchmark/private IP URLs never reach here.
     await verifyPublicDns(host);
-    return { url, address: records[0].address };
+    return { url, address: addresses[0], addresses };
   }
   if (!records.length || records.some(record => !isPublicAddress(record.address) && !(policy.network === "local" && isLocalAddress(record.address)))) {
     throw new Error("Website resolves to a private or reserved network address.");
   }
-  return { url, address: records[0].address };
+  return { url, address: addresses[0], addresses };
 }
 
-export async function resolvePublicTarget(input: string): Promise<{ url: URL; address: string }> { return resolveTarget(input); }
+export async function resolvePublicTarget(input: string): Promise<ResolvedTarget> { return resolveTarget(input); }
 
 export async function assertTargetUrl(input: string, policy: TargetPolicy = {}): Promise<URL> {
   return (await resolveTarget(input, policy)).url;

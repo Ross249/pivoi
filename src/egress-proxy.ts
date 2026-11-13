@@ -7,12 +7,54 @@ import { resolveTarget, type TargetPolicy } from "./security";
  * network destination while preserving HTTP streams and encrypted TLS tunnels. */
 export async function startEgressProxy(onBlocked: () => void = () => {}, policy: TargetPolicy = {}) {
   const sockets = new Set<Duplex>();
+  let closed = false;
   const track = <T extends Duplex>(socket: T): T => {
     sockets.add(socket);
     socket.on("error", () => {});
     socket.once("close", () => sockets.delete(socket));
     return socket;
   };
+  const connectPinned = (addresses: readonly string[], port: number, client: Duplex): Promise<Socket> => new Promise((resolve, reject) => {
+    const attempts = new Set<Socket>();
+    let index = 0, settled = false;
+    let next: ReturnType<typeof setTimeout> | undefined;
+    const deadline = setTimeout(() => finish(), 5000);
+    const cancel = () => finish();
+    function finish(winner?: Socket) {
+      if (settled) return;
+      settled = true;
+      clearTimeout(deadline); clearTimeout(next);
+      client.off("close", cancel);
+      for (const socket of attempts) if (socket !== winner) socket.destroy();
+      if (winner) resolve(winner);
+      else reject(new Error("No approved destination address could be reached."));
+    }
+    function attempt() {
+      clearTimeout(next);
+      if (settled) return;
+      if (closed || client.destroyed || (!attempts.size && index >= addresses.length)) { finish(); return; }
+      if (index >= addresses.length) return;
+      // These are literal IPs from one fully validated DNS answer set. Never
+      // resolve the hostname again when falling back to another family/address.
+      const socket = track(connect({ host: addresses[index++], port }));
+      attempts.add(socket);
+      const failed = () => {
+        if (!attempts.delete(socket) || settled) return;
+        socket.destroy();
+        attempt();
+      };
+      socket.once("error", failed);
+      socket.once("close", failed);
+      socket.once("connect", () => {
+        if (settled) { socket.destroy(); return; }
+        socket.off("error", failed); socket.off("close", failed);
+        finish(socket);
+      });
+      if (index < addresses.length) next = setTimeout(attempt, 250);
+    }
+    client.once("close", cancel);
+    attempt();
+  });
   const forward = async (incoming: IncomingMessage, response: ServerResponse) => {
     let target: Awaited<ReturnType<typeof resolveTarget>>;
     try {
@@ -24,11 +66,15 @@ export async function startEgressProxy(onBlocked: () => void = () => {}, policy:
       return;
     }
     if (incoming.destroyed || response.destroyed) return;
+    let socket: Socket;
+    try { socket = await connectPinned(target.addresses, Number(target.url.port) || 80, incoming.socket); }
+    catch { if (!response.destroyed) response.writeHead(502).end("Upstream connection failed"); return; }
+    if (incoming.destroyed || response.destroyed) { socket.destroy(); return; }
     const headers: IncomingHttpHeaders = { ...incoming.headers, host: target.url.host, connection: "close" };
     delete headers["proxy-connection"];
     delete headers["proxy-authorization"];
     const upstream = request({ hostname: target.address, port: Number(target.url.port) || 80,
-      path: target.url.pathname + target.url.search, method: incoming.method, headers, timeout: 20_000 }, remote => {
+      createConnection: () => socket, path: target.url.pathname + target.url.search, method: incoming.method, headers, timeout: 20_000 }, remote => {
       response.writeHead(remote.statusCode ?? 502, remote.headers);
       remote.pipe(response);
       remote.on("error", () => response.destroy());
@@ -48,15 +94,13 @@ export async function startEgressProxy(onBlocked: () => void = () => {}, policy:
     try { target = await resolveTarget(`https://${incoming.url ?? ""}`, policy); }
     catch { onBlocked(); client.end("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n"); return; }
     if (client.destroyed) return;
-    const remote = track(connect({ host: target.address, port: Number(target.url.port) || 443 }));
+    const remote = await connectPinned(target.addresses, Number(target.url.port) || 443, client);
+    if (client.destroyed) { remote.destroy(); return; }
     remote.setTimeout(20_000, () => remote.destroy());
-    remote.once("connect", () => {
-      if (client.destroyed) { remote.destroy(); return; }
-      client.write("HTTP/1.1 200 Connection Established\r\n\r\n");
-      if (head.length) remote.write(head);
-      client.pipe(remote);
-      remote.pipe(client);
-    });
+    client.write("HTTP/1.1 200 Connection Established\r\n\r\n");
+    if (head.length) remote.write(head);
+    client.pipe(remote);
+    remote.pipe(client);
     remote.once("error", () => client.destroy());
     remote.once("close", () => client.destroy());
     client.once("close", () => remote.destroy());
@@ -69,11 +113,13 @@ export async function startEgressProxy(onBlocked: () => void = () => {}, policy:
       if (target.url.protocol !== "http:") throw new Error("Encrypted sockets must use CONNECT.");
     } catch { onBlocked(); client.end("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n"); return; }
     if (client.destroyed) return;
+    const socket = await connectPinned(target.addresses, Number(target.url.port) || 80, client);
+    if (client.destroyed) { socket.destroy(); return; }
     const headers: IncomingHttpHeaders = { ...incoming.headers, host: target.url.host, connection: "Upgrade", upgrade: "websocket" };
     delete headers["proxy-connection"];
     delete headers["proxy-authorization"];
     const upstream = request({ hostname: target.address, port: Number(target.url.port) || 80,
-      path: target.url.pathname + target.url.search, method: "GET", headers, timeout: 20_000 });
+      createConnection: () => socket, path: target.url.pathname + target.url.search, method: "GET", headers, timeout: 20_000 });
     upstream.on("socket", track);
     upstream.on("timeout", () => upstream.destroy());
     upstream.on("error", () => client.destroy());
@@ -124,6 +170,7 @@ export async function startEgressProxy(onBlocked: () => void = () => {}, policy:
   return {
     url: `http://127.0.0.1:${address.port}`,
     close: () => new Promise<void>(resolve => {
+      closed = true;
       for (const socket of sockets) socket.destroy();
       server.close(() => resolve());
     }),

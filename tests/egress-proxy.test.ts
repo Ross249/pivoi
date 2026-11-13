@@ -31,7 +31,8 @@ test("WebSocket proxy preserves the handshake and buffered first message while e
   const blocked = await startEgressProxy(undefined, { network: "local", blockedLoopbackPorts: [site.port!] });
   const publicOnly = await startEgressProxy();
   try {
-    const response = await handshake(allowed.url, site.url.href, "first-live-message");
+    const target = new URL(site.url); target.hostname = "localhost";
+    const response = await handshake(allowed.url, target.href, "first-live-message");
     expect(response).toContain("101 Switching Protocols");
     expect(response.toLowerCase()).toContain("sec-websocket-protocol: dev-v1");
     expect(response.toLowerCase()).toContain("x-dev-handshake: retained");
@@ -43,4 +44,31 @@ test("WebSocket proxy preserves the handshake and buffered first message while e
     await Promise.all([allowed.close(), blocked.close(), publicOnly.close()]);
     site.stop(true);
   }
+});
+
+test("CONNECT and HTTP reach localhost listeners on either address family without re-resolving", async () => {
+  const proxy = await startEgressProxy(undefined, { network: "local" });
+  try {
+    for (const hostname of ["127.0.0.1", "::1"]) {
+      const site = Bun.serve({ hostname, port: 0, fetch() { return new Response(`reached-${hostname}`); } });
+      try {
+        const result = await new Promise<string>((resolve, reject) => {
+          const socket = connect({ host: "127.0.0.1", port: Number(new URL(proxy.url).port) });
+          let received = "", tunneled = false;
+          socket.setTimeout(3000, () => { socket.destroy(); reject(new Error("CONNECT fallback timed out.")); });
+          socket.on("error", reject);
+          socket.once("connect", () => socket.write(`CONNECT localhost:${site.port} HTTP/1.1\r\nHost: localhost:${site.port}\r\n\r\n`));
+          socket.on("data", data => {
+            received += data.toString();
+            if (!tunneled && received.includes("200 Connection Established\r\n\r\n")) {
+              tunneled = true;
+              socket.write(`GET / HTTP/1.1\r\nHost: localhost:${site.port}\r\nConnection: close\r\n\r\n`);
+            }
+            if (received.includes(`reached-${hostname}`)) { socket.destroy(); resolve(received); }
+          });
+        });
+        expect(result).toContain(`reached-${hostname}`);
+      } finally { site.stop(true); }
+    }
+  } finally { await proxy.close(); }
 });

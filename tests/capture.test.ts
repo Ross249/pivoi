@@ -127,7 +127,8 @@ describe("fresh browser capture", () => {
     } });
     try {
       const results = [];
-      for (const device of ["desktop", "mobile"] as const) results.push(await capturePage({ ...config, device, url: new URL("/redirect", site.url).href, network: "local", ready: { type: "window-flag", name: "appReady" } }, join(directory, `local-${device}`)));
+      const target = new URL("/redirect", site.url); target.hostname = "localhost";
+      for (const device of ["desktop", "mobile"] as const) results.push(await capturePage({ ...config, device, url: target.href, network: "local", ready: { type: "window-flag", name: "appReady" } }, join(directory, `local-${device}`)));
       expect(results.map(result => result.viewport.width)).toEqual([1440, 412]);
       expect(results.map(result => result.deviceProfile?.hasTouch)).toEqual([false, true]);
       expect(results.every(result => result.deviceProfile?.deviceScaleFactor === 1)).toBe(true);
