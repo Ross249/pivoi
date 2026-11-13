@@ -17,7 +17,7 @@ const REASONS: Record<SalienceReason, string> = {
 
 export interface JevOptions {
   apiKey?: string;
-  fetch?: typeof globalThis.fetch;
+  fetch?: (url: string, init: RequestInit) => Promise<Response>;
   sleep?: (milliseconds: number) => Promise<void>;
 }
 

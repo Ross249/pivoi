@@ -32,7 +32,7 @@ describe("Jev contract", () => {
         expect(payload.assets[payload.state.currentScreenshot].format).toBe("jpg");
         expect(payload.assets[payload.state.currentScreenshot].data_base64).not.toStartWith("data:");
         return Response.json(response());
-      }) as typeof fetch,
+      }),
     });
     expect(calls).toBe(1);
     expect(result.labels[0]).toMatchObject({ score: 3.2, source: "jev", reason: "contrast" });
@@ -43,7 +43,7 @@ describe("Jev contract", () => {
     await expect(scoreWithJev(frame, [region], undefined, directory, { apiKey: "secret", sleep: async ms => { delays.push(ms); }, fetch: (async () => {
       calls++;
       return new Response("secret", { status: 429, headers: { "retry-after": "999" } });
-    }) as typeof fetch })).rejects.toThrow("Rate limit remained exceeded");
+    }) })).rejects.toThrow("Rate limit remained exceeded");
     expect(calls).toBe(3);
     expect(delays).toEqual([5000, 5000]);
   });
@@ -52,7 +52,7 @@ describe("Jev contract", () => {
     await expect(scoreWithJev(frame, [region], undefined, directory, { apiKey: "secret", fetch: (async () => {
       calls++;
       return new Response("secret", { status: 401 });
-    }) as typeof fetch })).rejects.toThrow("HTTP 401");
+    }) })).rejects.toThrow("HTTP 401");
     expect(calls).toBe(1);
   });
   test("rejects missing key before reading images", async () => {
