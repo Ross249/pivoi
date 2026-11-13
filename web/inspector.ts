@@ -3,12 +3,13 @@ import { api, color, domain, element, screenshot, seconds } from "./ui";
 
 const focusScore = (label: AttentionLabel) => label.attention?.score ?? label.score;
 function focusSummary(label: AttentionLabel): string {
-  if (!label.attention) return `${label.score.toFixed(1)}/4 prominence`;
+  const prominence = label.localization === "jev-box" ? "candidate prominence" : "prominence";
+  if (!label.attention) return `${label.score.toFixed(1)}/4 ${prominence}`;
   const evidence = label.attention.evidence.map(value => ({
     appeared: "newly observed", pixels: "pixel change", "dom-change": "DOM change",
     displacement: "moved", "layout-shift": "layout shift", animation: "visible animation",
   })[value]).join(", ");
-  return `Active ${label.attention.score.toFixed(1)}/4 · prominence ${label.score.toFixed(1)}/4 · ${evidence || `fading, unchanged ${seconds(label.attention.unchangedMs)}`}`;
+  return `Active ${label.attention.score.toFixed(1)}/4 · ${prominence} ${label.score.toFixed(1)}/4 · ${evidence || `fading, unchanged ${seconds(label.attention.unchangedMs)}`}`;
 }
 import { createCarousel } from "./carousel";
 import { renderDiagnosticSources } from "./diagnostic-source";
@@ -228,7 +229,9 @@ export function createInspector(root: HTMLElement, device: Device, toast: (messa
     if (!current?.capture) return;
     const changes = frame.changes ?? [];
     $("regions-heading").textContent = overlayMode === "focus" ? "Focus" : "Changes";
-    $("regions-heading").title = overlayMode === "focus" ? "Active attention, scored 0–4; unchanged regions fade between analyzed samples. Not measured gaze." : "Local differences from the previous captured frame";
+    $("regions-heading").title = overlayMode === "focus"
+      ? frame.labels.some(label => label.attention) ? "Active attention, scored 0–4; unchanged regions fade between analyzed samples. Not measured gaze." : "Experimental prominence, scored 0–4. Not measured gaze."
+      : "Local differences from the previous captured frame";
     $("label-count").textContent = String(overlayMode === "focus" ? frame.labels.length : changes.length);
     $("frame-labels").hidden = overlayMode !== "focus";
     $("frame-changes").hidden = overlayMode !== "changes";
@@ -299,7 +302,7 @@ export function createInspector(root: HTMLElement, device: Device, toast: (messa
         box.classList.toggle("selected", selectedRegion === label.regionId);
         box.classList.toggle("candidate-box", label.localization !== "jev-box");
         box.title = `${label.name} · ${focusSummary(label)} · ${label.reason} · ${label.source}${label.localization === "jev-box" ? " · localized" : " · candidate region"}`;
-        if (label.attention && selectedRegion !== label.regionId) box.style.opacity = String(0.35 + 0.65 * label.attention.decay);
+        if (label.attention) box.style.setProperty("--focus-opacity", String(0.35 + 0.65 * label.attention.decay));
         box.setAttribute("aria-label", box.title);
         box.append(element("span", "label-badge", String(index + 1)));
         placeBox(box, label.bbox, frame);
