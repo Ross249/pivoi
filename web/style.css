@@ -1081,3 +1081,12 @@ select, .advanced select {
   #analyze { width: 100%; }
   .report-panel .inspector > .panel-heading h3 { display: none; }
 }
+
+.dom-source { margin-top: var(--shell-space-3); }
+.source-heading { display: flex; align-items: center; flex-wrap: wrap; gap: var(--shell-space-2); font-size: var(--shell-text-small); }
+.source-evidence, .source-status { color: var(--shell-muted); font-size: var(--shell-text-small); }
+.source-tag, .source-selector { font: var(--shell-text-small)/1.6 var(--mono); }
+.source-selector { display: block; margin-top: var(--shell-space-1); overflow-wrap: anywhere; white-space: pre-wrap; }
+.source-status { display: block; margin-top: var(--shell-space-3); }
+.source-coordinates { margin-top: var(--shell-space-2); }
+.source-coordinates > summary { cursor: pointer; color: var(--shell-muted); font-size: var(--shell-text-small); }
