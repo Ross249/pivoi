@@ -49,6 +49,7 @@ export function installCaptureObserver(viewport: { width: number; height: number
   }).observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
 
   const visibleBox = (element: Element) => {
+    if (!element.checkVisibility({ opacityProperty: true, visibilityProperty: true, contentVisibilityAuto: true })) return;
     const rect = element.getBoundingClientRect();
     const style = getComputedStyle(element);
     if (style.visibility === "hidden" || style.display === "none" || Number(style.opacity) === 0) return;

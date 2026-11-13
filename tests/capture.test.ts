@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import sharp from "sharp";
-import { capturePage, type CaptureOptions } from "../src/capture";
+import { capturePage, parseCaptureEvent, type CaptureOptions } from "../src/capture";
 import type { AuditConfig } from "../src/types";
 
 let directory: string;
@@ -30,6 +30,15 @@ const routeFixture = (html = fixture): CaptureOptions => ({
 });
 
 describe("fresh browser capture", () => {
+  test("validates untrusted exposed-binding events", () => {
+    expect(parseCaptureEvent({ type: "ready", epochMs: 1100 }, 1000, 1200)).toBeUndefined();
+    expect(parseCaptureEvent({ type: "fcp", epochMs: Infinity }, 1000, 1200)).toBeUndefined();
+    expect(parseCaptureEvent({ type: "fcp", epochMs: 900 }, 1000, 1200)).toBeUndefined();
+    expect(parseCaptureEvent({ type: "fcp", epochMs: 5000 }, 1000, 1200)).toBeUndefined();
+    expect(parseCaptureEvent({ type: "layout-shift", epochMs: 1100, value: -1, hadRecentInput: false }, 1000, 1200)).toBeUndefined();
+    expect(parseCaptureEvent({ type: "layout-shift", epochMs: 1100, value: 0.2, hadRecentInput: false, regionIds: ["dom-123-1", 5, "bad"] }, 1000, 1200)).toEqual({ type: "layout-shift", timestampMs: 100, value: 0.2, hadRecentInput: false, regionIds: ["dom-123-1"] });
+    expect(parseCaptureEvent({ type: "mutation", epochMs: 1100, detail: "x".repeat(1000) }, 1000, 1200)?.detail?.length).toBe(160);
+  });
   test("records actual frames, stable regions, layout shifts, and a bounded observation timeline", async () => {
     const path = join(directory, "timeline");
     const result = await capturePage(config, path, undefined, routeFixture());
@@ -88,4 +97,21 @@ describe("fresh browser capture", () => {
   test("rejects private navigation before opening a browser", async () => {
     await expect(capturePage({ ...config, url: "http://127.0.0.1" }, join(directory, "private"))).rejects.toThrow();
   });
+
+  test("blocks a private redirect before any connection reaches the local listener", async () => {
+    let privateHits = 0;
+    const privateServer = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch() {
+      privateHits++;
+      return new Response("<h1>Private network</h1>", { headers: { "Content-Type": "text/html" } });
+    } });
+    try {
+      const result = await capturePage({ ...config, url: "http://93.184.216.34/redirect", durationMs: 1000 }, join(directory, "redirect"), undefined, {
+        setupContext: async context => {
+          await context.route("http://93.184.216.34/**", route => route.fulfill({ status: 302, headers: { location: privateServer.url.href } }));
+        },
+      });
+      expect(privateHits).toBe(0);
+      expect(result.warnings.some(warning => warning.includes("redirect") && warning.includes("blocked"))).toBe(true);
+    } finally { privateServer.stop(true); }
+  }, 15_000);
 });
