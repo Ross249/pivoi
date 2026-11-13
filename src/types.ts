@@ -41,6 +41,7 @@ export interface SampleFrame {
   labels: AttentionLabel[];
   eventIds: string[];
   visualChange?: number;
+  analysis?: "analyzed" | "skipped";
 }
 export interface CaptureEvent {
   id: string;
