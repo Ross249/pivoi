@@ -1,6 +1,7 @@
 import type { Annotation, Audit, Box, Device, SampleFrame, VisualChangeRegion } from "../src/types";
 import { api, color, domain, element, screenshot, seconds } from "./ui";
 import { createCarousel } from "./carousel";
+import { renderDiagnosticSources } from "./diagnostic-source";
 
 export function createInspector(root: HTMLElement, device: Device, toast: (message: string) => void) {
   const $ = <T extends HTMLElement>(role: string): T => {
@@ -399,28 +400,7 @@ export function createInspector(root: HTMLElement, device: Device, toast: (messa
       const title = element("strong", "", diagnostic.type.replaceAll("-", " "));
       title.title = diagnostic.detail;
       content.append(title);
-      // Disappeared regions may only exist in a preceding sample. Prefer the
-      // closest frame at/before the diagnostic, then the next available sample.
-      const frames = [...(audit.capture?.frames ?? [])].sort((a, b) => {
-        const aBefore = a.timestampMs <= diagnostic.timestampMs;
-        const bBefore = b.timestampMs <= diagnostic.timestampMs;
-        if (aBefore !== bBefore) return aBefore ? -1 : 1;
-        return aBefore ? b.timestampMs - a.timestampMs : a.timestampMs - b.timestampMs;
-      });
-      for (const id of diagnostic.regionIds) {
-        const frame = frames.find(candidate => candidate.regions.some(region => region.id === id || region.parentId === id) || candidate.labels.some(label => label.regionId === id) || candidate.changes?.some(change => change.id === id));
-        const region = frame?.regions.find(candidate => candidate.id === id) ?? frame?.regions.find(candidate => candidate.parentId === id);
-        const parent = region?.parentId ? frame?.regions.find(candidate => candidate.id === region.parentId) : undefined;
-        const source = region?.snippet ? region : parent?.snippet ? parent : undefined;
-        const label = frame?.labels.find(candidate => candidate.regionId === id);
-        const change = frame?.changes?.find(candidate => candidate.id === id);
-        const pre = element("pre", "diagnostic-code");
-        const code = element("code", "", source?.snippet ?? JSON.stringify({ regionId: id, frameId: frame?.id ?? null, timestampMs: frame?.timestampMs ?? diagnostic.timestampMs, bounds: region?.bbox ?? label?.bbox ?? change?.bbox ?? null }, null, 2));
-        pre.setAttribute("aria-label", source ? "Captured DOM HTML, sanitized" : "Captured region coordinates");
-        pre.append(code);
-        content.append(pre);
-        if (source?.snippetTruncated) content.append(element("small", "snippet-note", "HTML truncated"));
-      }
+      renderDiagnosticSources(content, audit.capture?.frames ?? [], diagnostic);
       row.append(jump, content);
       holder.append(row);
     }
