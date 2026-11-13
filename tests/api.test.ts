@@ -9,7 +9,7 @@ import type { Audit, CaptureResult } from "../src/types";
 const directories: string[] = [];
 afterEach(async () => { for (const path of directories.splice(0)) await rm(path, { recursive: true, force: true }); });
 const capture: CaptureResult = { frames: [{ id: "f0", timestampMs: 0, screenshot: "f0.png", width: 100, height: 100, regions: [], labels: [], eventIds: [] }], events: [], finalUrl: "https://8.8.8.8/", durationMs: 1000, viewport: {width:100,height:100}, readyReached: false, warnings: [] };
-async function setup(fail = false, gate?: Promise<void>) {
+async function setup(fail = false, gate?: Promise<void>, blockedLoopbackPorts: number[] = []) {
   const parent = join(homedir(), "Downloads/lighthouse-vai/test-temp");
   await mkdir(parent, { recursive: true });
   const directory = await mkdtemp(join(parent, "api-"));
@@ -19,7 +19,7 @@ async function setup(fail = false, gate?: Promise<void>) {
   const api = createApi(store, {
     async capture() { await gate; if (fail) throw new Error("Capture failed"); return structuredClone(capture); },
     async analyze() { return { cls: 0, timelines: [], diagnostics: [], analyzedFrames: 1, model: "test", notes: [] }; },
-  });
+  }, { blockedLoopbackPorts });
   return {api, store};
 }
 function post(path: string, value: unknown, origin = "http://localhost") {
@@ -65,6 +65,21 @@ test("rejects cross-origin actions and invalid requests", async () => {
   expect((await api(post("/api/audits", {}, "https://evil.example"))).status).toBe(403);
   expect((await api(post("/api/audits", {url:"http://127.0.0.1"}))).status).toBe(400);
   expect((await api(new Request("http://localhost/api/audits/missing/frames/%2e%2e%2f.env"))).status).toBe(404);
+});
+
+test("local mode admits development targets but never the running app port", async () => {
+  const blockedPorts: number[] = [];
+  const {api, store} = await setup(false, undefined, blockedPorts);
+  // The actual port can be assigned by Bun.serve after creating the handler.
+  blockedPorts.push(3123);
+  expect((await api(post("/api/audits", {url:"http://127.0.0.1:3123", network:"local"}))).status).toBe(400);
+  expect((await api(post("/api/audits", {url:"http://localhost:3123", network:"local"}))).status).toBe(400);
+  expect((await api(post("/api/audits", {url:"http://127.0.0.1:3000", analyzer:"heuristic"}))).status).toBe(400);
+  const accepted = await api(post("/api/audits", {url:"http://127.0.0.1:3000/#app", network:"local", analyzer:"heuristic"}));
+  expect(accepted.status).toBe(202);
+  const audit = await accepted.json() as Audit;
+  expect(audit.config.url).toBe("http://127.0.0.1:3000/#app");
+  expect((await terminal(store, audit.id)).status).toBe("complete");
 });
 
 

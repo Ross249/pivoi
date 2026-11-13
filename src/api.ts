@@ -1,6 +1,6 @@
 import { basename, join } from "node:path";
 import { defaultConfig, parseConfig } from "./config";
-import { assertPublicUrl } from "./security";
+import { assertTargetUrl } from "./security";
 import { AuditStore } from "./store";
 import type { Annotation, Audit, AuditConfig, AttentionReport, CaptureResult, ProgressCallback } from "./types";
 
@@ -34,7 +34,7 @@ async function body(request: Request): Promise<unknown> {
   return JSON.parse(content + decoder.decode());
 }
 
-export function createApi(store: AuditStore, pipeline: Pipeline) {
+export function createApi(store: AuditStore, pipeline: Pipeline, options: { blockedLoopbackPorts?: readonly number[] } = {}) {
   const queue: Audit[] = [];
   let running = false;
   let admissions = 0;
@@ -99,7 +99,7 @@ export function createApi(store: AuditStore, pipeline: Pipeline) {
         admissions++;
         try {
           const config = parseConfig(await body(request));
-          await assertPublicUrl(config.url);
+          await assertTargetUrl(config.url, { network: config.network, blockedLoopbackPorts: options.blockedLoopbackPorts });
           const audit: Audit = { id: crypto.randomUUID(), createdAt: new Date().toISOString(), config,
             status: "queued", progress: "Waiting for browser…", annotations: [] };
           await store.save(audit);
@@ -115,7 +115,7 @@ export function createApi(store: AuditStore, pipeline: Pipeline) {
       if (parts.length === 3 && request.method === "GET") return json(audit);
       if (parts[3] === "report" && request.method === "GET") {
         return new Response(JSON.stringify(audit, null, 2), { headers: {
-          "Content-Type": "application/json", "Content-Disposition": `attachment; filename="vai-${audit.id}.json"`, "Cache-Control": "no-store",
+          "Content-Type": "application/json", "Content-Disposition": `attachment; filename="lighthouse-${audit.id}.json"`, "Cache-Control": "no-store",
         } });
       }
       if (parts[3] === "events" && request.method === "GET") {

@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "visual-attention-insights",
+      "name": "lighthouse",
       "dependencies": {
         "playwright": "^1.65.0",
         "sharp": "^0.34.5",

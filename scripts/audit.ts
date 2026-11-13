@@ -10,12 +10,13 @@ import type { Audit } from "../src/types";
 
 const { values, positionals } = parseArgs({ args: Bun.argv.slice(2), allowPositionals: true, options: {
   device: { type: "string", default: "desktop" }, analyzer: { type: "string" },
+  network: { type: "string", default: "public" },
   duration: { type: "string", default: "5000" }, interval: { type: "string", default: "500" },
   "top-n": { type: "string", default: "3" }, selector: { type: "string" },
   "window-flag": { type: "string" }, "proxy-dns": { type: "boolean" }, help: { type: "boolean" },
 } });
 if (values.help || positionals.length !== 1) {
-  console.log("Usage: bun run audit <https://website> [--device mobile] [--analyzer jev|heuristic] [--duration 5000] [--interval 500] [--top-n 3] [--selector '#ready' | --window-flag appReady] [--proxy-dns]");
+  console.log("Usage: bun run audit <website> [--device desktop|mobile] [--network public|local] [--analyzer jev|heuristic] [--duration 5000] [--interval 500] [--top-n 3] [--selector '#ready' | --window-flag appReady] [--proxy-dns]");
   process.exit(values.help ? 0 : 1);
 }
 if (values["proxy-dns"]) process.env.VAI_TRUST_FAKE_IP_DNS = "1";
@@ -24,7 +25,7 @@ let ownership: Awaited<ReturnType<typeof acquireOwnership>> | undefined;
 const store = new AuditStore(resolve(process.env.DATA_DIR ?? `${homedir()}/Downloads/lighthouse-vai/audits`));
 try {
   if (values.selector !== undefined && values["window-flag"] !== undefined) throw new Error("Choose one ready condition.");
-  const config = parseConfig({ url: positionals[0], device: values.device,
+  const config = parseConfig({ url: positionals[0], device: values.device, network: values.network,
     ...(values.analyzer ? { analyzer: values.analyzer } : {}), durationMs: Number(values.duration),
     intervalMs: Number(values.interval), topN: Number(values["top-n"]),
     ready: values.selector !== undefined ? { type: "selector", selector: values.selector } : values["window-flag"] !== undefined ? { type: "window-flag", name: values["window-flag"] } : { type: "timeout" },
