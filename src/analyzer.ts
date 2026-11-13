@@ -1,9 +1,10 @@
 import { join } from "node:path";
+import { TemporalAttention } from "./attention";
 import { scoreWithJev, type JevOptions } from "./jev";
 import { aggregateReport } from "./metrics";
 import { domSourceMatch, resolveDomSource } from "./dom-source";
 import { detectChanges, detailPatches, intersectionOverUnion, readRaster, type Raster } from "./visual-diff";
-import type { AttentionLabel, AuditConfig, Box, CaptureResult, ProgressCallback, Region, SampleFrame } from "./types";
+import type { AttentionLabel, AuditConfig, Box, CaptureResult, CaptureEvent, ProgressCallback, Region, SampleFrame } from "./types";
 
 const MAX_FRAMES = 8;
 
@@ -63,9 +64,9 @@ function contrast(box: Box, raster: Raster): number {
   return Math.max(0, ...high.map((value, channel) => value - low[channel]));
 }
 
-export function selectRegions(frame: SampleFrame, raster: Raster): Region[] {
+export function selectRegions(frame: SampleFrame, raster: Raster, tracker?: TemporalAttention, events: CaptureEvent[] = []): Region[] {
   const dom: Region[] = [], patches: Region[] = [];
-  const patch = (box: Box, parent?: Region): Region => ({ id: `patch-${parent?.id ?? "viewport"}-${Math.round(box.x / 16)}-${Math.round(box.y / 16)}`, type: "visual-region", kind: "image-patch", name: parent ? `${parent.name.slice(0, 48)} detail` : "Image detail", parentId: parent?.id, bbox: box });
+  const patch = (box: Box, parent?: Region): Region => ({ id: `patch-${parent?.id ?? "viewport"}-${Math.round((box.x - (parent?.bbox.x ?? 0)) / 16)}-${Math.round((box.y - (parent?.bbox.y ?? 0)) / 16)}`, type: "visual-region", kind: "image-patch", name: parent ? `${parent.name.slice(0, 48)} detail` : "Image detail", parentId: parent?.id, bbox: box });
   for (const region of frame.regions.filter(item => item.type === "dom")) {
     const bbox = clip(region.bbox, frame); if (!bbox) continue;
     const kind = region.kind ?? (/^(h[1-6]|p|span|a)$/i.test(region.tag ?? "") ? "text" : /^(button|input|select)$/i.test(region.tag ?? "") ? "control" : /^(img|svg|canvas|video)$/i.test(region.tag ?? "") ? "media" : "surface");
@@ -81,7 +82,18 @@ export function selectRegions(frame: SampleFrame, raster: Raster): Region[] {
   patches.push(...detailPatches(raster).map(box => patch(box)));
   const changes: Region[] = (frame.changes ?? []).filter(change => change.bbox.width * change.bbox.height <= 4096)
     .sort((a, b) => b.meanDelta / Math.sqrt(Math.max(1, b.changedPixels)) - a.meanDelta / Math.sqrt(Math.max(1, a.changedPixels)))
-    .map(change => ({ id: change.id, type: "visual-region", kind: "pixel-change", name: "Local visual change", bbox: { ...change.bbox } }));
+    .slice(0, 24)
+    .map(change => {
+      const parent = frame.regions.filter(region => region.type === "dom" &&
+        Math.max(0, Math.min(region.bbox.x + region.bbox.width, change.bbox.x + change.bbox.width) - Math.max(region.bbox.x, change.bbox.x))
+        * Math.max(0, Math.min(region.bbox.y + region.bbox.height, change.bbox.y + change.bbox.height) - Math.max(region.bbox.y, change.bbox.y))
+        >= change.bbox.width * change.bbox.height * 0.8)
+        .sort((a, b) => a.bbox.width * a.bbox.height - b.bbox.width * b.bbox.height)[0];
+      return { id: change.id, type: "visual-region", kind: "pixel-change", name: parent ? `${parent.name.slice(0, 48)} change` : "Local visual change", parentId: parent?.id, bbox: { ...change.bbox } };
+    });
+  for (const region of tracker?.retainedPixels(frame, raster) ?? []) {
+    if (!changes.some(change => change.id === region.id || intersectionOverUnion(change.bbox, region.bbox) > 0.7)) changes.push(region);
+  }
   const priority = (region: Region) => (region.kind === "control" ? 3 : region.kind === "text" ? 2.5 : 1)
     + contrast(region.bbox, raster) / 128 + Math.min(1.5, region.bbox.height / 56)
     + (/^h[1-3]$/i.test(region.tag ?? "") ? 1.25 : 0);
@@ -91,21 +103,37 @@ export function selectRegions(frame: SampleFrame, raster: Raster): Region[] {
   const preferred = [dom.find(region => region.kind === "text"), dom.find(region => region.kind === "control"), ...dom]
     .filter((region): region is Region => !!region)
     .filter((region, index, all) => all.findIndex(item => item.id === region.id) === index);
+  const pool = [...dom, ...patches, ...changes];
+  const hadPrevious = tracker?.hasPrevious;
+  tracker?.observe(frame, pool, raster, events);
   const selected: Region[] = [];
+  const duplicate = (a: Region, b: Region) => {
+    if (a.id === b.id || intersectionOverUnion(a.bbox, b.bbox) > 0.7) return true;
+    if (a.type !== "visual-region" || b.type !== "visual-region" || (a.parentId && b.parentId && a.parentId !== b.parentId)) return false;
+    const area = Math.max(0, Math.min(a.bbox.x + a.bbox.width, b.bbox.x + b.bbox.width) - Math.max(a.bbox.x, b.bbox.x))
+      * Math.max(0, Math.min(a.bbox.y + a.bbox.height, b.bbox.y + b.bbox.height) - Math.max(a.bbox.y, b.bbox.y));
+    return area / Math.min(a.bbox.width * a.bbox.height, b.bbox.width * b.bbox.height) > 0.85;
+  };
   const add = (region: Region) => {
-    if (selected.length < 8 && !selected.some(item => item.id === region.id || intersectionOverUnion(item.bbox, region.bbox) > 0.7)) selected.push(region);
+    if (selected.length < 8 && !selected.some(item => duplicate(item, region))) selected.push(region);
   };
   changes.slice(0, 2).forEach(add);
-  preferred.slice(0, 4).forEach(add);
+  preferred.slice(0, 2).forEach(add);
+  const renewed = hadPrevious ? pool.filter(region => tracker!.evidence(region.id).length > 0)
+    .sort((a, b) => tracker!.evidence(b.id).length - tracker!.evidence(a.id).length) : [];
+  renewed.filter(region => !selected.some(item => duplicate(item, region))).slice(0, 1).forEach(add);
+  const retained = tracker ? pool.filter(region => Number.isFinite(tracker.activeRank(region.id)))
+    .sort((a, b) => tracker.activeRank(a.id) - tracker.activeRank(b.id)) : [];
+  retained.filter(region => !selected.some(item => duplicate(item, region))).slice(0, 2).forEach(add);
   patches.slice(0, 2).forEach(add);
-  [...preferred.slice(4), ...changes.slice(2), ...patches.slice(2)].forEach(add);
+  [...renewed, ...preferred.slice(2), ...changes.slice(2), ...patches.slice(2)].forEach(add);
   return selected.map(region => ({ ...region, domSource: domSourceMatch(resolveDomSource(frame, region)) }));
 }
 
 function heuristicLabels(frame: SampleFrame, candidates: Region[], raster: Raster): AttentionLabel[] {
   return candidates.map(region => {
     const detail = contrast(region.bbox, raster) / 255;
-    const change = frame.changes?.find(item => item.id === region.id);
+    const change = region.kind === "pixel-change" ? frame.changes?.find(item => intersectionOverUnion(item.bbox, region.bbox) > 0.7) : undefined;
     const score = Math.min(4, 1 + detail * 2 + (change ? change.meanDelta / 255 : region.kind === "control" ? 0.5 : 0));
     return { frameId: frame.id, regionId: region.id, name: region.name, type: region.type, bbox: { ...region.bbox }, candidateBbox: { ...region.bbox }, localization: "candidate", score, reason: change ? "motion" : "contrast", source: "heuristic" };
   });
@@ -132,32 +160,34 @@ export async function analyzeCapture(capture: CaptureResult, config: AuditConfig
   }
   const selected = selectFrames(capture.frames);
   const models = new Set<string>(), warnings = new Set<string>();
+  const tracker = new TemporalAttention();
+  let sampledRaster: Raster | undefined;
   for (let i = 0; i < selected.length; i++) {
     const frame = selected[i];
     onProgress(`Analyzing sample ${i + 1}/${selected.length} at ${Math.round(frame.timestampMs)} ms`);
     // Read only selected frames again; retaining full-resolution rasters for
     // every recorded frame would make long mobile/desktop audits memory-heavy.
     const raster = await readRaster(join(outputDir, frame.screenshot), frame);
-    const candidates = selectRegions(frame, raster);
-    const previous = capture.frames[capture.frames.indexOf(frame) - 1];
+    const previous = selected[i - 1];
+    const sampleChanges = sampledRaster ? detectChanges(sampledRaster, raster).regions : [];
+    const sampledFrame = { ...frame, changes: sampleChanges };
+    const candidates = selectRegions(sampledFrame, raster, tracker, capture.events);
     frame.regions = [...frame.regions.filter(region => region.type === "dom"), ...candidates.filter(region => region.type === "visual-region")];
     let labels: AttentionLabel[];
     if (config.analyzer === "jev" && candidates.length) {
       const result = await scoreWithJev(frame, candidates, previous, outputDir, { ...options, refineLimit: options.refineLimit ?? config.topN });
       labels = result.labels; models.add(result.model); result.warnings.forEach(warning => warnings.add(warning));
-    } else labels = config.analyzer === "heuristic" ? heuristicLabels(frame, candidates, raster) : [];
-    const ranked = labels.sort((a, b) => b.score - a.score || a.regionId.localeCompare(b.regionId));
-    frame.labels = [];
-    for (const label of ranked) {
-      if (frame.labels.length < config.topN && !frame.labels.some(other => intersectionOverUnion(other.bbox, label.bbox) > 0.7)) frame.labels.push(label);
-    }
+    } else labels = config.analyzer === "heuristic" ? heuristicLabels(sampledFrame, candidates, raster) : [];
+    frame.labels = tracker.rank(labels, config.topN);
     frame.analysis = "analyzed";
+    sampledRaster = raster;
   }
   capture.events.sort((a, b) => a.timestampMs - b.timestampMs);
   const model = config.analyzer === "heuristic" ? "Local visual heuristic (not Jev)" : [...models].join(", ") || "Jev not called: no visible candidates";
   const report = aggregateReport(capture, selected, model);
   report.notes.push("Every recorded frame retains local RGB changes measured at up to 1024 pixels per side (12/255 channel threshold), even when not selected for Jev. Dense changes are grouped into bounded local regions.");
   report.notes.push("Prominence scores describe candidateBbox in the original viewport. Jev Box localizes a feature within it; that feature is not independently rescored. Jev Box uses zoomed crops and a presence/confidence gate of 0.5; this application threshold is experimental. Candidate bounds are retained when refinement is unavailable or unsupported.");
+  report.notes.push("Top N ranks active attention (raw prominence × elapsed-time decay). Unchanged candidates have a 2-second half-life; measured pixel or geometry changes renew attention. DOM signatures classify visible changes. Evidence compares consecutive analyzed samples; running animation alone does not imply visible motion. Candidate history is bounded to 256 regions.");
   report.notes.push(...warnings);
   if (config.analyzer === "heuristic") report.notes.unshift("Heuristic mode ranks local pixel contrast and changes without interpreting content or calling Jev.");
   return report;
