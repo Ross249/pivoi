@@ -11,7 +11,11 @@ const store = new AuditStore(resolve(process.env.DATA_DIR ?? `${homedir()}/Downl
 const ownership = await acquireOwnership(store.directory);
 try {
   await store.init();
-  const api = createApi(store, { capture: capturePage, analyze: analyzeCapture });
+  const blockedLoopbackPorts: number[] = [];
+  const api = createApi(store, {
+    capture: (config, directory, progress) => capturePage(config, directory, progress, { blockedLoopbackPorts }),
+    analyze: analyzeCapture,
+  }, { blockedLoopbackPorts });
   const server = Bun.serve({
   hostname: "127.0.0.1",
   port: Number(process.env.PORT ?? 3000),
@@ -20,6 +24,7 @@ try {
   routes: { "/": homepage },
   fetch: api,
   });
+  blockedLoopbackPorts.push(server.port!);
   let shuttingDown = false;
   const shutdown = async () => {
     if (shuttingDown) return;
@@ -30,6 +35,6 @@ try {
   };
   process.once("SIGINT", () => { void shutdown(); });
   process.once("SIGTERM", () => { void shutdown(); });
-  console.log(`Visual Attention Insights: ${server.url}`);
+  console.log(`lighthouse: ${server.url}`);
   console.log(`Reports: ${store.directory}`);
 } catch (error) { await ownership.release(); throw error; }
