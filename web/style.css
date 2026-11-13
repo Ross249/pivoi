@@ -932,9 +932,10 @@ select, .advanced select {
 .frame-well { border: 0; }
 .frame-stage, .frame-stage img { max-height: 40rem; }
 .frame-stage.annotating .change-box { pointer-events: none; }
-.focus-box { border-width: 1px; background: transparent; }
+.focus-box { border-width: 1px; background: transparent; opacity: var(--focus-opacity, 1); }
 .focus-box.candidate-box { border-style: dashed; }
 .focus-box:hover, .focus-box.selected { border-width: 2px; background: color-mix(in srgb, var(--label-color) 6%, transparent); }
+.focus-box:hover, .focus-box.selected, .focus-box:focus-visible { opacity: 1; }
 .focus-box .label-badge { padding: var(--shell-space-1); min-width: var(--shell-space-4); font-size: var(--shell-text-small); }
 .change-box { position: absolute; border: 2px solid #ae4b8f; outline: 1px solid #ffffffb3; background: transparent; pointer-events: auto; padding: 0; min-width: 2px; min-height: 2px; }
 .change-box:hover, .change-box.selected { border-color: #7d2864; background: #ae4b8f33; outline-width: 2px; z-index: 4; }
