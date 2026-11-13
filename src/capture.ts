@@ -40,6 +40,10 @@ export async function capturePage(config: AuditConfig, outputDir: string, onProg
   const deviceProfile = { name: config.device === "mobile" ? "Pixel 7 (CSS pixels)" : "Desktop Chrome (1440×900)",
     userAgent: preset.userAgent, isMobile: preset.isMobile, hasTouch: preset.hasTouch, deviceScaleFactor: 1 };
   const frames: SampleFrame[] = [], events: CaptureEvent[] = [];
+  // The minimum cadence bounds a four-minute run to at most 2,402 frames.
+  // A fixed frame limit must not end a longer observation window early.
+  const minCaptureGapMs = 100;
+  const maxFrames = Math.min(2402, Math.ceil(config.durationMs / minCaptureGapMs) + 2);
   const warnings = new Set<string>([
     "Cold start means a fresh browser context with cache disabled; the target server is not restarted.",
     "Screenshots and DOM boxes are sampled sequentially, not atomically. Recording adds overhead; timestamps reflect actual capture times.",
@@ -50,7 +54,8 @@ export async function capturePage(config: AuditConfig, outputDir: string, onProg
   let eventLimitReached = false;
   let navigationError: string | undefined;
   let httpStatus: number | undefined;
-  const proxy = await startEgressProxy(() => warnings.add("A redirect or network connection outside the chosen network mode, to the audit server, or using an unsupported protocol was blocked."), policy);
+  const proxy = await startEgressProxy(() => warnings.add("A redirect or network connection outside the chosen network mode, to the audit server, or using an unsupported protocol was blocked."), policy,
+    { idleTimeoutMs: Math.max(20_000, config.durationMs + 5000) });
   let browser: Browser | undefined;
   try {
     browser = await chromium.launch({ headless: true, timeout: 20_000,
@@ -147,13 +152,13 @@ export async function capturePage(config: AuditConfig, outputDir: string, onProg
       }
       onProgress(`Recorded ${frames.length} frames · ${(timestampMs / 1000).toFixed(1)}s`);
     };
-    while (Date.now() < deadline && !readyReached && frames.length < 160) {
-      const delay = Math.max(0, Math.min(nextIntervalAt - Date.now(), deadline - Date.now()));
+    while (Date.now() < deadline && !readyReached && frames.length < maxFrames) {
+      const delay = Math.max(0, lastCaptureAt + minCaptureGapMs - Date.now(), Math.min(nextIntervalAt - Date.now(), deadline - Date.now()));
       await new Promise<void>(resolve => {
         const timer = setTimeout(() => { wake = undefined; resolve(); }, delay);
         wake = () => {
           // Events can add samples, but cap capture pressure at 10 frames/sec.
-          if (Date.now() - lastCaptureAt < 100) return;
+          if (Date.now() - lastCaptureAt < minCaptureGapMs) return;
           clearTimeout(timer); wake = undefined; resolve();
         };
       });
@@ -172,7 +177,7 @@ export async function capturePage(config: AuditConfig, outputDir: string, onProg
     }
     if (navigationError) warnings.add(`Navigation did not finish normally: ${navigationError.split("\n")[0]}`);
     if (eventLimitReached) warnings.add("Event recording reached the 3,000 event limit.");
-    if (frames.length >= 160) warnings.add("Recording reached the 160 frame limit.");
+    if (frames.length >= maxFrames) warnings.add(`Recording reached the ${maxFrames} frame limit.`);
     let pageTitle = "";
     try {
       const title = await cdp.send("Runtime.evaluate", { expression: "document.title", returnByValue: true }, { timeout: 1000 });

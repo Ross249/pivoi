@@ -5,7 +5,8 @@ import { resolveTarget, type TargetPolicy } from "./security";
 
 /** Browser-level routing skips redirect hops. This proxy validates and pins each
  * network destination while preserving HTTP streams and encrypted TLS tunnels. */
-export async function startEgressProxy(onBlocked: () => void = () => {}, policy: TargetPolicy = {}) {
+export async function startEgressProxy(onBlocked: () => void = () => {}, policy: TargetPolicy = {}, options: { idleTimeoutMs?: number } = {}) {
+  const idleTimeoutMs = options.idleTimeoutMs ?? 20_000;
   const sockets = new Set<Duplex>();
   let closed = false;
   const track = <T extends Duplex>(socket: T): T => {
@@ -74,7 +75,7 @@ export async function startEgressProxy(onBlocked: () => void = () => {}, policy:
     delete headers["proxy-connection"];
     delete headers["proxy-authorization"];
     const upstream = request({ hostname: target.address, port: Number(target.url.port) || 80,
-      createConnection: () => socket, path: target.url.pathname + target.url.search, method: incoming.method, headers, timeout: 20_000 }, remote => {
+      createConnection: () => socket, path: target.url.pathname + target.url.search, method: incoming.method, headers, timeout: idleTimeoutMs }, remote => {
       response.writeHead(remote.statusCode ?? 502, remote.headers);
       remote.pipe(response);
       remote.on("error", () => response.destroy());
@@ -96,7 +97,7 @@ export async function startEgressProxy(onBlocked: () => void = () => {}, policy:
     if (client.destroyed) return;
     const remote = await connectPinned(target.addresses, Number(target.url.port) || 443, client);
     if (client.destroyed) { remote.destroy(); return; }
-    remote.setTimeout(20_000, () => remote.destroy());
+    remote.setTimeout(idleTimeoutMs, () => remote.destroy());
     client.write("HTTP/1.1 200 Connection Established\r\n\r\n");
     if (head.length) remote.write(head);
     client.pipe(remote);
@@ -119,7 +120,7 @@ export async function startEgressProxy(onBlocked: () => void = () => {}, policy:
     delete headers["proxy-connection"];
     delete headers["proxy-authorization"];
     const upstream = request({ hostname: target.address, port: Number(target.url.port) || 80,
-      createConnection: () => socket, path: target.url.pathname + target.url.search, method: "GET", headers, timeout: 20_000 });
+      createConnection: () => socket, path: target.url.pathname + target.url.search, method: "GET", headers, timeout: idleTimeoutMs });
     upstream.on("socket", track);
     upstream.on("timeout", () => upstream.destroy());
     upstream.on("error", () => client.destroy());
@@ -154,7 +155,7 @@ export async function startEgressProxy(onBlocked: () => void = () => {}, policy:
   server.maxConnections = 256;
   server.on("connection", socket => {
     track(socket);
-    (socket as Socket).setTimeout(20_000, () => socket.destroy());
+    (socket as Socket).setTimeout(idleTimeoutMs, () => socket.destroy());
   });
   server.on("connect", (incoming, client, head) => {
     void tunnel(incoming, client, head).catch(() => client.destroy());

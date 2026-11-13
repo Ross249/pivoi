@@ -15,7 +15,7 @@ export function parseConfig(input: unknown): AuditConfig {
   if (!["desktop", "mobile"].includes(value.device)) throw new Error("Device must be desktop or mobile.");
   if (!["jev", "heuristic"].includes(value.analyzer)) throw new Error("Analyzer must be jev or heuristic.");
   if (value.analyzer === "jev" && !process.env.JEV_API_KEY) throw new Error("Set JEV_API_KEY in .env to use Jev, or select heuristic preview.");
-  if (!Number.isInteger(value.durationMs) || value.durationMs < 1000 || value.durationMs > 15000) throw new Error("Observation duration must be between 1000 and 15000 ms.");
+  if (!Number.isInteger(value.durationMs) || value.durationMs < 1000 || value.durationMs > 240000) throw new Error("Observation duration must be between 1 second and 4 minutes.");
   if (![100, 250, 500, 1000].includes(value.intervalMs)) throw new Error("Sampling interval must be 100, 250, 500 or 1000 ms.");
   if (!Number.isInteger(value.topN) || value.topN < 1 || value.topN > 10) throw new Error("Top N must be between 1 and 10.");
   if (!value.ready || typeof value.ready !== "object") throw new Error("Choose a valid ready condition.");
