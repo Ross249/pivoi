@@ -35,7 +35,7 @@ export function parsePublicUrl(input: string): URL {
   return url;
 }
 
-export async function assertPublicUrl(input: string): Promise<URL> {
+export async function resolvePublicTarget(input: string): Promise<{ url: URL; address: string }> {
   const url = parsePublicUrl(input);
   const host = url.hostname.replace(/^\[|\]$/g, "");
   const records = isIP(host) ? [{ address: host }] : await Promise.race([
@@ -46,12 +46,16 @@ export async function assertPublicUrl(input: string): Promise<URL> {
     // Explicit compatibility with local proxy fake-IP DNS. Validate the real public
     // destination independently; raw benchmark/private IP URLs never reach here.
     await verifyPublicDns(host);
-    return url;
+    return { url, address: records[0].address };
   }
   if (!records.length || records.some(record => !isPublicAddress(record.address))) {
     throw new Error("Website resolves to a private or reserved network address.");
   }
-  return url;
+  return { url, address: records[0].address };
+}
+
+export async function assertPublicUrl(input: string): Promise<URL> {
+  return (await resolvePublicTarget(input)).url;
 }
 
 const dnsChecks = new Map<string, { expires: number; result: Promise<void> }>();
