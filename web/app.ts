@@ -73,8 +73,8 @@ function screenshot(audit: Audit, frame: SampleFrame): string {
 
 function updateMethodNote(): void {
   $("method-note").textContent = field("analyzer").value === "jev"
-    ? "Jev analyzes a bounded selection of captured frames. Screenshots and candidate regions are sent to Jev; prominence ratings are experimental."
-    : "Heuristic mode uses local geometry only. It does not call Jev and is not an AI prediction of human attention.";
+    ? "Jev sends selected screenshots and region metadata to TypeSafe's API."
+    : "Local geometry only. No screenshots are sent to Jev.";
 }
 
 function updateReadyField(): void {
@@ -153,7 +153,6 @@ function receiveAudit(audit: Audit): void {
   const showReport = Boolean(audit.capture?.frames.length) && !running;
   document.body.classList.toggle("has-report", showReport);
   $("report").hidden = !showReport;
-  $("how-it-works").hidden = showReport;
   if (showReport) renderReport(audit);
   if (!running) void loadRecent();
 }
@@ -205,7 +204,8 @@ async function openAudit(id: string, changeLocation = true): Promise<void> {
 
 function metric(label: string, value: string, foot: string): HTMLElement {
   const node = element("div", "metric");
-  node.append(element("p", "metric-label", label), element("p", "metric-value", value), element("p", "metric-foot", foot));
+  node.append(element("p", "metric-label", label), element("p", "metric-value", value));
+  if (foot) node.append(element("p", "metric-foot", foot));
   return node;
 }
 
@@ -215,16 +215,13 @@ function renderReport(audit: Audit): void {
   $("report-domain").textContent = domain(capture.finalUrl || audit.config.url);
   $("report-meta").textContent = `${audit.config.device === "mobile" ? "Mobile" : "Desktop"} · ${capture.viewport.width} × ${capture.viewport.height} · ${audit.config.analyzer === "jev" ? "Jev visual model" : "Local heuristic"} · ${new Date(audit.createdAt).toLocaleString()}`;
   $<HTMLAnchorElement>("export").href = `/api/audits/${encodeURIComponent(audit.id)}/report`;
-  const warnings = [...capture.warnings];
-  if (audit.config.analyzer === "heuristic") warnings.unshift("Heuristic analysis: these labels are generated locally without Jev.");
-  if (audit.status === "failed") warnings.unshift("Partial capture. Analysis did not complete.");
-  $("report-warning").textContent = warnings.join(" ");
-  $("report-warning").hidden = !warnings.length;
+  $("report-warning").textContent = "Partial report · Analysis failed.";
+  $("report-warning").hidden = audit.status !== "failed";
   $("metrics").replaceChildren(
     metric("Observation window", seconds(capture.durationMs), `${capture.frames.length} CAPTURED FRAMES`),
-    metric("Analyzed frames", String(report?.analyzedFrames ?? 0), `${audit.config.analyzer === "jev" ? "JEV" : "HEURISTIC"} · TOP ${audit.config.topN} REGIONS`),
-    metric("Cumulative layout shift", report ? report.cls.toFixed(3) : "—", "MEASURED · SESSION WINDOW CLS"),
-    metric("First contentful paint", seconds(report?.fcpMs), report?.lcpMs === undefined ? "BROWSER PERFORMANCE TIMING" : `LCP ${seconds(report.lcpMs)}`),
+    metric("Analyzed frames", String(report?.analyzedFrames ?? 0), `TOP ${audit.config.topN} REGIONS`),
+    metric("Cumulative layout shift", report ? report.cls.toFixed(3) : "—", ""),
+    metric("First contentful paint", seconds(report?.fcpMs), report?.lcpMs === undefined ? "" : `LCP ${seconds(report.lcpMs)}`),
   );
   const filmstrip = $("filmstrip");
   filmstrip.replaceChildren();
@@ -245,7 +242,13 @@ function renderReport(audit: Audit): void {
   $("capture-end").textContent = capture.readyReached ? "Ready condition reached" : `Observation ended · ${seconds(capture.durationMs)}`;
   renderTimelines(audit);
   renderDiagnostics(audit);
-  $("report-notes").replaceChildren(...(report?.notes ?? []).map(note => element("li", "", note)));
+  const notes = new Set([
+    ...capture.warnings,
+    ...(report?.notes ?? []),
+    "CLS is the maximum session-window layout shift during this capture. FCP and LCP are browser-observed paint timings.",
+  ]);
+  if (audit.config.analyzer === "heuristic") notes.add("Heuristic labels use local geometry, without Jev.");
+  $("report-notes").replaceChildren(...[...notes].map(note => element("li", "", note)));
   if (report?.model) $("report-notes").append(element("li", "", `Analysis model: ${report.model}`));
   selectFrame(frameIndex);
 }
@@ -288,10 +291,14 @@ function renderFrameDetails(frame: SampleFrame): void {
     button.classList.toggle("selected", selectedRegion === label.regionId);
     button.style.setProperty("--label-color", color(label.regionId));
     const name = element("span", "label-name", label.name);
-    name.append(element("small", "label-reason", `${label.reason} · ${label.source}`));
+    name.append(element("small", "label-reason", label.reason));
     button.append(element("span", "rank-dot", String(index + 1)), name, element("span", "score", `${Number(label.score.toFixed(1))}/4`));
     const region = frame.regions.find(candidate => candidate.id === label.regionId);
-    if (region?.selector) button.append(element("span", "label-selector", region.selector));
+    if (region?.selector) {
+      button.title = region.selector;
+      button.setAttribute("aria-expanded", String(selectedRegion === label.regionId));
+      if (selectedRegion === label.regionId) button.append(element("span", "label-selector", region.selector));
+    }
     button.addEventListener("click", () => { selectedRegion = label.regionId; renderFrameDetails(frame); renderOverlay(frame); });
     labels.append(button);
   }
@@ -304,12 +311,16 @@ function renderFrameDetails(frame: SampleFrame): void {
   $("frame-events").replaceChildren(...events.map(event => {
     const node = element("div", "event-item");
     node.append(element("strong", "", `${event.type.replaceAll("-", " ")} · ${seconds(event.timestampMs)}`));
-    if (event.detail) node.append(element("span", "", event.detail));
-    else if (event.value !== undefined) node.append(element("span", "", `Value ${event.value.toFixed(4)}`));
+    if (event.detail) node.title = event.detail;
+    if (event.value !== undefined) node.append(element("span", "", event.value.toFixed(4)));
     return node;
   }));
   if (!events.length) $("frame-events").append(element("p", "empty-copy", "No recorded events associated with this frame."));
-  if (frame.visualChange !== undefined) $("frame-events").append(element("div", "event-item", `Pixel change · ${(frame.visualChange * 100).toFixed(1)}% from the previous captured frame`));
+  if (frame.visualChange !== undefined) {
+    const change = element("div", "event-item", `Pixel change · ${(frame.visualChange * 100).toFixed(1)}%`);
+    change.title = "Difference from the previous captured frame";
+    $("frame-events").append(change);
+  }
   renderHumanMarks(frame);
 }
 

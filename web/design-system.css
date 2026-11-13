@@ -1,0 +1,201 @@
+/* Local reference snapshot: ui_ux_gallery/styles/design-system.css (2026-11-13).
+   Kept in this repository; no runtime dependency on the gallery checkout. */
+@import './tokens.css';
+
+/* Gallery semantic tokens. Demo-specific styles stay with their project. */
+:root {
+  --shell-background: var(--shell-color-neutral-100);
+  --shell-foreground: var(--shell-color-neutral-700);
+  --shell-muted: var(--shell-color-neutral-500);
+  --shell-line: var(--shell-color-neutral-300);
+  --shell-hover: var(--shell-color-neutral-150);
+  --shell-focus: var(--shell-color-indigo-600);
+  --shell-shadow-color: color-mix(in srgb, var(--shell-color-black) 25%, transparent);
+  --shell-font: var(--font-gothic-a1), sans-serif;
+
+  --shell-text-small: 0.75rem;
+  --shell-text-meta: 0.875rem;
+  --shell-text-body: 1rem;
+  --shell-text-social: var(--shell-text-body);
+  --shell-text-list: 1.125rem;
+  --shell-text-title: clamp(1.25rem, 1.6vw, 1.5rem);
+  --shell-max-width: 60rem;
+  --shell-page-gutter: var(--shell-space-6);
+  --shell-control-size: var(--shell-space-11);
+  --shell-control-inset-block: var(--shell-space-3);
+  --shell-control-segment-height: var(--shell-space-9);
+  --shell-page-inset: calc(var(--shell-control-size) + 2 * var(--shell-control-inset-block));
+  --shell-column-gap: var(--shell-space-8);
+  --shell-frame-inset: var(--shell-space-2);
+  --shell-social-row-height: var(--shell-space-7);
+  --shell-list-row-height: var(--shell-space-16);
+  --shell-category-row-height: calc(var(--shell-space-16) + var(--shell-space-6));
+  --shell-preview-width: 22rem;
+  --shell-preview-edge: var(--shell-space-4);
+  --shell-preview-offset: var(--shell-space-6);
+  --shell-preview-shadow: 0 var(--shell-space-4) var(--shell-space-12) calc(-1 * var(--shell-space-4)) var(--shell-shadow-color);
+  --shell-image-ratio: 16 / 10;
+  --shell-border-width: 1px;
+  --shell-focus-width: 2px;
+  --shell-focus-offset: calc(var(--shell-space-1) + var(--shell-border-width));
+  --shell-control-frame-inset: calc(var(--shell-space-1) - var(--shell-border-width));
+}
+
+/* Centered containers follow the reference's desktop, tablet and phone widths. */
+@media (min-width: 1280px) {
+  :root {
+    --shell-max-width: 67.5rem;
+    --shell-page-gutter: var(--shell-space-0);
+  }
+}
+
+@media (min-width: 1600px) {
+  :root { --shell-max-width: 75rem; }
+}
+
+@media (min-width: 1920px) {
+  :root { --shell-max-width: 80rem; }
+}
+
+@media (max-width: 700px) {
+  :root {
+    --shell-max-width: none;
+    --shell-page-gutter: var(--shell-space-4);
+    --shell-page-inset: var(--shell-space-6);
+    --shell-category-row-height: calc(var(--shell-space-16) + var(--shell-space-3));
+  }
+}
+
+.dark {
+  --shell-background: var(--shell-color-neutral-900);
+  --shell-foreground: var(--shell-color-neutral-200);
+  --shell-muted: var(--shell-color-neutral-400);
+  --shell-line: var(--shell-color-neutral-600);
+  --shell-hover: var(--shell-color-neutral-800);
+  --shell-focus: var(--shell-color-indigo-300);
+}
+
+/* Shared primitives: deliberately square, quiet, and usable on demo pages. */
+html:has(.shell-controls) {
+  scrollbar-gutter: stable;
+}
+
+.shell-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  max-width: var(--shell-max-width);
+  margin-inline: auto;
+  padding: var(--shell-control-inset-block) var(--shell-page-gutter);
+}
+
+.shell-icon-button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--shell-control-size);
+  height: var(--shell-control-size);
+  padding: 0;
+  border: var(--shell-border-width) solid var(--shell-line);
+  border-radius: 0;
+  background: var(--shell-background);
+  color: var(--shell-foreground);
+  cursor: pointer;
+}
+
+.shell-icon-button:hover {
+  border-color: var(--shell-foreground);
+  background: var(--shell-hover);
+}
+
+.shell-icon-button svg {
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
+.shell-text-link {
+  color: var(--shell-muted);
+  text-decoration: underline;
+  text-decoration-thickness: var(--shell-border-width);
+  text-underline-offset: 0.22em;
+}
+
+.shell-text-link:is(:hover, :focus-visible) {
+  color: var(--shell-foreground);
+}
+
+.shell-text-link:hover {
+  text-decoration-line: none;
+}
+
+.shell-icon-button:focus-visible,
+.theme-switcher button:focus-visible,
+.shell-text-link:focus-visible,
+.gallery-home :focus-visible {
+  outline: var(--shell-focus-width) solid var(--shell-focus);
+  outline-offset: var(--shell-focus-offset);
+}
+
+.theme-switcher {
+  display: inline-grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0;
+  padding: var(--shell-control-frame-inset);
+  border: var(--shell-border-width) solid var(--shell-line);
+  border-radius: 0;
+  background: var(--shell-background);
+  font-family: var(--shell-font);
+}
+
+.theme-switcher button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--shell-control-segment-height);
+  padding: var(--shell-space-2) var(--shell-space-3);
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--shell-foreground);
+  font-size: var(--shell-text-small);
+  font-weight: 400;
+  line-height: 1;
+  letter-spacing: 0.03em;
+  cursor: pointer;
+}
+
+.theme-switcher-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.65em;
+}
+
+.theme-switcher-label > span {
+  line-height: 1cap;
+}
+
+.theme-switcher svg {
+  flex: none;
+  width: 1cap;
+  height: 1cap;
+}
+
+.theme-switcher button[data-theme='light'],
+.dark .theme-switcher button[data-theme='dark'] {
+  background: var(--shell-foreground);
+  color: var(--shell-background);
+}
+
+.dark .theme-switcher button[data-theme='light'] {
+  background: transparent;
+  color: var(--shell-foreground);
+}
+
+@media (max-width: 380px) {
+  .theme-switcher button {
+    padding-inline: var(--shell-space-2);
+    font-size: 0.625rem;
+  }
+}
