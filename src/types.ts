@@ -63,7 +63,7 @@ export interface AttentionLabel {
   localizationConfidence?: number;
   candidateBbox?: Box;
   tracking?: { mode: "held"; sourceFrameId: string; sourceTimestampMs: number };
-  attention?: { score: number; decay: number; unchangedMs: number; evidence: AttentionEvidence[] };
+  attention?: { score: number; decay: number; unchangedMs: number; evidence: AttentionEvidence[]; selection?: "feature-coverage" };
 }
 export interface VisualChangeRegion {
   id: string;
