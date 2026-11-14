@@ -61,6 +61,45 @@ test("replacement DOM identity starts fresh even at the same coordinates", () =>
   expect(next.attention?.decay).toBe(1);
 });
 
+test("remounted active DOM scores migrate once and origin invalidation survives two replacements", () => {
+  const tracker = new TemporalAttention(), image = raster();
+  paint(image, 15, 15, [255, 255, 255]);
+  const original = { ...region("old"), name: "Home", tag: "a" };
+  tracker.observe(frame(0, [original]), [original], image, []);
+  tracker.rank([label(original, 3.7)], 3);
+  for (const [time, id] of [[500, "new"], [1000, "newer"]] as const) {
+    const current = { ...original, id };
+    tracker.observe(frame(time, [current]), [current], image, []);
+    const held = tracker.rank([], 3);
+    expect(held).toHaveLength(1);
+    expect(held[0].regionId).toBe(id);
+    expect(held[0].score).toBe(3.7);
+    expect(held[0].tracking).toEqual({ mode: "held", sourceFrameId: "0", sourceTimestampMs: 0, sourceRegionId: "old" });
+    expect(held[0].attention?.evidence).toEqual([]);
+  }
+  tracker.invalidateActive(["old"]);
+  const returned = { ...original, id: "returned" };
+  tracker.observe(frame(1500, [returned]), [returned], image, []);
+  expect(tracker.rank([], 3)).toEqual([]);
+  const fresh = tracker.rank([label(returned, 2.4)], 3)[0];
+  expect(fresh.tracking).toBeUndefined();
+  expect(fresh.score).toBe(2.4);
+});
+
+test("a remounted text run adopts its actual new parent without fabricating another identity", () => {
+  const tracker = new TemporalAttention(), image = raster(); paint(image, 15, 15, [255, 255, 255]);
+  const parent = { ...region("parent"), kind: "surface" as const };
+  const word = { ...region("word"), kind: "text" as const, tag: "span", name: "Home", text: "Home", parentId: parent.id };
+  tracker.observe(frame(0, [parent, word]), [word], image, []); tracker.rank([label(word)], 1);
+  const newParent = { ...parent, id: "new-parent" }, newWord = { ...word, id: "new-word", parentId: newParent.id };
+  tracker.observe(frame(500, [newParent, newWord]), [newWord], image, []);
+  const held = tracker.rank([], 1)[0];
+  expect(held.regionId).toBe("new-word");
+  expect(newWord.id).toBe("new-word");
+  expect(held.tracking?.sourceRegionId).toBe("word");
+  expect(tracker.activeRegions()[0].parentId).toBe("new-parent");
+});
+
 test("layout evidence only associates targeted shifted elements, not unrelated mutation events", () => {
   const tracker = new TemporalAttention();
   sample(tracker, 0, [region()]);

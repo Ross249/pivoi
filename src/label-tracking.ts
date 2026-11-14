@@ -61,6 +61,50 @@ function sameFeature(before: Raster, after: Raster, oldBox: Box, newBox: Box, ex
     && (!foreground.length || lostForeground / foreground.length <= 0.25);
 }
 
+/** A remount can change a captured node ID without changing the visible target.
+ * Require one-to-one semantic, geometric and pixel agreement; a blank matching
+ * background or a second plausible node is not identity evidence. */
+export function remountedDom(old: Region, measured: SampleFrame, frame: SampleFrame, before: Raster, after: Raster): Region | undefined {
+  if (old.type !== "dom" || frame.regions.some(region => region.id === old.id) || !inside(old.bbox, measured)
+    || before.viewportWidth !== after.viewportWidth || before.viewportHeight !== after.viewportHeight) return;
+  const compatible = (source: Region, target: Region) => {
+    if (source.type !== "dom" || target.type !== "dom" || !source.kind || source.kind !== target.kind || !source.tag || source.tag !== target.tag) return false;
+    if (source.text !== target.text || source.name !== target.name) return false;
+    if (!(source.text?.trim() || source.name.trim()) && (!source.selector || source.selector !== target.selector)) return false;
+    const a = source.bbox, b = target.bbox;
+    return inside(b, frame) && Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y), Math.abs(a.width - b.width), Math.abs(a.height - b.height)) <= 2
+      && Math.abs(a.width / b.width - 1) <= .05 && Math.abs(a.height / b.height - 1) <= .05;
+  };
+  const pixelsMatch = (source: Region, target: Region) => {
+    if (hasFeature(before, source.bbox) && sameFeature(before, after, source.bbox, target.bbox, true)) return true;
+    // A captured icon can establish an icon-only control's continuity even
+    // when transparent padding exposes a newly painted page background. Its
+    // selector must prove descent from each control; never invent a crop from
+    // whichever subset of pixels happened to stay unchanged.
+    if (source.kind !== "control" || source.text?.trim() || !source.name.trim() || !source.selector || !target.selector
+      || source.bbox.width > 128 || source.bbox.height > 128) return false;
+    const children = measured.regions.filter(child => child.type === "dom" && child.kind === "media"
+      && child.selector?.startsWith(`${source.selector} > `) && child.bbox.width >= 8 && child.bbox.height >= 8
+      && child.bbox.width * child.bbox.height >= source.bbox.width * source.bbox.height * .1
+      && child.bbox.x >= source.bbox.x && child.bbox.y >= source.bbox.y
+      && child.bbox.x + child.bbox.width <= source.bbox.x + source.bbox.width && child.bbox.y + child.bbox.height <= source.bbox.y + source.bbox.height);
+    if (children.length !== 1) return false;
+    const child = children[0], selector = target.selector + child.selector!.slice(source.selector.length);
+    const counterparts = frame.regions.filter(region => region.selector === selector && compatible(child, region));
+    return counterparts.length === 1 && hasFeature(before, child.bbox)
+      && sameFeature(before, after, child.bbox, counterparts[0].bbox, true);
+  };
+  const matches = frame.regions.filter(region => compatible(old, region) && pixelsMatch(old, region));
+  if (matches.length !== 1) return;
+  const target = matches[0];
+  if (measured.regions.some(source => source.id === target.id)) return;
+  const sources = measured.regions.filter(source => compatible(source, target) && pixelsMatch(source, target));
+  return sources.length === 1 ? target : undefined;
+}
+
+/** Origin of the score, independent of the current DOM node after a remount. */
+export const trackedSourceId = (label: AttentionLabel): string => label.tracking?.sourceRegionId ?? label.regionId;
+
 /** Carry a measured label only onto a currently visible, geometrically located
  * target. This function does not score candidates or infer change evidence. */
 export function trackLabels(measured: SampleFrame, frame: SampleFrame, before: Raster, after: Raster): AttentionLabel[] {
@@ -71,7 +115,7 @@ export function trackLabels(measured: SampleFrame, frame: SampleFrame, before: R
     if (!old || !inside(old.bbox, measured)) continue;
     let current: Region | undefined;
     if (old.type === "dom") {
-      current = frame.regions.find(region => region.type === "dom" && region.id === old.id);
+      current = frame.regions.find(region => region.type === "dom" && region.id === old.id) ?? remountedDom(old, measured, frame, before, after);
       if (!current || (old.text !== undefined && old.text !== current.text)) continue;
     } else if (old.parentId) {
       const oldParent = measured.regions.find(region => region.type === "dom" && region.id === old.parentId);
@@ -94,8 +138,9 @@ export function trackLabels(measured: SampleFrame, frame: SampleFrame, before: R
       && ((old.capture && current.capture && old.capture.visualSignature !== current.capture.visualSignature)
         || !sameFeature(before, after, label.bbox, bbox, false));
     if (staleRefinement) bbox = { ...candidateBbox };
-    const tracking = label.tracking ?? { mode: "held" as const, sourceFrameId: measured.id, sourceTimestampMs: measured.timestampMs };
-    const next: AttentionLabel = { ...label, frameId: frame.id, bbox, candidateBbox, tracking,
+    const tracking = { ...(label.tracking ?? { mode: "held" as const, sourceFrameId: measured.id, sourceTimestampMs: measured.timestampMs }),
+      ...(current.id !== label.regionId ? { sourceRegionId: trackedSourceId(label) } : {}) };
+    const next: AttentionLabel = { ...label, frameId: frame.id, regionId: current.id, bbox, candidateBbox, tracking,
       attention: { score: label.score, decay: 1, unchangedMs: (label.attention?.unchangedMs ?? 0) + frame.timestampMs - measured.timestampMs, evidence: [],
         ...(label.attention?.selection ? { selection: label.attention.selection } : {}) } };
     if (staleRefinement) { next.localization = "candidate"; delete next.localizationConfidence; delete next.boundaryVerification; }

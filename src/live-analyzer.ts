@@ -4,7 +4,7 @@ import { heuristicLabels, selectRegions } from "./analyzer";
 import { domSourceMatch, resolveDomSource } from "./dom-source";
 import { assessFrameWithJev } from "./frame-assessment";
 import { scoreWithJev, type JevOptions } from "./jev";
-import { trackLabels } from "./label-tracking";
+import { trackLabels, trackedSourceId } from "./label-tracking";
 import { aggregateReport } from "./metrics";
 import type { AttentionLabel, AttentionReport, AuditConfig, CaptureEvent, CaptureResult, SampleFrame } from "./types";
 import { detectChanges, readRaster, type Raster } from "./visual-diff";
@@ -101,8 +101,8 @@ export function createLiveAnalyzer(config: AuditConfig, directory: string, onUpd
 
   const holdOn = (frame: SampleFrame, raster: Raster) => {
     if (!measured || !visibleIds.size || frame.timestampMs <= measured.frame.timestampMs) { frame.labels = []; frame.analysis = "skipped"; return; }
-    frame.labels = trackLabels({ ...measured.frame, labels: measured.frame.labels.filter(label => visibleIds.has(label.regionId)) }, frame, measured.raster, raster).slice(0, config.topN);
-    const nextVisible = new Set(frame.labels.map(label => label.regionId));
+    frame.labels = trackLabels({ ...measured.frame, labels: measured.frame.labels.filter(label => visibleIds.has(trackedSourceId(label))) }, frame, measured.raster, raster).slice(0, config.topN);
+    const nextVisible = new Set(frame.labels.map(trackedSourceId));
     tracker.invalidateActive([...visibleIds].filter(id => !nextVisible.has(id)));
     visibleIds = nextVisible;
     frame.analysis = frame.labels.length ? "tracked" : "skipped";
@@ -115,7 +115,7 @@ export function createLiveAnalyzer(config: AuditConfig, directory: string, onUpd
     target.labels = source.labels; target.regions = source.regions; target.analysis = "analyzed";
     if (source.assessment) target.assessment = source.assessment;
     measured = { frame: { ...source, labels: [...source.labels], regions: [...source.regions] }, raster };
-    visibleIds = new Set(source.labels.map(label => label.regionId));
+    visibleIds = new Set(source.labels.map(trackedSourceId));
     // Validate through every intervening screenshot. Checking only the newest
     // frame would resurrect an old target that disappeared and later returned.
     for (const frame of capture!.frames) {
