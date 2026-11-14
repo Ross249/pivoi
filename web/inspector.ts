@@ -56,8 +56,7 @@ export function createInspector(root: HTMLElement, device: Device, toast: (messa
       $<HTMLDetailsElement>("tip").open = false;
     }
     root.hidden = !value;
-    if (value && current?.capture?.frames.length && current.status !== "failed"
-      && !["challenge", "http-error"].includes(current.capture.pageAccess ?? "")) selectFrame(frameIndex);
+    if (value && current) renderCurrent();
     carousel.refresh();
   }
 
@@ -112,6 +111,19 @@ export function createInspector(root: HTMLElement, device: Device, toast: (messa
     const completed = current?.status !== "complete" && audit.status === "complete";
     if (changed) { cancelImage(); presentedFrame = undefined; delete root.dataset.frameIndex; stopPlayback(); toggleAnnotation(false); selectedRegion = undefined; selectedChange = undefined; followLive = true; }
     current = audit;
+    const running = !["complete", "failed"].includes(audit.status);
+    if (audit.capture?.frames.length) {
+      if (changed || (followLive && (running || completed))) frameIndex = latestReadyIndex();
+      frameIndex = Math.min(frameIndex, audit.capture.frames.length - 1);
+    }
+    // Hidden peers retain every newest audit, but defer their DOM work until
+    // activation. Visible image/overlay commits are never throttled.
+    if (active) renderCurrent();
+  }
+
+  function renderCurrent(): void {
+    if (!current) return;
+    const audit = current;
     $("export").setAttribute("aria-disabled", String(!audit.report));
     if (audit.report) $<HTMLAnchorElement>("export").href = `/api/audits/${encodeURIComponent(audit.id)}/report`;
     else $("export").removeAttribute("href");
@@ -126,8 +138,6 @@ export function createInspector(root: HTMLElement, device: Device, toast: (messa
       return;
     }
     if (!audit.capture?.frames.length) { showState("No captured frames"); return; }
-    if (changed || (followLive && (running || completed))) frameIndex = latestReadyIndex();
-    frameIndex = Math.min(frameIndex, audit.capture.frames.length - 1);
     root.setAttribute("aria-busy", String(running));
     $("panel-state").hidden = !!presentedFrame;
     $("report-content").hidden = !presentedFrame;
@@ -149,7 +159,6 @@ export function createInspector(root: HTMLElement, device: Device, toast: (messa
   function renderReport(audit: Audit): void {
     const capture = audit.capture!;
     const report = audit.report;
-    const created = new Date(audit.createdAt);
     // Reserve from the whole report so changing frames never moves the controls.
     const maxChanges = capture.frames.reduce((maximum, frame) => Math.max(maximum, frame.changes?.length ?? 0), 0);
     root.style.setProperty("--change-count-digits", String(Math.max(3, String(maxChanges).length)));
@@ -179,8 +188,16 @@ export function createInspector(root: HTMLElement, device: Device, toast: (messa
       button.addEventListener("click", () => { inspectFrame(index); });
       filmstrip.append(button);
     });
-    renderTimelines(audit);
-    renderDiagnostics(audit);
+    $("timeline-count").textContent = String(report?.timelines.length ?? 0);
+    $("diagnostic-count").textContent = String(report?.diagnostics.length ?? 0);
+    if ($<HTMLDetailsElement>("timeline-disclosure").open) renderTimelines(audit);
+    if ($<HTMLDetailsElement>("diagnostics-disclosure").open) renderDiagnostics(audit);
+    if ($<HTMLDetailsElement>("tip").open && $("report-notes").closest("details")?.open) renderNotes(audit);
+    selectFrame(frameIndex);
+  }
+
+  function renderNotes(audit: Audit): void {
+    const capture = audit.capture!, report = audit.report, created = new Date(audit.createdAt);
     const notes = new Set([
       ...capture.warnings,
       ...(report?.notes ?? []),
@@ -192,7 +209,6 @@ export function createInspector(root: HTMLElement, device: Device, toast: (messa
     if (audit.config.analyzer === "heuristic") notes.add("Heuristic labels use local contrast and changes, without Jev.");
     $("report-notes").replaceChildren(...[...notes].map(note => element("li", "", note)));
     if (report?.model) $("report-notes").append(element("li", "", `Analysis model: ${report.model}`));
-    selectFrame(frameIndex);
   }
 
   function latestReadyIndex(): number {
@@ -340,6 +356,15 @@ export function createInspector(root: HTMLElement, device: Device, toast: (messa
     $("label-count").textContent = String(overlayMode === "focus" ? frame.labels.length : changes.length);
     $("frame-labels").hidden = overlayMode !== "focus";
     $("frame-changes").hidden = overlayMode !== "changes";
+    if (overlayMode === "focus") renderLabels(frame);
+    else renderChanges(frame);
+    const events = current.capture.events.filter(event => frame.eventIds.includes(event.id));
+    $("event-count").textContent = String(events.length);
+    if ($<HTMLDetailsElement>("events-disclosure").open) renderFrameEvents(frame);
+    renderHumanMarks(frame);
+  }
+
+  function renderLabels(frame: SampleFrame): void {
     const labels = $("frame-labels");
     labels.replaceChildren();
     for (const [index, label] of frame.labels.entries()) {
@@ -378,6 +403,10 @@ export function createInspector(root: HTMLElement, device: Device, toast: (messa
       if (assessment) { empty.textContent = message; empty.dataset.assessment = assessment.state; empty.title = `${assessment.model} · screenshot assessed at ${seconds(frame.timestampMs)}`; }
       labels.append(empty);
     }
+  }
+
+  function renderChanges(frame: SampleFrame): void {
+    const changes = frame.changes ?? [];
     $("frame-changes").replaceChildren(...changes.map((change, index) => {
       const button = element("button", "change-item");
       button.type = "button";
@@ -389,9 +418,12 @@ export function createInspector(root: HTMLElement, device: Device, toast: (messa
       return button;
     }));
     if (!changes.length) $("frame-changes").append(emptyState(frame.changes === undefined ? "Change regions are unavailable in this older report" : "No changed regions"));
+  }
+
+  function renderFrameEvents(frame: SampleFrame): void {
+    if (!current?.capture) return;
     const names: Record<string, string> = { "dom-content-loaded": "DOM ready", "layout-shift": "Shift", "visual-change": "Visual change", "mutation": "DOM change", "timeout": "End", "fcp": "FCP", "lcp": "LCP", "load": "Load", "ready": "Ready" };
     const events = current.capture.events.filter(event => frame.eventIds.includes(event.id));
-    $("event-count").textContent = String(events.length);
     $("frame-events").tabIndex = events.length > 8 ? 0 : -1;
     $("frame-events").replaceChildren(...events.map(event => {
       const node = element("div", "event-item");
@@ -400,7 +432,6 @@ export function createInspector(root: HTMLElement, device: Device, toast: (messa
       return node;
     }));
     if (!events.length) $("frame-events").append(emptyState("No events"));
-    renderHumanMarks(frame);
   }
 
   function placeBox(node: HTMLElement, box: Box, frame: SampleFrame): void {
@@ -651,6 +682,18 @@ export function createInspector(root: HTMLElement, device: Device, toast: (messa
     if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
       event.preventDefault(); inspectFrame(frameIndex + (event.key === "ArrowRight" ? 1 : -1));
     }
+  });
+
+  for (const [role, render] of [["timeline-disclosure", renderTimelines], ["diagnostics-disclosure", renderDiagnostics]] as const) {
+    const disclosure = $<HTMLDetailsElement>(role);
+    disclosure.addEventListener("toggle", () => { if (active && disclosure.open && current?.capture) render(current); });
+  }
+  $("events-disclosure").addEventListener("toggle", () => {
+    if (active && $<HTMLDetailsElement>("events-disclosure").open && presentedFrame) renderFrameEvents(presentedFrame);
+  });
+  const notesDisclosure = $("report-notes").closest("details")!;
+  for (const disclosure of [$<HTMLDetailsElement>("tip"), notesDisclosure]) disclosure.addEventListener("toggle", () => {
+    if (active && current?.capture && $<HTMLDetailsElement>("tip").open && notesDisclosure.open) renderNotes(current);
   });
 
   setupAnnotation();

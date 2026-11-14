@@ -21,13 +21,13 @@ test("live image and focus commit atomically, and stale image completions cannot
     const root=document.querySelector('#panel');
     const messages=[], commits=[];
     const inspector=createInspector(root,'desktop',message=>messages.push(message));
-    window.fixture={inspector,messages,commits};
+    window.fixture={inspector,messages,commits,received:0};
     new MutationObserver(()=>{
       const image=root.querySelector('[data-role="frame-image"]');
       if(root.dataset.frameIndex===undefined||root.querySelector('[data-role="report-content"]').hidden)return;
       commits.push({index:root.dataset.frameIndex,src:image.getAttribute('src'),complete:image.complete,naturalWidth:image.naturalWidth,names:[...root.querySelectorAll('.label-name')].map(e=>e.textContent)});
     }).observe(root,{subtree:true,attributes:true,childList:true,characterData:true});
-    const stream=new EventSource('/events');stream.onmessage=event=>inspector.update(JSON.parse(event.data));`);
+    const stream=new EventSource('/events');stream.onmessage=event=>{inspector.update(JSON.parse(event.data));window.fixture.received++;};`);
   const built = await Bun.build({ entrypoints: [entry], target: "browser" });
   if (!built.success) throw Error(built.logs.join("\n"));
   const script = await built.outputs[0].text();
@@ -82,7 +82,7 @@ test("live image and focus commit atomically, and stale image completions cannot
     const seen = async () => {
       audit.report!.notes = [`Fixture event ${++sequence}`];
       for (const listener of listeners) listener.enqueue(encoder.encode(`data: ${JSON.stringify(audit)}\n\n`));
-      await panel.locator('[data-role="report-notes"]').getByText(`Fixture event ${sequence}`, { exact: true }).waitFor({ state: "attached" });
+      await page.waitForFunction(sequence => (window as any).fixture.received >= sequence + 1, sequence);
     };
     const snapshot = () => panel.evaluate(root => { const image = root.querySelector<HTMLImageElement>('[data-role="frame-image"]')!; return { index: root.getAttribute("data-frame-index"), src: image.getAttribute("src"), complete: image.complete, names: [...root.querySelectorAll(".label-name")].map(e => e.textContent), x: (root.querySelector(".focus-box") as HTMLElement)?.style.left }; });
     // A cached independent decode plus two paint opportunities ensures the late
