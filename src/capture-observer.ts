@@ -320,7 +320,11 @@ export function installCaptureObserver(viewport: { width: number; height: number
           controls.add(element);
           add({ ...base, bbox, kind: "control" }, 85 + Math.min(25, Number.parseFloat(style.fontSize) || 0), element, scope);
         }
-        const media = ["img", "svg", "video", "canvas", "iframe"].includes(tag) || style.backgroundImage !== "none";
+        // An image's layout box can exist before any image pixels have loaded.
+        // Keep that empty placeholder out of the media candidate pool; raster
+        // analysis and separately painted CSS backgrounds remain available.
+        const imageReady = tag !== "img" || ((element as HTMLImageElement).complete && (element as HTMLImageElement).naturalWidth > 0);
+        const media = (imageReady && ["img", "svg", "video", "canvas", "iframe"].includes(tag)) || style.backgroundImage !== "none";
         if (bbox && media && !element.parentElement?.closest("svg")) add({ ...base, bbox, kind: "media" }, 65 + Math.min(20, Math.log2(Math.max(1, area))), element, scope);
         if (bbox && tag === "iframe" && scope.depth < 4) {
           const frame = element as HTMLIFrameElement;
