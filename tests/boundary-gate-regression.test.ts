@@ -1,3 +1,4 @@
+import { readJevRequest } from "./jev-request-helper";
 import { expect, test } from "bun:test";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { homedir } from "node:os";
@@ -21,7 +22,7 @@ test("a third boundary cannot bypass pixel validation outside the priority pair"
     let boxQuestions = 0;
     const result = await scoreWithJev(frame, regions, undefined, directory, {
       apiKey: "test", refineLimit: 3, fetch: async (_url, init) => {
-        const body = JSON.parse(String(init.body));
+        const body = await readJevRequest(init);
         const answers: Record<string, unknown> = {};
         if (body.questions.score_0) {
           regions.forEach((_, i) => {

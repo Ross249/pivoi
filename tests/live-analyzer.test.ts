@@ -1,3 +1,4 @@
+import { readJevRequest } from "./jev-request-helper";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { homedir } from "node:os";
@@ -30,7 +31,8 @@ function provider() {
   let inFlight = 0, peak = 0;
   const fetch = async (_url: string, init: RequestInit): Promise<Response> => {
     inFlight++; peak = Math.max(peak, inFlight);
-    return new Promise(resolve => calls.push({ body: JSON.parse(String(init.body)), signal: init.signal,
+    const body = await readJevRequest(init);
+    return new Promise(resolve => calls.push({ body, signal: init.signal,
       resolve: response => { inFlight--; resolve(response); } }));
   };
   const answer = (index: number, score: number | ((name: string) => number) = 3) => {
