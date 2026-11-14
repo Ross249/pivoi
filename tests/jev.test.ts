@@ -1,3 +1,4 @@
+import { readJevRequest } from "./jev-request-helper";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
@@ -26,7 +27,7 @@ describe("Jev contract", () => {
         calls++;
         expect(url).toBe("https://api.typesafe.ai/v1/systemone");
         expect(new Headers(init?.headers).get("TypeSafe-Danger-Zone-Images")).toBe("true");
-        const payload = JSON.parse(String(init?.body));
+        const payload = await readJevRequest(init);
         expect(payload.model).toBe("jev-1.14.0");
         expect(Object.keys(payload.questions)).toHaveLength(2);
         expect(payload.assets[payload.state.currentScreenshot].format).toBe("jpg");
@@ -43,7 +44,7 @@ describe("Jev contract", () => {
     let calls = 0;
     await scoreWithJev(frame, [region], previous, directory, { apiKey: "test", refineLimit: 0, fetch: async (_url, init) => {
       calls++;
-      const payload = JSON.parse(String(init.body));
+      const payload = await readJevRequest(init);
       expect(payload.state.elapsedMs).toBe(400);
       expect(payload.state.currentScreenshot).not.toBe(payload.state.previousScreenshot);
       expect(Object.keys(payload.assets)).toHaveLength(2);
@@ -174,7 +175,7 @@ test("Box wire contract includes presence gate and refines the displayed label",
   let calls=0;
   const result=await scoreWithJev(frame,[region],undefined,directory,{apiKey:"test",fetch:async(_url,init)=>{
     calls++;
-    const body=JSON.parse(String(init.body));
+    const body=await readJevRequest(init);
     if (body.questions.score_0) return Response.json(response());
     expect(body.questions.box_0.type).toBe("box");
     expect(body.questions.box_0).not.toHaveProperty("criteria");
@@ -196,7 +197,7 @@ test("validated candidate scores publish before delayed refinement without later
   const snapshots: { labels: import("../src/types").AttentionLabel[]; model: string }[] = [];
   const run = scoreWithJev(frame, [region], undefined, directory, {
     apiKey: "test", onScores: scores => { snapshots.push(scores); }, fetch: async (_url, init) => {
-      const body = JSON.parse(String(init.body));
+      const body = await readJevRequest(init);
       if (body.questions.score_0) return Response.json(response());
       entered(); return late;
     },
@@ -236,7 +237,7 @@ test("unavailable Box retains honest localized candidates without replacing real
   let calls=0;
   const result=await scoreWithJev(frame,[region],undefined,directory,{apiKey:"test",sleep:async()=>{},fetch:async(_url,init)=>{
     calls++;
-    const body=JSON.parse(String(init.body));
+    const body=await readJevRequest(init);
     return body.questions.score_0?Response.json(response()):new Response("unsupported box",{status:400});
   }});
   expect(calls).toBe(2);
@@ -246,7 +247,7 @@ test("unavailable Box retains honest localized candidates without replacing real
 
 test("missing or hallucinated Box answers do not invent precision", async () => {
   const result=await scoreWithJev(frame,[region],undefined,directory,{apiKey:"test",fetch:async(_url,init)=>{
-    const body=JSON.parse(String(init.body));
+    const body=await readJevRequest(init);
     return Response.json(body.questions.score_0?response():{model:"jev-1.14.0",answers:{box_0:{type:"box",box:{left:0.1,right:0.6,top:0.1,bottom:0.6},confidence:0.9},visible_0:{type:"noul",noul:0.1}}});
   }});
   expect(result.labels[0].localization).toBe("candidate");
@@ -260,7 +261,7 @@ test("tiny changed candidates send magnified current/previous evidence without e
   let calls=0;
   const result=await scoreWithJev(frame,[tiny],frame,directory,{apiKey:"test",fetch:async(_url,init)=>{
     calls++;
-    const payload=JSON.parse(String(init.body));
+    const payload=await readJevRequest(init);
     expect(payload.state.candidates[0].bounds).toEqual(tiny.bbox);
     const detail=payload.state.detailImages[0];
     expect(detail.bounds.width).toBe(64);
@@ -281,7 +282,7 @@ test("media boundary crops follow a displaced parent and retain explicit compari
   let calls = 0;
   const result = await scoreWithJev(current, [patch], previous, directory, { apiKey: "test", fetch: async (_url, init) => {
     calls++;
-    const body = JSON.parse(String(init.body));
+    const body = await readJevRequest(init);
     if (body.questions.score_0) {
       expect(body.state.elapsedMs).toBe(400);
       const detail = body.state.detailImages[0];
@@ -307,7 +308,7 @@ test("media boundary crops follow a displaced parent and retain explicit compari
 test("media without captured parent identifies its paired crop as a viewport comparison", async () => {
   const patch: Region = { ...region, type: "visual-region", kind: "image-patch" };
   await scoreWithJev(frame, [patch], frame, directory, { apiKey: "test", refineLimit: 0, fetch: async (_url, init) => {
-    const body = JSON.parse(String(init.body));
+    const body = await readJevRequest(init);
     const detail = body.state.detailImages[0];
     expect(detail.comparison).toBe("viewport");
     expect(detail.previousBounds).toEqual(detail.bounds);
@@ -323,7 +324,7 @@ test("gradient candidates retain detail evidence and refine color rather than ty
   let calls = 0;
   const result = await scoreWithJev(frame, candidates, frame, directory, { apiKey: "test", refineLimit: 1, fetch: async (_url, init) => {
     calls++;
-    const body = JSON.parse(String(init.body));
+    const body = await readJevRequest(init);
     if (body.questions.score_0) {
       expect(body.state.detailImages).toHaveLength(3);
       expect(body.state.detailImages[0].candidateIndex).toBe(4);
@@ -357,7 +358,7 @@ test("model-selected boundary tiles require independent presence and coherent co
     let calls = 0;
     const result = await scoreWithJev({ ...frame, screenshot }, [boundary], undefined, directory, { apiKey: "test", refineLimit: 1, fetch: async (_url, init) => {
       calls++;
-      const body = JSON.parse(String(init.body));
+      const body = await readJevRequest(init);
       if (body.questions.score_0) return Response.json(response());
       if (body.questions.box_0) return Response.json({model:"jev-1.14.0",answers:{box_0:{type:"box",box:{left:.2,right:.8,top:.2,bottom:.8},confidence:.2},visible_0:{type:"noul",noul:.96}}});
       if (body.questions.boundary_tile_0) {
@@ -402,7 +403,7 @@ async function probeTileAlternatives(choices: TileChoice[], presences: (number |
   const verificationCrops: { x: number; y: number; width: number; height: number }[][] = [];
   const result = await scoreWithJev({ ...frame, screenshot }, boundaries, undefined, directory, { apiKey: "test", refineLimit: 2, fetch: async (_url, init) => {
     calls++;
-    const body = JSON.parse(String(init.body));
+    const body = await readJevRequest(init);
     if (body.questions.score_0) return Response.json({ model: "jev-1.14.0", answers: Object.fromEntries(boundaries.flatMap((_, i) => [
       [`score_${i}`, { type: "score", score: 2 - i * .1 }], [`reason_${i}`, { type: "choice", choice: "contrast" }],
     ])) });

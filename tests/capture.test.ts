@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { readJevRequest } from "./jev-request-helper";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { statSync } from "node:fs";
 import { homedir } from "node:os";
@@ -864,11 +865,10 @@ describe("fresh browser capture", () => {
     let calls = 0;
     await scoreWithJev(frame, [heading], undefined, output, { apiKey: "test-only", refineLimit: 1, fetch: async (_url, init) => {
       calls++;
-      const body = String(init.body);
+      const payload = await readJevRequest(init), body = JSON.stringify(payload);
       expect(body).not.toContain("SNIPPET_ONLY_SENTINEL");
       expect(body).not.toContain("DOM_SOURCE_ONLY_SENTINEL");
       expect(body).not.toContain("snippet");
-      const payload = JSON.parse(body);
       return Response.json(payload.questions.score_0 ? { model: "jev-1.14.0", answers: { score_0: { type: "score", score: 3 }, reason_0: { type: "choice", choice: "content" } } }
         : { model: "jev-1.14.0", answers: { box_0: { type: "box", box: { left: 0.1, right: 0.8, top: 0.1, bottom: 0.8 }, confidence: 0.9 }, visible_0: { type: "noul", noul: 0.9 } } });
     } });

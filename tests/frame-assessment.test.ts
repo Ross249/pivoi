@@ -1,3 +1,4 @@
+import { readJevRequest } from "./jev-request-helper";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { homedir } from "node:os";
@@ -22,7 +23,7 @@ test("Jev assesses the actual zero-second screenshot without needing a region", 
   let requests = 0;
   const assessment = await assessFrameWithJev(frame, directory, { apiKey: "test", fetch: async (_url, init) => {
     requests++;
-    const request = JSON.parse(String(init.body));
+    const request = await readJevRequest(init);
     expect(request.state.frameId).toBe("frame-0000");
     expect(request.state.timestampMs).toBe(0);
     expect(request.state.viewport).toEqual({ width: 800, height: 600 });

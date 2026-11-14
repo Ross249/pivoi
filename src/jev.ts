@@ -3,6 +3,7 @@ import sharp from "sharp";
 import type { AttentionLabel, Box, Region, SalienceReason, SampleFrame } from "./types";
 import { validateBoundaryPixels, type BoundaryPixels } from "./boundary-validation";
 import { readRaster } from "./visual-diff";
+import { prepareJevRequest } from "./jev-transport";
 
 // Official wire contract: https://docs.typesafe.ai/api/system-one and /images.
 const ENDPOINT = "https://api.typesafe.ai/v1/systemone";
@@ -174,7 +175,7 @@ export async function scoreWithJev(frame: SampleFrame, regions: Region[], previo
 
 export async function requestJev(payload: unknown, options: JevOptions): Promise<unknown> {
   const apiKey = options.apiKey ?? process.env.JEV_API_KEY;
-  const body = JSON.stringify(payload);
+  const { body, contentType } = prepareJevRequest(payload);
   const fetcher = options.fetch ?? globalThis.fetch;
   const sleep = options.sleep ?? ((ms: number) => Bun.sleep(ms));
   for (let attempt = 0; attempt < 3; attempt++) {
@@ -182,7 +183,7 @@ export async function requestJev(payload: unknown, options: JevOptions): Promise
     try {
       response = await fetcher(ENDPOINT, {
         method: "POST", headers: {
-          Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json", "TypeSafe-Danger-Zone-Images": "true",
+          Authorization: `Bearer ${apiKey}`, ...(contentType ? { "Content-Type": contentType } : {}), "TypeSafe-Danger-Zone-Images": "true",
         }, body, signal: AbortSignal.timeout(30_000), redirect: "error",
       });
     } catch {

@@ -1,3 +1,4 @@
+import { readJevRequest } from "./jev-request-helper";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { homedir } from "node:os";
@@ -257,7 +258,7 @@ test("Jev compares consecutive analyzed samples and detects changes hidden by sk
   await analyzeCapture(capture(frames), { ...config, analyzer: "jev", topN: 5 }, directory, undefined, {
     apiKey: "test-only", refineLimit: 0,
     fetch: async (_url, init) => {
-      const request = JSON.parse(String(init.body));
+      const request = await readJevRequest(init);
       if (request.state.elapsedMs !== undefined) elapsed.push(request.state.elapsedMs);
       const answers = Object.fromEntries(Object.entries(request.questions).map(([key, question]) => [key,
         (question as { type: string }).type === "score" ? { type: "score", score: 3 } : { type: "choice", choice: "contrast" }]));
@@ -367,7 +368,7 @@ test("the first Jev request assesses the zero-second white screenshot before lat
   const requests: { state: Record<string, unknown>; questions: Record<string, { type: string }> }[] = [];
   const report = await analyzeCapture(capture([zero, loaded]), { ...config, analyzer: "jev" }, directory, undefined, {
     apiKey: "test", refineLimit: 0, fetch: async (_url, init) => {
-      const request = JSON.parse(String(init.body)); requests.push(request);
+      const request = await readJevRequest(init); requests.push(request);
       if (request.questions.frame_state) return Response.json({ model: "jev-1.14.0", answers: { frame_state: { type: "choice", choice: "blank" }, blank_confidence: { type: "noul", noul: 0.99 } } });
       return Response.json({ model: "jev-1.14.0", answers: Object.fromEntries(Object.entries(request.questions).map(([key, question]) => [key,
         (question as { type: string }).type === "score" ? { type: "score", score: 3 } : { type: "choice", choice: "contrast" }])) });
