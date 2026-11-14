@@ -4,6 +4,7 @@ import { chromium, devices, type Browser, type BrowserContext } from "playwright
 import { installCaptureObserver, type BrowserCaptureEvent, type BrowserSnapshot } from "./capture-observer";
 import { CaptureCommands, CaptureCommandTimeout } from "./capture-command";
 import { CaptureCadence } from "./capture-cadence";
+import { AdjacentDomEndpoint } from "./adjacent-dom-endpoint";
 import { bracketDomSnapshot } from "./dom-bracket";
 import { createHttpFallback } from "./navigation-fallback";
 import { startEgressProxy } from "./egress-proxy";
@@ -108,6 +109,13 @@ export async function capturePage(config: AuditConfig, outputDir: string, onProg
     });
     if (options.setupContext) await options.setupContext(context);
     const page = await context.newPage();
+    const adjacentDom = new AdjacentDomEndpoint();
+    let documentGeneration = 0;
+    page.on("framenavigated", frame => {
+      if (frame !== page.mainFrame()) return;
+      documentGeneration++;
+      adjacentDom.clear();
+    });
     let targetCrashed = false;
     page.on("crash", () => { targetCrashed = true; });
     const missingSurface = (error: unknown) => !page.isClosed() && !targetCrashed && error instanceof Error && /Unable to capture screenshot/.test(error.message);
@@ -168,6 +176,7 @@ export async function capturePage(config: AuditConfig, outputDir: string, onProg
         initialAttemptActive = false;
         recoveringNavigation = true;
         navigationGeneration++;
+        adjacentDom.clear();
         try {
           const retry = Date.now() < deadline ? await fallback({ attemptedUrl: target.href, error, responseReceived, policyBlocked, failedTunnelOrigin }) : undefined;
           if (!retry || Date.now() >= deadline) throw error;
@@ -179,19 +188,24 @@ export async function capturePage(config: AuditConfig, outputDir: string, onProg
     })().catch(error => { navigationError = error instanceof Error ? error.message : String(error); });
     let readyReached = false;
     const cadence = new CaptureCadence(startedAt, config.intervalMs, minCaptureGapMs);
-    const sample = async () => {
+    const sample = async (immediate: boolean) => {
       // A timed-out protocol call still runs in Chromium. Wait for its actual
       // completion before issuing another, discarding its late result.
+      if (commands.busy) adjacentDom.clear();
       if (!await commands.idleUntil(deadline)) return;
-      if (recoveringNavigation || page.url().startsWith("chrome-error:")) { cadence.defer(Date.now()); return; }
+      if (recoveringNavigation || page.url().startsWith("chrome-error:")) { adjacentDom.clear(); cadence.defer(Date.now()); return; }
       cadence.started(Date.now());
       const generation = navigationGeneration;
+      const document = documentGeneration;
       const imageOnlyRecovery = recoverWithImage;
       recoverWithImage = false;
-      let beforeSnapshot: BrowserSnapshot | undefined;
-      if (!imageOnlyRecovery) try {
+      const shared = adjacentDom.take(Date.now(), config.intervalMs, immediate && !imageOnlyRecovery, generation, document);
+      let beforeSnapshot: BrowserSnapshot | undefined = shared?.snapshot;
+      let bracketHealthy = true;
+      if (!imageOnlyRecovery && !beforeSnapshot) try {
         beforeSnapshot = snapshotValue(await commands.run(readSnapshot, Math.min(1500, deadline - Date.now()), lostContext))?.snapshot;
       } catch (error) {
+        adjacentDom.clear(); bracketHealthy = false;
         if (error instanceof CaptureCommandTimeout) {
           domPreTimeouts++;
           recoverWithImage = true;
@@ -200,12 +214,16 @@ export async function capturePage(config: AuditConfig, outputDir: string, onProg
         }
         if (!lostContext(error)) throw error;
       }
-      if (generation !== navigationGeneration || recoveringNavigation || page.url().startsWith("chrome-error:")) return;
+      if (generation !== navigationGeneration || recoveringNavigation || page.url().startsWith("chrome-error:")) { adjacentDom.clear(); return; }
       const before = Date.now();
+      // Even a long synchronous consumer or host scheduling pause cannot make
+      // an old endpoint appear freshly evaluated at this screenshot dispatch.
+      if (shared && before - shared.snapshot.epochMs > config.intervalMs) beforeSnapshot = undefined;
       let image: { data: string };
       try {
         image = await commands.run(() => cdp.send("Page.captureScreenshot", { format: "png", captureBeyondViewport: false, optimizeForSpeed: true }, { timeout: 0 }), Math.min(3000, deadline - before), missingSurface);
       } catch (error) {
+        adjacentDom.clear();
         if (error instanceof CaptureCommandTimeout) {
           screenshotTimeouts++;
           warnings.add("Screenshot sampling timed out; affected samples were skipped without reusing earlier images.");
@@ -221,7 +239,7 @@ export async function capturePage(config: AuditConfig, outputDir: string, onProg
         throw error;
       }
       const capturedAtEpochMs = Date.now();
-      if (generation !== navigationGeneration || recoveringNavigation || page.url().startsWith("chrome-error:")) return;
+      if (generation !== navigationGeneration || recoveringNavigation || page.url().startsWith("chrome-error:")) { adjacentDom.clear(); return; }
       const timestampMs = Math.max(1, Math.round((before + capturedAtEpochMs) / 2 - startedAt));
       let imageOnlyTimeout = false;
       let snapshotResult: Awaited<ReturnType<typeof readSnapshot>> | undefined;
@@ -230,6 +248,7 @@ export async function capturePage(config: AuditConfig, outputDir: string, onProg
         // endpoints may contribute geometry to this already captured image.
         snapshotResult = await commands.run(readSnapshot, Math.min(1500, deadline - Date.now()), lostContext);
       } catch (error) {
+        adjacentDom.clear(); bracketHealthy = false;
         if (error instanceof CaptureCommandTimeout) {
           imageOnlyTimeout = true;
           warnings.add("DOM sampling timed out; affected screenshots contain image evidence only, without reused DOM geometry.");
@@ -238,16 +257,21 @@ export async function capturePage(config: AuditConfig, outputDir: string, onProg
       // Observer failures are not navigation transients, even though their
       // error message contains the word "target".
       const value = snapshotResult ? snapshotValue(snapshotResult) : undefined;
-      if (generation !== navigationGeneration || recoveringNavigation || page.url().startsWith("chrome-error:")) return;
+      if (generation !== navigationGeneration || recoveringNavigation || page.url().startsWith("chrome-error:")) { adjacentDom.clear(); return; }
       const afterSnapshot = value?.snapshot;
-      const snapshot = bracketDomSnapshot(beforeSnapshot, afterSnapshot);
+      const sameDocument = document === documentGeneration;
+      const snapshot = sameDocument ? bracketDomSnapshot(beforeSnapshot, afterSnapshot) : undefined;
       const omitted = (afterSnapshot?.regions.length ?? 0) - (snapshot?.regions.length ?? 0);
       if (omitted) { omittedRegions += omitted; warnings.add("DOM candidates appearing or changing across a screenshot were omitted instead of pairing later geometry with earlier pixels."); }
       if (typeof value?.title === "string") capture.pageTitle = value.title.trim().slice(0, 300);
       const id = `frame-${String(frames.length).padStart(4, "0")}`;
       await Bun.write(join(outputDir, `${id}.png`), Buffer.from(image.data, "base64"));
       const frame: SampleFrame = { id, timestampMs, capturedAtEpochMs, screenshot: `${id}.png`, ...viewport, regions: snapshot?.regions ?? [], labels: [], eventIds: [],
-        ...(snapshot ? { domSources: snapshot.domSources, domBeforeTimestampMs: Math.round(beforeSnapshot!.epochMs - startedAt), domTimestampMs: Math.round(snapshot.epochMs - startedAt) } : {}) };
+        ...(snapshot ? { domSources: snapshot.domSources, domBeforeTimestampMs: Math.round(beforeSnapshot!.epochMs - startedAt), domTimestampMs: Math.round(snapshot.epochMs - startedAt),
+          ...(shared ? { domBeforeReusedFromFrameId: shared.frameId } : {}) } : {}) };
+      if (bracketHealthy && snapshot && afterSnapshot)
+        adjacentDom.save(afterSnapshot, id, generation, document);
+      else adjacentDom.clear();
       frames.push(frame);
       if (imageOnlyTimeout) domTimeouts++;
       if (imageOnlyRecovery) domRecoveryFrames++;
@@ -276,7 +300,7 @@ export async function capturePage(config: AuditConfig, outputDir: string, onProg
       });
       if (Date.now() >= deadline) break;
       if (navigationError && (page.url() === "about:blank" || page.url().startsWith("chrome-error:"))) throw new Error(`Navigation failed: ${navigationError}`);
-      await sample();
+      await sample(delay === 0);
     }
     // Settle the navigation promise before disposing the browser.
     await navigation;

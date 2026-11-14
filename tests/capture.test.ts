@@ -92,7 +92,11 @@ describe("fresh browser capture", () => {
             maxInFlight = Math.max(maxInFlight, ++inFlight);
             try {
               if (snapshot) await Bun.sleep(domDelayMs);
-              return await send(method as never, params as never, options);
+              const value = await send(method as never, params as never, options);
+              // Isolate the two-round-trip cadence contract from endpoint
+              // sharing: unknown document identity requires a fresh precheck.
+              if (snapshot) delete (value as { result?: { value?: { snapshot?: { documentTimeOrigin?: number } } } }).result?.value?.snapshot?.documentTimeOrigin;
+              return value;
             } finally {
               inFlight--;
               if (snapshot && !before) finishes.push(Date.now());

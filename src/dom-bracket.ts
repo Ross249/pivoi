@@ -12,9 +12,10 @@ const sameRegion = (a: Region, b: Region) => sameIdentity(a, b) && a.type === "d
   && typeof a.capture?.visualSignature === "string" && a.capture.visualSignature === b.capture?.visualSignature;
 
 /** Equal endpoints support conservative DOM association, not an atomic pixel
- * observation. Never remount, interpolate moving bounds, or reuse another frame. */
+ * observation. Never remount, interpolate bounds, or reuse filtered geometry. */
 export function bracketDomSnapshot(before: BrowserSnapshot | undefined, after: BrowserSnapshot | undefined): BrowserSnapshot | undefined {
   if (!before || !after || !Number.isFinite(before.epochMs) || !Number.isFinite(after.epochMs) || before.epochMs > after.epochMs) return;
+  if (before.documentTimeOrigin !== after.documentTimeOrigin) return;
   const regions = after.regions.filter(region => before.regions.some(previous => sameRegion(previous, region)));
   const rejectedOwners = new Set(after.regions.filter(region => !regions.includes(region)).flatMap(region => [region.id, ...(region.parentId ? [region.parentId] : [])]));
   const domSources = after.domSources.flatMap(source => {

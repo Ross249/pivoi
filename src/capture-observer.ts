@@ -3,7 +3,7 @@ import type { CaptureEvent, DomSource, ReadyCondition, Region } from "./types";
 export interface BrowserCaptureEvent extends Omit<CaptureEvent, "id" | "timestampMs"> {
   epochMs: number;
 }
-export interface BrowserSnapshot { regions: Region[]; domSources: DomSource[]; ready: boolean; epochMs: number }
+export interface BrowserSnapshot { regions: Region[]; domSources: DomSource[]; ready: boolean; epochMs: number; documentTimeOrigin?: number }
 
 declare global {
   interface Window {
@@ -497,6 +497,6 @@ export function installCaptureObserver(viewport: { width: number; height: number
       const element = document.querySelector(ready.selector);
       isReady = !!element && !!visibleBox(element) && !element.matches(":disabled,[aria-disabled='true']") && getComputedStyle(element).pointerEvents !== "none";
     }
-    return { regions, domSources: [...sources.values()], ready: isReady, epochMs: performance.timeOrigin + performance.now() };
+    return { regions, domSources: [...sources.values()], ready: isReady, epochMs: performance.timeOrigin + performance.now(), documentTimeOrigin: performance.timeOrigin };
   };
 }

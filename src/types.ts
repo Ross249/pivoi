@@ -91,6 +91,9 @@ export interface SampleFrame {
   /** DOM geometry is retained only when matching this pre-image observation
    * and domTimestampMs after the image; the bracket is not atomic. */
   domBeforeTimestampMs?: number;
+  /** The preceding frame's actual post-observation was shared as this precheck
+   * only for adjacent, no-idle capture. No new precheck evaluation is implied. */
+  domBeforeReusedFromFrameId?: string;
   domTimestampMs?: number;
   labels: AttentionLabel[];
   /** Actual bounded model batch, including scored candidates outside Top N. */
