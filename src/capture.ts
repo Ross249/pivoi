@@ -82,9 +82,10 @@ export async function capturePage(config: AuditConfig, outputDir: string, onProg
     onConnectionFailed: origin => { if (initialAttemptActive && origin === target.origin) failedTunnelOrigin = origin; } });
   let browser: Browser | undefined;
   try {
-    browser = await chromium.launch({ headless: true, timeout: 20_000,
+    browser = await chromium.launch({ channel: "chromium", headless: true, timeout: 20_000,
       proxy: { server: proxy.url, bypass: "<-loopback>" },
       args: ["--disable-quic", "--force-webrtc-ip-handling-policy=disable_non_proxied_udp"] });
+    capture.browser = { channel: "chromium", headless: true, version: browser.version() };
     const context = await browser.newContext({ viewport, screen: viewport,
       deviceScaleFactor: deviceProfile.deviceScaleFactor, isMobile: deviceProfile.isMobile, hasTouch: deviceProfile.hasTouch, userAgent: deviceProfile.userAgent,
       serviceWorkers: "block", acceptDownloads: false });
@@ -144,6 +145,14 @@ export async function capturePage(config: AuditConfig, outputDir: string, onProg
     // Invalid selectors fail immediately instead of spending the observation window waiting.
     if (config.ready.type === "selector") await page.evaluate(selector => { document.querySelector(selector); }, config.ready.selector);
     const cdp = await context.newCDPSession(page);
+    // Screenshot emulation is owned by its CDP session. Match the context's
+    // metrics before the zero frame/navigation: otherwise full Chromium can
+    // capture native window bounds or restore those bounds after a screenshot.
+    await cdp.send("Emulation.setDeviceMetricsOverride", {
+      ...viewport, screenWidth: viewport.width, screenHeight: viewport.height,
+      deviceScaleFactor: deviceProfile.deviceScaleFactor, mobile: deviceProfile.isMobile,
+      screenOrientation: { angle: 0, type: deviceProfile.isMobile ? "portraitPrimary" : "landscapePrimary" },
+    }, { timeout: 5_000 });
     await cdp.send("Network.enable");
     await cdp.send("Network.setCacheDisabled", { cacheDisabled: true });
     const blank = await cdp.send("Page.captureScreenshot", { format: "png", captureBeyondViewport: false, optimizeForSpeed: true }, { timeout: 5_000 });
@@ -299,7 +308,8 @@ export async function capturePage(config: AuditConfig, outputDir: string, onProg
       await new Promise<void>(resolve => {
         const timer = setTimeout(() => { wake = undefined; resolve(); }, delay);
         wake = () => {
-          // Events can add samples, but cap capture pressure at 10 frames/sec.
+          // Events may advance the next periodic sample within a bounded
+          // near-tick window; the 100ms start guard still limits pressure.
           if (!cadence.canWake(Date.now())) return;
           clearTimeout(timer); wake = undefined; resolve();
         };
