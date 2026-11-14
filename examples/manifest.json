@@ -8,14 +8,100 @@
     "checkedAt": "2026-11-14",
     "source": "https://www.similarweb.com/blog/research/market-research/most-visited-websites/"
   },
-  "captureSettings": { "analyzer": "jev", "durationMs": 20000, "intervalMs": 500, "topN": 5, "devices": ["desktop", "mobile"] },
-  "imagePolicy": { "format": "webp", "lossless": true, "resize": false, "dropFrames": false, "deduplicate": "Identical decoded RGBA pixels within each audit share one image asset." },
+  "captureSettings": {
+    "analyzer": "jev",
+    "durationMs": 20000,
+    "intervalMs": 500,
+    "topN": 5,
+    "devices": [
+      "desktop",
+      "mobile"
+    ]
+  },
+  "imagePolicy": {
+    "format": "webp",
+    "lossless": true,
+    "resize": false,
+    "dropFrames": false,
+    "deduplicate": "Identical decoded RGBA pixels within each audit share one image asset."
+  },
   "sites": [
-    { "id": "google", "name": "Google", "url": "https://www.google.com/", "rank": 1, "style": "Minimal search homepage", "status": "planned" },
-    { "id": "wikipedia", "name": "Wikipedia", "url": "https://www.wikipedia.org/", "rank": 11, "style": "Multilingual encyclopedia portal", "status": "planned" },
-    { "id": "amazon", "name": "Amazon", "url": "https://www.amazon.com/", "rank": 13, "style": "Dense commerce and merchandising", "status": "planned" },
-    { "id": "microsoft", "name": "Microsoft", "url": "https://www.microsoft.com/", "rank": 29, "style": "Product and service grid", "status": "planned" },
-    { "id": "github", "name": "GitHub", "url": "https://github.com/", "rank": 39, "style": "Developer product storytelling and motion", "status": "planned" },
-    { "id": "apple", "name": "Apple", "url": "https://www.apple.com/", "rank": 50, "style": "Large product photography and media hero", "status": "planned" }
+    {
+      "id": "google",
+      "name": "Google",
+      "url": "https://www.google.com/",
+      "rank": 1,
+      "style": "Minimal search homepage",
+      "status": "complete",
+      "pairId": "1edb589a-240c-4cf1-89b7-8e15f5ad386d",
+      "capturedAt": "2026-11-14T09:43:58.907Z",
+      "captureRevision": "2040c0ab0ee3ed91219f506aa3df720c9a227a5c",
+      "exportedAt": "2026-11-14T09:47:49.191Z",
+      "reportUrl": "/?pair=1edb589a-240c-4cf1-89b7-8e15f5ad386d",
+      "devices": {
+        "desktop": {
+          "auditId": "cd5c3a7b-d191-47bd-a9a5-adc8f21863b1",
+          "frames": 37,
+          "analyzedFrames": 14,
+          "model": "jev-1.14.0",
+          "uniqueImages": 9,
+          "imageBytes": 89510,
+          "reportBytes": 1821776,
+          "originalAuditSha256": "ab312866a08be1217ee20ec4c5c6260c4bacfcee8a082c1f2e1e7cef3ba1ba5b",
+          "assets": "reports/cd5c3a7b-d191-47bd-a9a5-adc8f21863b1/assets.json"
+        },
+        "mobile": {
+          "auditId": "a9d33bbc-544c-4c7f-9708-d6559a48067c",
+          "frames": 39,
+          "analyzedFrames": 15,
+          "model": "jev-1.14.0",
+          "uniqueImages": 3,
+          "imageBytes": 23344,
+          "reportBytes": 2102283,
+          "originalAuditSha256": "23fe18fe569afc4684334d08b014cadbc84b6cc5344d01126d2b37fe947a86c2",
+          "assets": "reports/a9d33bbc-544c-4c7f-9708-d6559a48067c/assets.json"
+        }
+      }
+    },
+    {
+      "id": "wikipedia",
+      "name": "Wikipedia",
+      "url": "https://www.wikipedia.org/",
+      "rank": 11,
+      "style": "Encyclopedia portal with observed fundraising overlay",
+      "status": "planned"
+    },
+    {
+      "id": "github",
+      "name": "GitHub",
+      "url": "https://github.com/",
+      "rank": 39,
+      "style": "Developer product storytelling and animation",
+      "status": "planned"
+    },
+    {
+      "id": "apple",
+      "name": "Apple",
+      "url": "https://www.apple.com/",
+      "rank": 50,
+      "style": "Product photography and media hero",
+      "status": "planned"
+    },
+    {
+      "id": "ebay",
+      "name": "eBay",
+      "url": "https://www.ebay.com/",
+      "rank": 52,
+      "style": "Commerce carousel and live shopping cards",
+      "status": "planned"
+    },
+    {
+      "id": "bbc",
+      "name": "BBC",
+      "url": "https://www.bbc.com/",
+      "rank": 69,
+      "style": "Photo-led news columns and headlines",
+      "status": "planned"
+    }
   ]
 }
