@@ -273,7 +273,7 @@ test("model-selected boundary tiles require independent presence and coherent co
       return Response.json({model:"jev-1.14.0",answers:{boundary_present_0:{type:"noul",noul:presence}}});
     } });
     const label = result.labels[0];
-    expect(calls).toBe(4);
+    expect(calls).toBe(screenshot === "f1.png" ? 3 : 4);
     expect(label.localization).toBe(expected);
     expect(label.score).toBe(3.2);
     expect(label.candidateBbox).toEqual(boundary.bbox);
@@ -287,4 +287,95 @@ test("model-selected boundary tiles require independent presence and coherent co
       expect(label.boundaryVerification).toBeUndefined();
     }
   }
+});
+
+type TileChoice = { choice: string; confidence?: number; probabilities?: Record<string, unknown> };
+const rankedTiles: TileChoice = { choice: "tile_0_0", confidence: .42,
+  probabilities: { none: .01, tile_0_0: .4, tile_1_1: .3, tile_2_2: .2, tile_0_1: .09 } };
+
+async function probeTileAlternatives(choices: TileChoice[], presences: (number | undefined)[], x = 200) {
+  const data = new Uint8Array(800 * 600 * 3);
+  for (let y = 0; y < 600; y++) for (let x = 0; x < 800; x++) {
+    const t = Math.max(0, Math.min(64, x - 200));
+    data.set([220 - t * 2, 70 + t * 2, 210], (y * 800 + x) * 3);
+  }
+  const screenshot = "alternative-gradient.png";
+  await sharp(data, { raw: { width: 800, height: 600, channels: 3 } }).png().toFile(join(directory, screenshot));
+  const boundaries: Region[] = choices.map((_, i) => ({ id: `boundary-${i}`, type: "visual-region", kind: "color-boundary", name: "Color transition", bbox: { x, y: 100 + i * 150, width: 64, height: 64 } }));
+  let calls = 0;
+  const verificationCrops: { x: number; y: number; width: number; height: number }[][] = [];
+  const result = await scoreWithJev({ ...frame, screenshot }, boundaries, undefined, directory, { apiKey: "test", refineLimit: 2, fetch: async (_url, init) => {
+    calls++;
+    const body = JSON.parse(String(init.body));
+    if (body.questions.score_0) return Response.json({ model: "jev-1.14.0", answers: Object.fromEntries(boundaries.flatMap((_, i) => [
+      [`score_${i}`, { type: "score", score: 2 - i * .1 }], [`reason_${i}`, { type: "choice", choice: "contrast" }],
+    ])) });
+    if (body.questions.box_0) return Response.json({ model: "jev-1.14.0", answers: Object.fromEntries(boundaries.flatMap((_, i) => [
+      [`box_${i}`, { type: "box", box: { left: .2, right: .8, top: .2, bottom: .8 }, confidence: .2 }], [`visible_${i}`, { type: "noul", noul: .96 }],
+    ])) });
+    if (body.questions.boundary_tile_0) return Response.json({ model: "jev-1.14.0", answers: Object.fromEntries(choices.map((choice, i) => [`boundary_tile_${i}`, { type: "choice", ...choice }])) });
+    const count = Object.keys(body.questions).length;
+    expect(count).toBeLessThanOrEqual(6);
+    expect(Object.keys(body.assets)).toHaveLength(count);
+    verificationCrops.push(Object.values(body.state.crops).map((crop) => (crop as { bounds: typeof boundaries[number]["bbox"] }).bounds));
+    return Response.json({ model: "jev-1.14.0", answers: Object.fromEntries(Array.from({ length: count }, (_, i) => i)
+      .filter(i => presences[i] !== undefined).map(i => [`boundary_present_${i}`, { type: "noul", noul: presences[i] }])) });
+  } });
+  return { ...result, calls, verificationCrops, boundaries };
+}
+
+test("bounded model-ranked alternatives preserve winner priority and honest per-tile provenance", async () => {
+  for (const [presences, rank, probability, bbox] of [
+    [[.9, .99, .99], 1, .4, { x: 200, y: 100, width: 39, height: 39 }],
+    [[.79, .9, .99], 2, .3, { x: 212, y: 112, width: 40, height: 40 }],
+    [[.79, .79, .8], 3, .2, { x: 225, y: 125, width: 39, height: 39 }],
+  ] as const) {
+    const result = await probeTileAlternatives([rankedTiles], [...presences]);
+    const label = result.labels[0];
+    expect(result.calls).toBe(4);
+    expect(result.verificationCrops).toHaveLength(1);
+    expect(result.verificationCrops[0]).toHaveLength(3);
+    expect(label.bbox).toEqual(bbox);
+    expect(label.candidateBbox).toEqual(result.boundaries[0].bbox);
+    expect(label.score).toBe(2);
+    expect(label.boundaryVerification).toMatchObject({ choiceRank: rank, choiceProbability: probability, choiceConfidence: .42, presence: presences[rank - 1] });
+    expect(label.localizationConfidence).toBe(rank === 1 ? .42 : undefined);
+  }
+});
+
+test("none vetoes alternatives, absent probabilities retain only the winner, and implausible alternatives are excluded", async () => {
+  for (const choice of ["none", "invalid_tile"]) {
+    const result = await probeTileAlternatives([{ ...rankedTiles, choice }], [.99, .99, .99]);
+    expect(result.calls).toBe(3);
+    expect(result.verificationCrops).toEqual([]);
+    expect(result.labels[0].localization).toBe("candidate");
+  }
+  for (const probabilities of [undefined, { tile_1_1: .3 }, { tile_0_0: NaN, tile_1_1: .3 }, { tile_0_0: .4, tile_1_1: .19, tile_2_2: .09, tile_0_1: NaN, tile_1_0: Infinity, tile_1_2: "0.5" }]) {
+    const result = await probeTileAlternatives([{ ...rankedTiles, probabilities }], [.79]);
+    expect(result.verificationCrops[0]).toHaveLength(1);
+    expect(result.labels[0].localization).toBe("candidate");
+  }
+});
+
+test("pixel-invalid winners are excluded before verification without reranking the alternative", async () => {
+  const result = await probeTileAlternatives([{ choice: "tile_0_0", confidence: .55, probabilities: { tile_0_0: .4, tile_2_2: .3 } }], [.9], 160);
+  expect(result.verificationCrops).toEqual([[{ x: 185, y: 125, width: 39, height: 39 }]]);
+  expect(result.labels[0].boundaryVerification).toMatchObject({ choiceRank: 2, choiceProbability: .3, choiceConfidence: .55 });
+  expect(result.labels[0].localizationConfidence).toBeUndefined();
+});
+
+test("two boundaries use one six-tile batch and a missing verification answer cannot partially update labels", async () => {
+  const denseChoice = { ...rankedTiles, probabilities: Object.fromEntries(Array.from({ length: 9 }, (_, i) => [`tile_${Math.floor(i / 3)}_${i % 3}`, i ? .1 : .2])) };
+  const result = await probeTileAlternatives([denseChoice, denseChoice], [.79, .9, .9, .79, .79, .9]);
+  expect(result.calls).toBe(4);
+  expect(result.verificationCrops).toHaveLength(1);
+  expect(result.verificationCrops[0]).toHaveLength(6);
+  expect(result.labels.map(label => label.boundaryVerification?.choiceRank)).toEqual([2, 3]);
+  const malformed = await probeTileAlternatives([rankedTiles], [.9, .9, undefined]);
+  expect(malformed.calls).toBe(4);
+  expect(malformed.labels[0]).toMatchObject({ localization: "candidate", bbox: malformed.boundaries[0].bbox });
+  expect(malformed.labels[0].boundaryVerification).toBeUndefined();
+  const rejected = await probeTileAlternatives([rankedTiles], [.79, .79, .79]);
+  expect(rejected.calls).toBe(4);
+  expect(rejected.labels[0].localization).toBe("candidate");
 });
