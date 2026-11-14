@@ -143,7 +143,36 @@
       "url": "https://www.apple.com/",
       "rank": 50,
       "style": "Product photography and media hero",
-      "status": "planned"
+      "status": "complete",
+      "pairId": "bcf48470-350a-4bbc-a9be-3de20f16549e",
+      "capturedAt": "2026-11-14T09:45:10.416Z",
+      "captureRevision": "2040c0ab0ee3ed91219f506aa3df720c9a227a5c",
+      "exportedAt": "2026-11-14T09:49:19.832Z",
+      "reportUrl": "/?pair=bcf48470-350a-4bbc-a9be-3de20f16549e",
+      "devices": {
+        "desktop": {
+          "auditId": "9d37523c-4457-4b63-af4a-0c3aab93b94d",
+          "frames": 40,
+          "analyzedFrames": 6,
+          "model": "jev-1.14.0",
+          "uniqueImages": 20,
+          "imageBytes": 5125904,
+          "reportBytes": 2874455,
+          "originalAuditSha256": "361139c1ec0987f9734903430fc970dd01f946b80715cd383ebebcab90be1e2a",
+          "assets": "reports/9d37523c-4457-4b63-af4a-0c3aab93b94d/assets.json"
+        },
+        "mobile": {
+          "auditId": "0f652a7e-2e4d-4ef3-9e55-4c57fbd9c428",
+          "frames": 40,
+          "analyzedFrames": 10,
+          "model": "jev-1.14.0",
+          "uniqueImages": 10,
+          "imageBytes": 860210,
+          "reportBytes": 950061,
+          "originalAuditSha256": "575ad25509d6036624176550e434c778488bc7a7934d5a2fedce6928e7c3be3e",
+          "assets": "reports/0f652a7e-2e4d-4ef3-9e55-4c57fbd9c428/assets.json"
+        }
+      }
     },
     {
       "id": "ebay",
