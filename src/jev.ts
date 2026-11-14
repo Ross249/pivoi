@@ -4,6 +4,7 @@ import type { AttentionLabel, Box, Region, SalienceReason, SampleFrame } from ".
 import { validateBoundaryPixels, type BoundaryPixels } from "./boundary-validation";
 import { readRaster } from "./visual-diff";
 import { prepareJevRequest } from "./jev-transport";
+import { raceScoreRequest, type ScoreRequestRaceOptions } from "./score-request-race";
 
 // Official wire contract: https://docs.typesafe.ai/api/system-one and /images.
 const ENDPOINT = "https://api.typesafe.ai/v1/systemone";
@@ -23,6 +24,8 @@ export interface JevOptions {
   fetch?: (url: string, init: RequestInit) => Promise<Response>;
   sleep?: (milliseconds: number) => Promise<void>;
   refineLimit?: number;
+  /** Live scene-priority scoring only; localization never uses this race. */
+  scoreHedge?: ScoreRequestRaceOptions & { eligibleAtDispatch: () => boolean };
   /** Validated prominence scores at candidate bounds, before optional localization.
    * Receives a detached snapshot; later refinement cannot mutate published data. */
   onScores?: (result: { labels: AttentionLabel[]; model: string }) => void | Promise<void>;
@@ -167,29 +170,43 @@ export async function scoreWithJev(frame: SampleFrame, regions: Region[], previo
       criteria: REASONS,
     };
   }
-  const result = parseJevLabels(await requestJev({ model: JEV_MODEL, state, assets, questions }, options), frame, regions);
+  const payload = { model: JEV_MODEL, state, assets, questions };
+  const hedge = options.scoreHedge?.eligibleAtDispatch() ? options.scoreHedge : undefined;
+  const prepared = hedge ? prepareJevRequest(payload) : undefined;
+  const result = hedge
+    ? await raceScoreRequest(signal => requestPreparedJev(prepared!, options, 1, signal), body => parseJevLabels(body, frame, regions), hedge,
+      cause => cause instanceof JevHttpError && cause.status >= 400 && cause.status < 500)
+    : parseJevLabels(await requestJev(payload, options), frame, regions);
   await options.onScores?.(structuredClone(result));
   const warnings = await refineWithJev(result.labels, regions, frame, previous, directory, options);
   return { ...result, warnings };
 }
 
 export async function requestJev(payload: unknown, options: JevOptions): Promise<unknown> {
+  return requestPreparedJev(prepareJevRequest(payload), options);
+}
+
+class JevHttpError extends Error {
+  constructor(readonly status: number, message: string) { super(message); }
+}
+
+async function requestPreparedJev({ body, contentType }: ReturnType<typeof prepareJevRequest>, options: JevOptions, attempts = 3, signal?: AbortSignal): Promise<unknown> {
   const apiKey = options.apiKey ?? process.env.JEV_API_KEY;
-  const { body, contentType } = prepareJevRequest(payload);
   const fetcher = options.fetch ?? globalThis.fetch;
   const sleep = options.sleep ?? ((ms: number) => Bun.sleep(ms));
-  for (let attempt = 0; attempt < 3; attempt++) {
+  for (let attempt = 0; attempt < attempts; attempt++) {
     let response: Response;
     try {
       response = await fetcher(ENDPOINT, {
         method: "POST", headers: {
           Authorization: `Bearer ${apiKey}`, ...(contentType ? { "Content-Type": contentType } : {}), "TypeSafe-Danger-Zone-Images": "true",
-        }, body, signal: AbortSignal.timeout(30_000), redirect: "error",
+        }, body, signal: AbortSignal.any([AbortSignal.timeout(30_000), ...(signal ? [signal] : [])]), redirect: "error",
       });
     } catch {
       // A transient connection failure should not discard a completed browser
       // capture. Use the same bounded retry budget as retryable HTTP failures.
-      if (attempt < 2) { await sleep(500 * 2 ** attempt); continue; }
+      if (signal?.aborted) throw new Error("Jev request cancelled.");
+      if (attempt + 1 < attempts) { await sleep(500 * 2 ** attempt); continue; }
       // Never include fetch exception text or provider bodies: either may echo secrets or request content.
       throw new Error("Jev request failed or exceeded its 30-second timeout.");
     }
@@ -198,7 +215,7 @@ export async function requestJev(payload: unknown, options: JevOptions): Promise
       try { result = await response.json(); } catch { throw new Error("Jev returned malformed JSON."); }
       return result;
     }
-    if ((response.status === 429 || response.status >= 500) && attempt < 2) {
+    if ((response.status === 429 || response.status >= 500) && attempt + 1 < attempts) {
       const retryAfter = response.headers.get("retry-after");
       const seconds = retryAfter === null ? NaN : Number(retryAfter);
       const delay = Number.isFinite(seconds) ? Math.max(0, seconds * 1000) : Math.max(0, Date.parse(retryAfter ?? "") - Date.now());
@@ -206,9 +223,10 @@ export async function requestJev(payload: unknown, options: JevOptions): Promise
       await sleep(Math.min(5000, Number.isFinite(delay) ? delay : 500 * 2 ** attempt));
       continue;
     }
-    const hint = response.status === 401 || response.status === 403 ? " Check JEV_API_KEY and API access." : response.status === 429 ? " Rate limit remained exceeded after retries." : "";
+    const hint = response.status === 401 || response.status === 403 ? " Check JEV_API_KEY and API access." : response.status === 429
+      ? attempts === 1 ? " Rate limit prevented this request." : " Rate limit remained exceeded after retries." : "";
     await response.body?.cancel();
-    throw new Error(`Jev request failed (HTTP ${response.status}).${hint}`);
+    throw new JevHttpError(response.status, `Jev request failed (HTTP ${response.status}).${hint}`);
   }
   throw new Error("Jev request failed after retries.");
 }

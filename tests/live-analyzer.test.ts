@@ -77,12 +77,62 @@ test("a partially depleted scene interrupts obsolete work and keeps compatible m
   expect(cut.labels.map(label => label.name)).toEqual(["Shared 0", "Shared 3"]);
   expect(cut.labels.every(label => label.tracking?.sourceFrameId === source.id)).toBe(true);
   expect(cut.liveAnalysis?.priority).toBe("scene-change"); expect(old.liveAnalysis?.state).toBe("superseded");
+  expect(cut.liveAnalysis?.scoreRequests).toBeUndefined(); // Compatible live survivors forbid a duplicate.
   expect(api.calls[1].signal?.aborted).toBe(true);
   const finished = session.finish(result);
   api.answer(2, name => name === "New scene" ? 3 : name.startsWith("Shared ") ? 4 - Number(name.at(-1)) : 0);
   await finished;
   expect(cut.labels).toHaveLength(3); expect(cut.labels.some(label => label.name === "New scene")).toBe(true);
 });
+
+test("an empty protected scene has one delayed score backup with causal winning-fetch telemetry", async () => {
+  const api = provider(), result = capture();
+  const session = createLiveAnalyzer(config, directory, undefined, { apiKey: "test", fetch: api.fetch, refineLimit: 0 });
+  const source = await sceneFrame(0, "A"), cut = await sceneFrame(1, "B");
+  session.push(source, result); await until(() => api.calls.length === 1);
+  api.answer(0, name => name === "Scene A" ? 3 : 0); await until(() => source.liveAnalysis?.state === "complete");
+  expect(source.liveAnalysis?.scoreRequests).toBeUndefined();
+  session.push(cut, result); await until(() => api.calls.length === 2);
+  expect(cut.labels).toHaveLength(0); expect(cut.liveAnalysis?.priority).toBe("scene-change");
+  await until(() => api.calls.length === 3, "750ms score backup");
+  expect(api.calls[2].body).toEqual(api.calls[1].body);
+  api.answer(2, name => name === "Scene B" ? 2.8 : 0);
+  await session.finish(result);
+  const attempts = cut.liveAnalysis!.scoreRequests!;
+  expect(attempts).toHaveLength(2);
+  expect(attempts.map(attempt => attempt.state)).toEqual(["cancelled", "won"]);
+  expect(attempts[0].startedAtEpochMs).toBe(cut.liveAnalysis!.requestStartedAtEpochMs!);
+  expect(attempts[1].startedAtEpochMs - attempts[0].startedAtEpochMs).toBeGreaterThanOrEqual(700);
+  expect(cut.liveAnalysis!.winningScoreRequestId).toBe(attempts[1].id);
+  expect(cut.liveAnalysis!.winningScoreRequestStartedAtEpochMs).toBe(attempts[1].startedAtEpochMs);
+  expect(cut.liveAnalysis!.scoresPublishedAtEpochMs!).toBeGreaterThanOrEqual(attempts[1].settledAtEpochMs!);
+  expect(api.calls[1].signal?.aborted).toBe(true);
+  expect(cut.labels[0].score).toBe(2.8);
+  const published = structuredClone(cut.labels), scoresAt = cut.liveAnalysis!.scoresPublishedAtEpochMs;
+  api.answer(1, 4); await Bun.sleep(15);
+  expect(cut.labels).toEqual(published); expect(cut.liveAnalysis!.scoresPublishedAtEpochMs).toBe(scoresAt);
+  expect(api.calls).toHaveLength(3);
+});
+
+test("one device permits at most three duplicate score fetches across repeated empty scene cuts", async () => {
+  const api = provider(), result = capture();
+  const session = createLiveAnalyzer(config, directory, undefined, { apiKey: "test", fetch: api.fetch, refineLimit: 0 });
+  const first = await sceneFrame(0, "A"); session.push(first, result);
+  await until(() => api.calls.length === 1); api.answer(0, name => name === "Scene A" ? 3 : 0);
+  await until(() => first.liveAnalysis?.state === "complete");
+  for (const [index, scene] of (["B", "C", "D"] as const).entries()) {
+    const cut = await sceneFrame(index + 1, scene), start = api.calls.length;
+    session.push(cut, result); await until(() => api.calls.length === start + 2);
+    api.answer(start + 1, name => name === `Scene ${scene}` ? 3 : 0);
+    await until(() => cut.liveAnalysis?.state === "complete");
+    expect(cut.liveAnalysis!.scoreRequests).toHaveLength(2);
+  }
+  const final = await sceneFrame(4, "A"); session.push(final, result);
+  await until(() => api.calls.length === 8); await Bun.sleep(800);
+  expect(api.calls).toHaveLength(8); expect(final.liveAnalysis?.scoreRequests).toBeUndefined();
+  api.answer(7, name => name === "Scene A" ? 3 : 0); await session.finish(result);
+  expect(result.frames.flatMap(sample => sample.liveAnalysis?.scoreRequests ?? []).filter(attempt => attempt.ordinal === 2)).toHaveLength(3);
+}, 10_000);
 
 test("initial scores reconsider an already captured cut before obsolete Box work even when latest pixels are unchanged", async () => {
   const api = provider(), result = capture();

@@ -13,7 +13,7 @@ import { detectChanges, intersectionOverUnion, readRaster, type Raster } from ".
 type Prepared = { raster: Raster } | { error: Error };
 interface Job {
   frame: SampleFrame; ready: Promise<Prepared>; settle: (value: Prepared) => void; snapshot: AttentionPoolSnapshot;
-  controller: AbortController; raster?: Raster; scoresPublished?: boolean; priority?: boolean;
+  controller: AbortController; raster?: Raster; scoresPublished?: boolean; priority?: boolean; lastRequestStartedAtEpochMs?: number;
 }
 const emptyWhiteBaseline = (raster: Raster): boolean => raster.data.every(value => value >= 250)
   && raster.data.every(value => Math.abs(value - raster.data[0]) <= 2);
@@ -43,6 +43,7 @@ export function createLiveAnalyzer(config: AuditConfig, directory: string, onUpd
   let previousModel: { frame: SampleFrame; raster: Raster } | undefined;
   let localTail = Promise.resolve(), running: Promise<void> | undefined, pending: Job | undefined, priority: Job | undefined, active: Job | undefined;
   let hadMeasuredAttention = false;
+  let scoreDuplicates = 0;
   let baseline: { frame: SampleFrame; raster: Raster } | undefined, baselineRunning: Promise<void> | undefined, baselineJob: Job | undefined;
   let baselineStarted: Promise<void> | undefined, notifyBaselineStarted: (() => void) | undefined;
   let lastPrepared: { job: Job; raster: Raster } | undefined;
@@ -71,6 +72,7 @@ export function createLiveAnalyzer(config: AuditConfig, directory: string, onUpd
     result.notes.push("Sample timing separates capture timestamps from queue, processing, actual first request, and completion wall-clock times. Coalesced samples did not call the model.");
     result.notes.push("Validated initial Jev scores publish immediately with candidate bounds while localization continues; scoresPublishedAtEpochMs records visibility, and completedAtEpochMs records full workflow completion. Refinement cannot restore a target lost after score publication. A changing sample differing in at least 65% of pixels from the active or previous model scene can interrupt obsolete work when the compatible attention window is below Top N and earlier scores have existed. Valid survivors remain visible. After initial scores publish, the newest prepared sample is reconsidered before refinement; an observed intervening scene change remains eligible even if the newest screenshot is locally unchanged. This includes gradual transitions. Scene samples are protected from latest-sample coalescing; at most three priorities per device, at least 1500 capture milliseconds apart, and an active priority cannot be interrupted. Superseded workflows retain any already published scores but cannot publish late results.");
     result.notes.push("Top N holds visible labels at full opacity until replacement or disappearance. Feature-coverage can reserve one verified positive-score color boundary; unverified boundaries require >=0.5. This does not increase the model's prominence score.");
+    result.notes.push("A protected scene priority with an empty live window may duplicate its initial scoring request once after 750 ms, only while the window is still empty, with at most three duplicates per device. Both attempts use identical full evidence and questions; the first fully valid result wins, including all-zero scores. An early invalid or transport result can use that backup immediately; HTTP 4xx stops the group. Each such group makes at most two attempts with no nested retries. The loser is locally aborted and cannot publish. Extra provider work or billing may still occur after client cancellation. scoreRequests and winningScoreRequestStartedAtEpochMs identify initial scoring attempts separately from localization.");
     result.notes.push(...warnings);
     if (failure) result.notes.push(`Live analysis stopped: ${failure.message}`);
     return result;
@@ -115,15 +117,38 @@ export function createLiveAnalyzer(config: AuditConfig, directory: string, onUpd
     } finally { clearTimeout(timer); }
   };
   const modelOptions = (job: Job): JevOptions => ({ ...options, refineLimit: options.refineLimit ?? config.topN,
-    fetch: (url, init) => abortable(async () => {
+    scoreHedge: job.priority && displayed.length === 0 ? {
+      delayMs: 750, signal: AbortSignal.any([controller.signal, job.controller.signal]),
+      eligibleAtDispatch: () => !jobStopped(job) && active === job && displayed.length === 0 && scoreDuplicates < 3,
+      reserveDuplicate: () => {
+        if (jobStopped(job) || active !== job || displayed.length !== 0 || scoreDuplicates >= 3) return false;
+        scoreDuplicates++; return true;
+      },
+      onAttempt: attempt => {
+        const analysis = job.frame.liveAnalysis!;
+        const records = analysis.scoreRequests ??= [], index = records.findIndex(record => record.id === attempt.id);
+        // The fetch wrapper dispatches synchronously before this notification.
+        // Later status updates retain that actual start, never refinement time.
+        const startedAtEpochMs = index >= 0 ? records[index].startedAtEpochMs : job.lastRequestStartedAtEpochMs ?? attempt.startedAtEpochMs;
+        const record = { ...attempt, startedAtEpochMs };
+        if (index >= 0) records[index] = record; else records.push(record);
+        if (record.state === "won") {
+          analysis.winningScoreRequestId = record.id;
+          analysis.winningScoreRequestStartedAtEpochMs = startedAtEpochMs;
+        }
+        emit();
+      },
+    } : undefined,
+    fetch: (url, init) => {
       checkJob(job);
       const frame = job.frame;
-      frame.liveAnalysis!.requestStartedAtEpochMs ??= Date.now();
+      job.lastRequestStartedAtEpochMs = Date.now();
+      frame.liveAnalysis!.requestStartedAtEpochMs ??= job.lastRequestStartedAtEpochMs;
       const response = (options.fetch ?? globalThis.fetch)(url, { ...init, signal: AbortSignal.any([...(init.signal ? [init.signal] : []), controller.signal, job.controller.signal]) });
       if (frame.id === baseline?.frame.id) notifyBaselineStarted?.();
       emit();
-      return response;
-    }, job.controller.signal),
+      return abortable(() => response, job.controller.signal);
+    },
     sleep: ms => abortable(() => (options.sleep ?? ((delay: number) => Bun.sleep(delay)))(ms), job.controller.signal),
   });
 
