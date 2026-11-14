@@ -6,7 +6,7 @@ import { domSourceMatch, resolveDomSource } from "./dom-source";
 import { assessFrameWithJev } from "./frame-assessment";
 import { scoreWithJev, type JevOptions } from "./jev";
 import { aggregateReport } from "./metrics";
-import { ScenePriority } from "./scene-priority";
+import { LARGE_SCENE_CHANGE, ScenePriority } from "./scene-priority";
 import type { AttentionLabel, AttentionReport, AuditConfig, CaptureEvent, CaptureResult, SampleFrame } from "./types";
 import { detectChanges, intersectionOverUnion, readRaster, type Raster } from "./visual-diff";
 
@@ -70,9 +70,10 @@ export function createLiveAnalyzer(config: AuditConfig, directory: string, onUpd
     result.notes.push("Every captured frame retains local pixel changes. Unscored frames can hold only still-visible targets from an earlier validated score publication; full localization may still be running. Scores and reused localization preserve their original source. Removed targets are not revived by delayed responses.");
     result.notes.push("Each measured frame retains its bounded raw scoreMeasurements batch. Up to 32 continuously validated positive-score targets survive across batches and fill compatible Top N vacancies immediately, including the measured source frame. New scores replace old scores for the same target; nonpositive scores remove it. DOM appearance follows continuously verified identity, while visual patches retain their measurement raster and all scores retain their original source.");
     result.notes.push("Sample timing separates capture timestamps from queue, processing, actual first request, and completion wall-clock times. Coalesced samples did not call the model.");
-    result.notes.push("Validated initial Jev scores publish immediately with candidate bounds while localization continues; scoresPublishedAtEpochMs records visibility, and completedAtEpochMs records full workflow completion. Refinement cannot restore a target lost after score publication. A changing sample differing in at least 65% of pixels from the active or previous model scene can interrupt obsolete work when the compatible attention window is below Top N and earlier scores have existed. Valid survivors remain visible. After initial scores publish, the newest prepared sample is reconsidered before refinement; an observed intervening scene change remains eligible even if the newest screenshot is locally unchanged. This includes gradual transitions. Scene samples are protected from latest-sample coalescing; at most three priorities per device, at least 1500 capture milliseconds apart, and an active priority is protected until its initial scores publish. A later qualifying cut may then interrupt its remaining localization. Superseded workflows retain any already published scores but cannot publish late results.");
+    result.notes.push("Validated initial Jev scores publish immediately with candidate bounds while localization continues; scoresPublishedAtEpochMs records visibility, and completedAtEpochMs records full workflow completion. Refinement cannot restore a target lost after score publication. A changing sample differing in at least 65% of pixels from the active or previous model scene can interrupt obsolete work when the compatible attention window is below Top N and earlier scores have existed. Valid survivors remain visible. After initial scores publish, the newest prepared sample is reconsidered before refinement; an observed intervening scene change remains eligible even if the newest screenshot is locally unchanged. This includes gradual transitions. Scene samples are protected from latest-sample coalescing; at most three priorities per device, normally at least 1500 capture milliseconds apart, with active priority initial scores protected except for the bounded empty-window emergency. A later qualifying cut may then interrupt its remaining localization. Superseded workflows retain any already published scores but cannot publish late results.");
     result.notes.push("Top N holds visible labels at full opacity until replacement or disappearance. Feature-coverage can reserve one verified positive-score color boundary; unverified boundaries require >=0.5. This does not increase the model's prominence score.");
     result.notes.push("A protected scene priority with an empty live window may duplicate its initial scoring request once after 750 ms, only while the window is still empty, with at most three duplicates per device. Both attempts use identical full evidence and questions; the first fully valid result wins, including all-zero scores. An early invalid or transport result can use that backup immediately; HTTP 4xx stops the group. Each such group makes at most two attempts with no nested retries. The loser is locally aborted and cannot publish. Extra provider work or billing may still occur after client cancellation. scoreRequests and winningScoreRequestStartedAtEpochMs identify initial scoring attempts separately from localization.");
+    result.notes.push("Once per device, a completely empty validated window and a real cut of at least 65% in both adjacent and active-scene pixels may bypass the priority cooldown or interrupt an obsolete priority before its first scores. This consumes the same three-priority budget, never a fourth priority. priorityException records empty-window-emergency; unchanged or baseline frames and nonempty windows cannot use it. Further cuts cannot repeatedly consume this exception.");
     result.notes.push(...warnings);
     if (failure) result.notes.push(`Live analysis stopped: ${failure.message}`);
     return result;
@@ -301,15 +302,22 @@ export function createLiveAnalyzer(config: AuditConfig, directory: string, onUpd
     const reference = active?.raster ?? previousModel?.raster;
     const referenceFrame = active?.frame ?? previousModel?.frame;
     if (config.analyzer !== "jev" || !hadMeasuredAttention || job.frame.labels.length >= config.topN
-      || priority || (active?.priority && !active.scoresPublished) || active === job || !referenceFrame || job.frame.timestampMs <= referenceFrame.timestampMs
+      || priority || active === job || !referenceFrame || job.frame.timestampMs <= referenceFrame.timestampMs
       || emptyWhiteBaseline(raster) || (baseline && sameBaseline(baseline.raster, raster))) return false;
     const changed = job.frame.visualChange ?? 0;
     // Retain evidence of a real intervening cut when a later unchanged sample
     // replaced it in the pending slot while the first score request was busy.
     const latched = reconsider && capture!.frames.some(frame => processed.has(frame.id)
       && frame.timestampMs > referenceFrame.timestampMs && frame.timestampMs <= job.frame.timestampMs && (frame.visualChange ?? 0) > 0);
-    if (!scenePriority.reserve(job.frame.timestampMs, changed || Number(latched), reference, raster)) return false;
+    const reservation = scenePriority.reserve(job.frame.timestampMs, changed || Number(latched), reference, raster, {
+      // The emergency requires a real local cut, not synthetic latched evidence
+      // or a stale frame whose current validated window is no longer empty.
+      emptyWindow: displayed.length === 0 && job.frame.labels.length === 0 && changed >= LARGE_SCENE_CHANGE,
+      protectedFirstScore: !!active?.priority && !active.scoresPublished,
+    });
+    if (!reservation) return false;
     job.priority = true; job.frame.liveAnalysis!.priority = "scene-change";
+    if (reservation === "empty-window-emergency") job.frame.liveAnalysis!.priorityException = reservation;
     priority = job;
     if (pending && pending !== job && pending.frame.liveAnalysis) pending.frame.liveAnalysis.state = "coalesced";
     pending = undefined;

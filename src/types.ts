@@ -130,6 +130,8 @@ export interface SampleFrame {
     supersededAtEpochMs?: number;
     supersededByFrameId?: string;
     priority?: "scene-change";
+    /** One per device, within the same three-priority budget. */
+    priorityException?: "empty-window-emergency";
     state: "pending" | "analyzing" | "complete" | "coalesced" | "superseded" | "failed";
   };
   /** Explicit Jev judgment when candidate extraction found no localized target. */
