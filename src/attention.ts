@@ -282,7 +282,10 @@ export class TemporalAttention {
     if (topN >= 3 && !selectedVerified) {
       // Prefer a verified local feature for this explicit coverage slot only.
       // Stable sorting retains ordinary priority within each localization tier.
-      const features = ranked.filter(entry => boundary(entry) && entry.label.source === "jev" && entry.label.score >= 0.5
+      // Verified local geometry can be useful even when its global prominence
+      // is low. Unrefined candidates retain the stronger prominence floor.
+      const features = ranked.filter(entry => boundary(entry) && entry.label.source === "jev"
+        && (verifiedLocalization(entry) ? entry.label.score > 0 : entry.label.score >= 0.5)
         && (!selectedBoundary || verifiedLocalization(entry)))
         .sort((a, b) => Number(verifiedLocalization(b)) - Number(verifiedLocalization(a)));
       for (const feature of features) {
