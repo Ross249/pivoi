@@ -7,7 +7,7 @@ import sharp from "sharp";
 import { capturePage, parseCaptureEvent, type CaptureOptions } from "../src/capture";
 import { parseConfig } from "../src/config";
 import { scoreWithJev } from "../src/jev";
-import type { AuditConfig, CaptureResult, SampleFrame } from "../src/types";
+import type { AuditConfig, CaptureResult, Region, SampleFrame } from "../src/types";
 
 let directory: string;
 beforeAll(async () => {
@@ -190,17 +190,17 @@ describe("fresh browser capture", () => {
       <script>const shadow=document.querySelector('#host').attachShadow({mode:'open'});shadow.innerHTML='<button id="shadow">Shadow child</button>';setTimeout(()=>shadow.querySelector('button').textContent='Shadow updated',500);</script>`;
     const result = await capturePage({ ...config, durationMs: 1000 }, join(directory, "animations"), undefined, routeFixture(html));
     const regions = result.frames.at(-1)!.regions;
-    for (const selector of ["#moving", "#vector", "#host >>> #shadow"]) {
+    // The SVG host keeps stable bounds while its child animates. DOM elements
+    // whose own bounds/style move across the image are conservatively omitted.
+    for (const selector of ["#vector"]) {
       expect(regions.find(region => region.selector === selector)?.capture?.animation).toEqual({ running: true, count: 1 });
     }
     for (const selector of ["#paused", "#delayed"]) {
       expect(regions.find(region => region.selector === selector)?.capture?.animation).toEqual({ running: false, count: 0 });
     }
     expect(regions.find(region => region.selector === "#video")?.capture?.mediaTime).toBe(0);
-    const shadow = regions.find(region => region.selector === "#host >>> #shadow")!;
-    expect(result.events.some(event => event.type === "mutation" && event.regionIds?.includes(shadow.id))).toBe(true);
-    const signatures = result.frames.flatMap(frame => frame.regions.filter(region => region.selector === "#moving").map(region => region.capture!.visualSignature));
-    expect(new Set(signatures).size).toBeGreaterThan(1);
+    expect(result.events.some(event => event.type === "mutation" && event.regionIds?.length)).toBe(true);
+    expect(result.warnings.some(warning => warning.includes("DOM bracketing omitted"))).toBe(true);
   }, 15_000);
 
   test("explicit readiness waits for an enabled selector and stops before the deadline", async () => {
@@ -225,8 +225,8 @@ describe("fresh browser capture", () => {
     expect(dimensions.width).toBe(result.viewport.width);
   }, 15_000);
 
-  test("first painted screenshot receives post-paint DOM evidence instead of a preceding empty snapshot", async () => {
-    const html = `<style>body{margin:0}#painted{height:900px;background:rgb(12,34,210)}h1{margin:0}</style><main id="painted" hidden><h1 id="first-heading">First visible frame</h1></main><script>window.appReady=true</script>`;
+  test("first paint remains image evidence until a later stable DOM bracket", async () => {
+    const html = `<style>body{margin:0}#painted{height:900px;background:rgb(12,34,210)}h1{margin:0}</style><main id="painted" hidden><h1 id="first-heading">First visible frame</h1></main><script>window.appReady=false</script>`;
     const output = join(directory, "first-paint-evidence");
     const result = await capturePage({ ...config, ready: { type: "window-flag", name: "appReady" } }, output, undefined, {
       setupContext: async context => {
@@ -242,6 +242,7 @@ describe("fresh browser capture", () => {
             if (method === "Page.captureScreenshot" && ++screenshots === 2) {
               await send("Runtime.evaluate", { expression: `document.getElementById("painted")?.removeAttribute("hidden")` });
             }
+            if (method === "Page.captureScreenshot" && screenshots === 3) await send("Runtime.evaluate", { expression: "window.appReady=true" });
             return send(method, params, options);
           }) as typeof session.send;
           return session;
@@ -252,9 +253,124 @@ describe("fresh browser capture", () => {
     const first = result.frames[1];
     const pixel = await sharp(join(output, first.screenshot)).extract({ left: 48, top: 240, width: 1, height: 1 }).removeAlpha().raw().toBuffer();
     expect([...pixel]).toEqual([12, 34, 210]);
-    expect(first.regions.some(region => region.selector === "#first-heading")).toBe(true);
-    expect(first.domSources?.some(source => source.selector === "#painted")).toBe(true);
+    expect(first.regions.some(region => region.selector === "#first-heading")).toBe(false);
+    expect(first.domSources?.some(source => source.selector === "#painted")).toBe(false);
+    expect(result.frames.at(-1)!.regions.some(region => region.selector === "#first-heading")).toBe(true);
+    expect(result.frames.at(-1)!.domSources?.some(source => source.selector === "#painted")).toBe(true);
+    expect(first.domBeforeTimestampMs).toBeLessThanOrEqual(first.timestampMs);
     expect(first.domTimestampMs).toBeGreaterThanOrEqual(first.timestampMs);
+  }, 15_000);
+
+  test("HUD appearing after the PNG cannot supply earlier regions or DOM source associations", async () => {
+    const output = join(directory, "future-hud");
+    const html = `<style>body{margin:0;background:rgb(12,34,210)}button{position:absolute;width:200px;height:100px}#stable{left:20px;top:20px}#hud{left:200px;top:200px;background:red}#moving{left:500px;top:200px}</style><button id="stable">Stable</button><button id="hud" hidden>Health +1</button><button id="moving">Moving</button>`;
+    const result = await capturePage({ ...config, ready: { type: "window-flag", name: "appReady" } }, output, undefined, {
+      setupContext: async context => {
+        await routeFixture(html).setupContext!(context);
+        const create = context.newCDPSession.bind(context);
+        context.newCDPSession = async page => {
+          const session = await create(page), send = session.send.bind(session) as (method: string, params?: object, options?: object) => Promise<unknown>;
+          let screenshots = 0;
+          session.send = (async (method: string, params?: object, options?: object) => {
+            if (method !== "Page.captureScreenshot") return send(method, params, options);
+            const index = ++screenshots;
+            if (index === 3) await send("Runtime.evaluate", { expression: "window.appReady=true" });
+            const image = await send(method, params, options);
+            if (index === 2) await send("Runtime.evaluate", { expression: "document.querySelector('#hud').hidden=false;document.querySelector('#moving').style.left='600px'" });
+            return image;
+          }) as typeof session.send;
+          return session;
+        };
+      },
+    });
+    expect(result.frames).toHaveLength(3);
+    const first = result.frames[1], last = result.frames[2];
+    expect([...await sharp(join(output, first.screenshot)).extract({ left: 210, top: 210, width: 1, height: 1 }).removeAlpha().raw().toBuffer()]).toEqual([12, 34, 210]);
+    expect(first.regions.some(region => region.selector === "#stable")).toBe(true);
+    for (const selector of ["#hud", "#moving"]) {
+      expect(first.regions.some(region => region.selector === selector)).toBe(false);
+      expect(first.domSources?.some(source => source.selector === selector)).toBe(false);
+      expect(last.regions.some(region => region.selector === selector)).toBe(true);
+    }
+    expect(first.domBeforeTimestampMs).toBeLessThanOrEqual(first.timestampMs);
+    expect(first.domTimestampMs).toBeGreaterThanOrEqual(first.timestampMs);
+    expect([...await sharp(join(output, last.screenshot)).extract({ left: 210, top: 210, width: 1, height: 1 }).removeAlpha().raw().toBuffer()]).toEqual([255, 0, 0]);
+  }, 15_000);
+
+  test("responsive image resource changes are rejected even when the img markup and bounds stay the same", async () => {
+    const output = join(directory, "responsive-resource");
+    let firstPhoto: Region | undefined;
+    const html = `<style>body{margin:0}img{display:block;width:200px;height:200px}</style><picture><source id="choice" srcset="/b.svg" media="(min-width:9999px)"><img id="photo" src="/a.svg" alt="Scene"></picture>`;
+    const result = await capturePage({ ...config, ready: { type: "window-flag", name: "appReady" } }, output, undefined, {
+      setupContext: async context => {
+        await routeFixture(html).setupContext!(context);
+        for (const [file, color] of [["a.svg", "red"], ["b.svg", "blue"]]) await context.route(`**/${file}`, route => route.fulfill({ contentType: "image/svg+xml", body: `<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200"><rect width="200" height="200" fill="${color}"/></svg>` }));
+        const create = context.newCDPSession.bind(context);
+        context.newCDPSession = async page => {
+          const session = await create(page), send = session.send.bind(session) as (method: string, params?: object, options?: object) => Promise<unknown>;
+          let screenshots = 0, snapshots = 0;
+          session.send = (async (method: string, params?: { expression?: string }, options?: object) => {
+            if (method !== "Page.captureScreenshot") {
+              const value = await send(method, params, options);
+              if (method === "Runtime.evaluate" && params?.expression?.includes("__vaiSnapshot") && ++snapshots === 1)
+                firstPhoto = (value as { result?: { value?: { snapshot?: { regions: Region[] } } } }).result?.value?.snapshot?.regions.find(region => region.selector === "#photo");
+              return value;
+            }
+            const index = ++screenshots;
+            if (index === 3) await send("Runtime.evaluate", { expression: "window.appReady=true" });
+            const image = await send(method, params, options);
+            if (index === 2) await send("Runtime.evaluate", { expression: "(async()=>{document.querySelector('#choice').media='all';await new Promise(requestAnimationFrame);await document.querySelector('#photo').decode()})()", awaitPromise: true });
+            return image;
+          }) as typeof session.send;
+          return session;
+        };
+      },
+    });
+    const first = result.frames[1], last = result.frames.at(-1)!;
+    expect([...await sharp(join(output, first.screenshot)).extract({ left: 48, top: 48, width: 1, height: 1 }).removeAlpha().raw().toBuffer()]).toEqual([255, 0, 0]);
+    expect(first.regions.some(region => region.selector === "#photo")).toBe(false);
+    expect(first.domSources?.some(source => source.selector === "#photo")).toBe(false);
+    const lastPhoto = last.regions.find(region => region.selector === "#photo");
+    expect(firstPhoto?.capture?.resourceSignature).toMatch(/^[0-9a-f]{8}$/);
+    expect(lastPhoto?.capture?.resourceSignature).toMatch(/^[0-9a-f]{8}$/);
+    expect(firstPhoto?.capture?.resourceSignature).not.toBe(lastPhoto?.capture?.resourceSignature);
+    expect(firstPhoto?.snippet).toBe(lastPhoto?.snippet);
+    expect(firstPhoto?.bbox).toEqual(lastPhoto?.bbox);
+    expect(firstPhoto?.capture?.visualSignature).toBe(lastPhoto?.capture?.visualSignature);
+    expect(last.domSources?.find(source => source.selector === "#photo")?.resourceSignature).toMatch(/^[0-9a-f]{8}$/);
+    expect([...await sharp(join(output, last.screenshot)).extract({ left: 48, top: 48, width: 1, height: 1 }).removeAlpha().raw().toBuffer()]).toEqual([0, 0, 255]);
+  }, 15_000);
+
+  test("a settled pre-DOM timeout permits one fresh image without waiting on another DOM evaluation", async () => {
+    const output = join(directory, "pre-dom-timeout");
+    let snapshots = 0, pending = false, commandsWhilePending = 0;
+    const result = await capturePage({ ...config, durationMs: 3100 }, output, undefined, {
+      setupContext: async context => {
+        await routeFixture('<style>body{margin:0;background:red}</style><h1>Old DOM</h1>').setupContext!(context);
+        const create = context.newCDPSession.bind(context);
+        context.newCDPSession = async page => {
+          const session = await create(page), send = session.send.bind(session) as (method: string, params?: object, options?: object) => Promise<unknown>;
+          session.send = (async (method: string, params?: { expression?: string }, options?: object) => {
+            if (pending) commandsWhilePending++;
+            if (method === "Runtime.evaluate" && params?.expression?.includes("__vaiSnapshot")) {
+              const index = ++snapshots, stale = await send(method, params, options);
+              pending = true; await Bun.sleep(1600);
+              if (index === 1) await send("Runtime.evaluate", { expression: "document.body.style.background='blue';document.querySelector('h1').textContent='Later DOM'" });
+              pending = false; return stale;
+            }
+            return send(method, params, options);
+          }) as typeof session.send;
+          return session;
+        };
+      },
+    });
+    expect(result.frames).toHaveLength(2); expect(commandsWhilePending).toBe(0);
+    const recovery = result.frames[1];
+    expect(recovery.regions).toEqual([]); expect(recovery.domSources).toBeUndefined();
+    expect(recovery.domBeforeTimestampMs).toBeUndefined(); expect(recovery.domTimestampMs).toBeUndefined();
+    expect([...await sharp(join(output, recovery.screenshot)).extract({ left: 400, top: 400, width: 1, height: 1 }).removeAlpha().raw().toBuffer()]).toEqual([0, 0, 255]);
+    expect(result.durationMs).toBeLessThan(4100);
+    expect(result.warnings.some(warning => warning.includes("recovery captured 1 fresh image-only"))).toBe(true);
   }, 15_000);
 
   test("a late screenshot is discarded and recording resumes with a fresh image", async () => {
@@ -305,7 +421,7 @@ describe("fresh browser capture", () => {
           const session = await create(page);
           const send = session.send.bind(session) as (method: string, params?: object, options?: object) => Promise<unknown>;
           session.send = (async (method: string, params?: { expression?: string }, options?: object) => {
-            if (method === "Runtime.evaluate" && params?.expression?.includes("__vaiSnapshot") && ++snapshots === 1) {
+            if (method === "Runtime.evaluate" && params?.expression?.includes("__vaiSnapshot") && ++snapshots === 2) {
               const stale = await send(method, params, options);
               await Bun.sleep(1700);
               await send("Runtime.evaluate", { expression: `document.body.style.background='blue';document.querySelector('h1').textContent='After stall';window.appReady=true` });
@@ -339,7 +455,7 @@ describe("fresh browser capture", () => {
           const session = await create(page);
           const send = session.send.bind(session) as (method: string, params?: object, options?: object) => Promise<unknown>;
           session.send = (async (method: string, params?: { expression?: string }, options?: object) => {
-            if (method === "Runtime.evaluate" && params?.expression?.includes("__vaiSnapshot") && ++snapshots === 1) {
+            if (method === "Runtime.evaluate" && params?.expression?.includes("__vaiSnapshot") && ++snapshots === 2) {
               await send(method, params, options);
               await Bun.sleep(1700);
               await send("Runtime.evaluate", { expression: `document.body.style.background='blue';document.querySelector('h1').textContent='After stall';window.appReady=true` });

@@ -80,6 +80,26 @@ export function installCaptureObserver(viewport: { width: number; height: number
   };
   const mapRect = (rect: DOMRect, scope: Scope) => ({ x: scope.x + rect.x * scope.sx, y: scope.y + rect.y * scope.sy, width: rect.width * scope.sx, height: rect.height * scope.sy });
   const styleOf = (element: Element) => element.ownerDocument.defaultView!.getComputedStyle(element);
+  const signatureOf = (fields: string[]) => {
+    let hash = 2166136261;
+    const signature = fields.join("\u0000");
+    for (let index = 0; index < signature.length; index++) hash = Math.imul(hash ^ signature.charCodeAt(index), 16777619);
+    return (hash >>> 0).toString(16).padStart(8, "0");
+  };
+  const resourceState = (element: Element, style: CSSStyleDeclaration) => {
+    const fields = style.backgroundImage === "none" ? [] : [style.backgroundImage];
+    if (element.localName === "img") {
+      const image = element as HTMLImageElement;
+      fields.push(image.currentSrc, image.src, String(image.complete), String(image.naturalWidth), String(image.naturalHeight));
+    } else if (element.localName === "video") {
+      const video = element as HTMLVideoElement;
+      fields.push(video.currentSrc, video.src, String(video.readyState), String(video.videoWidth), String(video.videoHeight));
+    }
+    // Never compare only a truncated URL prefix. Oversized resources remain
+    // available as pixels but cannot support bracketed DOM identity.
+    if (fields.some(field => field.length > 8192)) return { resourceUncertain: true };
+    return fields.length ? { resourceSignature: signatureOf(fields) } : {};
+  };
   const captureState = (element: Element, region: Region): NonNullable<Region["capture"]> => {
     const style = styleOf(element);
     // A compact equality hint, not a pixel checksum. Layout remains in bbox and
@@ -89,10 +109,7 @@ export function installCaptureObserver(viewport: { width: number; height: number
       "opacity", "transform", "filter", "clip-path", "border-color", "border-width", "border-radius",
       "box-shadow", "text-shadow", "font", "letter-spacing", "fill", "stroke", "stroke-width",
     ].map(property => style.getPropertyValue(property).slice(0, 512))];
-    let hash = 2166136261;
-    const signature = fields.join("\u0000");
-    for (let index = 0; index < signature.length; index++) hash = Math.imul(hash ^ signature.charCodeAt(index), 16777619);
-    const state: NonNullable<Region["capture"]> = { visualSignature: (hash >>> 0).toString(16).padStart(8, "0") };
+    const state: NonNullable<Region["capture"]> = { visualSignature: signatureOf(fields), ...resourceState(element, style) };
     const animations = new Set<Animation>();
     // Descendants matter for an SVG/media candidate; ancestors may move or
     // fade a text run. Paused/delayed animations are not reported as active.
@@ -468,7 +485,7 @@ export function installCaptureObserver(viewport: { width: number; height: number
           }
           text = text.replace(/\s+/g, " ").trim();
           source = { id: regionId(hit.element), name: (hit.element.getAttribute("aria-label") || hit.element.getAttribute("alt") || text || `${tag} element`).slice(0, 100),
-            selector: path, tag, bbox: hit.bbox, ...snippetFor(hit.element), points: [] };
+            selector: path, tag, bbox: hit.bbox, ...snippetFor(hit.element), ...resourceState(hit.element, styleOf(hit.element)), points: [] };
           sources.set(hit.element, source);
         }
         source?.points.push(point);
