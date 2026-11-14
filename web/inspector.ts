@@ -30,6 +30,9 @@ export function createInspector(root: HTMLElement, device: Device, toast: (messa
   };
   let current: Audit | undefined;
   let frameIndex = 0;
+  let presentedFrame: SampleFrame | undefined;
+  let imageGeneration = 0;
+  let pendingImage: { url: string; image: HTMLImageElement; ready: Promise<void> } | undefined;
   let selectedRegion: string | undefined;
   let selectedChange: string | undefined;
   let overlayMode: "focus" | "changes" = "focus";
@@ -45,13 +48,15 @@ export function createInspector(root: HTMLElement, device: Device, toast: (messa
     if (active === value) return;
     active = value;
     if (!value) {
+      cancelImage();
       carousel.cancel();
       stopPlayback();
       toggleAnnotation(false);
       $<HTMLDetailsElement>("tip").open = false;
     }
     root.hidden = !value;
-    if (value && current?.capture?.frames.length && !$("report-content").hidden) selectFrame(frameIndex);
+    if (value && current?.capture?.frames.length && current.status !== "failed"
+      && !["challenge", "http-error"].includes(current.capture.pageAccess ?? "")) selectFrame(frameIndex);
     carousel.refresh();
   }
 
@@ -64,6 +69,7 @@ export function createInspector(root: HTMLElement, device: Device, toast: (messa
   }
 
   function showState(message: string, loading = false): void {
+    cancelImage();
     carousel.cancel();
     stopPlayback();
     toggleAnnotation(false);
@@ -76,8 +82,15 @@ export function createInspector(root: HTMLElement, device: Device, toast: (messa
     root.setAttribute("aria-busy", String(loading));
   }
 
+  function cancelImage(): void {
+    imageGeneration++;
+    if (pendingImage) { pendingImage.image.src = ""; pendingImage = undefined; }
+    delete root.dataset.pendingFrame;
+  }
+
   function reset(message = "Not captured", loading = false): void {
     current = undefined;
+    presentedFrame = undefined;
     followLive = true;
     frameIndex = 0;
     delete root.dataset.frameIndex;
@@ -96,7 +109,7 @@ export function createInspector(root: HTMLElement, device: Device, toast: (messa
     if (current?.id === audit.id && current.status === "complete" && audit.status === "complete") return;
     const changed = current?.id !== audit.id;
     const completed = current?.status !== "complete" && audit.status === "complete";
-    if (changed) { stopPlayback(); toggleAnnotation(false); selectedRegion = undefined; selectedChange = undefined; followLive = true; }
+    if (changed) { cancelImage(); presentedFrame = undefined; delete root.dataset.frameIndex; stopPlayback(); toggleAnnotation(false); selectedRegion = undefined; selectedChange = undefined; followLive = true; }
     current = audit;
     $("export").setAttribute("aria-disabled", String(!audit.report));
     if (audit.report) $<HTMLAnchorElement>("export").href = `/api/audits/${encodeURIComponent(audit.id)}/report`;
@@ -115,8 +128,8 @@ export function createInspector(root: HTMLElement, device: Device, toast: (messa
     if (changed || (followLive && (running || completed))) frameIndex = latestReadyIndex();
     frameIndex = Math.min(frameIndex, audit.capture.frames.length - 1);
     root.setAttribute("aria-busy", String(running));
-    $("panel-state").hidden = true;
-    $("report-content").hidden = false;
+    $("panel-state").hidden = !!presentedFrame;
+    $("report-content").hidden = !presentedFrame;
     $("live-status").hidden = !running;
     $("live-message").textContent = `${audit.status === "recording" ? "Live · recording and analyzing" : "Capture complete · finishing latest sample"} · ${audit.report?.analyzedFrames ?? 0} analyzed samples`;
     $<HTMLButtonElement>("follow-live").disabled = followLive;
@@ -203,8 +216,56 @@ export function createInspector(root: HTMLElement, device: Device, toast: (messa
     if (!current || !frames?.length) return;
     cancelAnnotationDrag();
     frameIndex = Math.max(0, Math.min(index, frames.length - 1));
+    if (!active) return;
+    const frame = frames[frameIndex], auditId = current.id, url = screenshot(current, frame), selectedIndex = frameIndex;
+    const generation = ++imageGeneration;
+    const displayedImage = $<HTMLImageElement>("frame-image");
+    if (displayedImage.getAttribute("src") === url && displayedImage.complete && displayedImage.naturalWidth > 0) {
+      if (pendingImage) { pendingImage.image.src = ""; pendingImage = undefined; }
+      delete root.dataset.pendingFrame;
+      commitFrame(frame, selectedIndex, displayedImage);
+      return;
+    }
+    // Decode a detached image first. Commit that very node with its matching
+    // labels in one task; assigning a new src to the displayed node would show
+    // new boxes while its old or incomplete pixels were still visible.
+    if (pendingImage?.url !== url) {
+      if (pendingImage) pendingImage.image.src = "";
+      const image = element("img"); image.dataset.role = "frame-image"; image.draggable = false; image.src = url;
+      pendingImage = { url, image, ready: image.decode() };
+    }
+    root.dataset.pendingFrame = frame.id;
+    if (presentedFrame) {
+      $("sample-status").hidden = false;
+      $("sample-status").textContent = "Loading captured frame · current image and labels retained";
+    } else {
+      $("state-message").textContent = "Loading captured frame";
+      $("state-message").title = "";
+      $("panel-state").classList.add("loading");
+    }
+    const pending = pendingImage;
+    void pending.ready.then(() => {
+      if (generation !== imageGeneration || !active || current?.id !== auditId) return;
+      pendingImage = undefined; delete root.dataset.pendingFrame;
+      commitFrame(frame, selectedIndex, pending.image);
+    }).catch(() => {
+      if (generation !== imageGeneration || !active || current?.id !== auditId) return;
+      pendingImage = undefined; delete root.dataset.pendingFrame;
+      if (!presentedFrame) showState("Could not load the captured frame.");
+      else $("sample-status").textContent = "Could not load captured frame · current image and labels retained";
+      toast("Could not load the captured frame. Select it again to retry.");
+    });
+  }
+
+  function commitFrame(frame: SampleFrame, index: number, image: HTMLImageElement): void {
+    if (!current) return;
+    cancelAnnotationDrag();
+    frameIndex = index;
+    presentedFrame = frame;
+    $("panel-state").hidden = true;
+    $("report-content").hidden = false;
     root.dataset.frameIndex = String(frameIndex);
-    const frame = frames[frameIndex];
+    const frames = current.capture!.frames;
     $("frame-position").textContent = `${frameIndex + 1} / ${frames.length}`;
     $("frame-position").setAttribute("aria-label", `Frame ${frameIndex + 1} of ${frames.length} at ${seconds(frame.timestampMs)}`);
     $("frame-time").textContent = seconds(frame.timestampMs);
@@ -226,11 +287,11 @@ export function createInspector(root: HTMLElement, device: Device, toast: (messa
     $("frame-pixel-change").textContent = frame.visualChange === undefined ? "" : `Δ ${(frame.visualChange * 100).toFixed(frame.visualChange > 0 && frame.visualChange < 0.001 ? 3 : 1)}%`;
     $("frame-pixel-change").title = "Pixel change from the previous captured frame";
     $("change-count").textContent = String(frame.changes?.length ?? 0);
-    const image = $<HTMLImageElement>("frame-image");
-    image.src = screenshot(current, frame);
     image.alt = `Captured frame of ${domain(current.config.url)} at ${seconds(frame.timestampMs)}`;
     image.width = frame.width;
     image.height = frame.height;
+    const displayedImage = $<HTMLImageElement>("frame-image");
+    if (displayedImage !== image) displayedImage.replaceWith(image);
     $("frame-stage").style.aspectRatio = `${frame.width} / ${frame.height}`;
     $("frame-stage").style.setProperty("--frame-ratio", String(frame.width / frame.height));
     for (const thumb of $("filmstrip").querySelectorAll<HTMLElement>(".film-frame")) {
@@ -513,7 +574,7 @@ export function createInspector(root: HTMLElement, device: Device, toast: (messa
       return { x: Math.min(drag.x, end.x), y: Math.min(drag.y, end.y), width: Math.abs(end.x - drag.x), height: Math.abs(end.y - drag.y) };
     };
     stage.addEventListener("pointerdown", event => {
-      const frame = current?.capture?.frames[frameIndex];
+      const frame = presentedFrame;
       if (!annotating || current?.status !== "complete" || !frame || event.button !== 0) return;
       event.preventDefault();
       const start = point(event, frame);
@@ -558,7 +619,7 @@ export function createInspector(root: HTMLElement, device: Device, toast: (messa
     overlayMode = button.dataset.overlayMode as "focus" | "changes";
     toggleAnnotation(false);
     for (const mode of root.querySelectorAll<HTMLButtonElement>("[data-overlay-mode]")) mode.setAttribute("aria-pressed", String(mode.dataset.overlayMode === overlayMode));
-    const frame = current?.capture?.frames[frameIndex];
+    const frame = presentedFrame;
     if (frame) { renderFrameDetails(frame); renderOverlay(frame); }
   });
   $("play").addEventListener("click", () => {
@@ -577,7 +638,7 @@ export function createInspector(root: HTMLElement, device: Device, toast: (messa
     $("follow-live").textContent = "Following latest";
     selectFrame(latestReadyIndex());
   });
-  for (const id of ["show-labels", "show-human"]) $(id).addEventListener("change", () => { if (current?.capture?.frames[frameIndex]) renderOverlay(current.capture.frames[frameIndex]); });
+  for (const id of ["show-labels", "show-human"]) $(id).addEventListener("change", () => { if (presentedFrame) renderOverlay(presentedFrame); });
   $("annotate").addEventListener("click", () => { toggleAnnotation(!annotating); });
   root.addEventListener("keydown", event => {
     if (!active) return;
@@ -591,6 +652,6 @@ export function createInspector(root: HTMLElement, device: Device, toast: (messa
 
   setupAnnotation();
   reset();
-  return { update, reset, setActive, destroy() { stopPlayback(); cancelAnnotationDrag(); carousel.destroy(); } };
+  return { update, reset, setActive, destroy() { cancelImage(); stopPlayback(); cancelAnnotationDrag(); carousel.destroy(); } };
 }
 export type Inspector = ReturnType<typeof createInspector>;
