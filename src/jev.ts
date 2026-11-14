@@ -156,7 +156,7 @@ export async function scoreWithJev(frame: SampleFrame, regions: Region[], previo
   return { ...result, warnings };
 }
 
-async function requestJev(payload: unknown, options: JevOptions): Promise<unknown> {
+export async function requestJev(payload: unknown, options: JevOptions): Promise<unknown> {
   const apiKey = options.apiKey ?? process.env.JEV_API_KEY;
   const body = JSON.stringify(payload);
   const fetcher = options.fetch ?? globalThis.fetch;
