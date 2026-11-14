@@ -469,7 +469,7 @@ test("held Box and Tile boundary methods and verification follow matching parent
     const held = tracker.rank([], 1)[0];
     expect(held.bbox).toEqual({ x: 17, y: 7, width: 6, height: 10 });
     expect(held.localization).toBe(method);
-    expect(held.boundaryVerification).toEqual(verification);
+    expect(held.boundaryVerification).toEqual({ ...verification, sourceFrameId: "0", sourceTimestampMs: 0 });
     expect(held.tracking).toEqual({ mode: "held", sourceFrameId: "0", sourceTimestampMs: 0 });
   }
 });
@@ -492,4 +492,79 @@ test("held refinement loses verification when changed appearance requires candid
     expect(held.boundaryVerification).toBeUndefined();
     expect(held.tracking?.sourceTimestampMs).toBe(0);
   }
+});
+
+function stableBoundary() {
+  const target: Region = { id: "stable-boundary", name: "Boundary", type: "visual-region", kind: "color-boundary", bbox: { x: 8, y: 8, width: 20, height: 20 } };
+  const pixels = raster();
+  for (let y = 0; y < 64; y++) for (let x = 0; x < 64; x++) paint(pixels, x, y, x < 18 ? [210, 30, 10] : [10, 30, 210]);
+  const measured: AttentionLabel = { ...label(target, 0.8), localization: "jev-tile", candidateBbox: target.bbox,
+    bbox: { x: 12, y: 12, width: 12, height: 12 }, boundaryVerification: { method: "jev-tile", model: "jev-1.14.0", presence: 0.91, contrast: 400, choiceConfidence: 0.3, choiceProbability: 0.4 } };
+  return { target, pixels, measured };
+}
+
+test("fresh candidate scores reuse matching verified geometry with separate location provenance", () => {
+  const tracker = new TemporalAttention(), { target, pixels, measured } = stableBoundary();
+  tracker.observe(frame(100, [target]), [target], pixels, []);
+  tracker.rank([measured], 1);
+  for (const [time, score] of [[2000, 0.55], [4000, 0.62]]) {
+    tracker.observe(frame(time, [target]), [target], pixels, []);
+    const current = tracker.rank([{ ...label(target, score), localization: "candidate" }], 1)[0];
+    expect(current.score).toBe(score);
+    expect(current.frameId).toBe(String(time));
+    expect(current.tracking).toBeUndefined();
+    expect(current.localization).toBe("jev-tile");
+    expect(current.bbox).toEqual(measured.bbox);
+    expect(current.boundaryVerification).toEqual({ ...measured.boundaryVerification!, sourceFrameId: "100", sourceTimestampMs: 100 });
+  }
+});
+
+test("new localization supersedes reused geometry and becomes its next provenance source", () => {
+  const tracker = new TemporalAttention(), { target, pixels, measured } = stableBoundary();
+  tracker.observe(frame(0, [target]), [target], pixels, []); tracker.rank([measured], 1);
+  tracker.observe(frame(1000, [target]), [target], pixels, []);
+  const refreshed = { ...measured, bbox: { x: 11, y: 11, width: 14, height: 14 }, score: 0.6 };
+  expect(tracker.rank([refreshed], 1)[0].boundaryVerification?.sourceFrameId).toBeUndefined();
+  tracker.observe(frame(2000, [target]), [target], pixels, []);
+  const reused = tracker.rank([{ ...label(target, 0.7), localization: "candidate" }], 1)[0];
+  expect(reused.bbox).toEqual(refreshed.bbox);
+  expect(reused.boundaryVerification?.sourceTimestampMs).toBe(1000);
+});
+
+test("changed pixels and a vanished chromatic transition cannot inherit old verification", () => {
+  for (const neutral of [false, true]) {
+    const tracker = new TemporalAttention(), { target, pixels, measured } = stableBoundary();
+    if (neutral) for (let y = 0; y < 64; y++) for (let x = 0; x < 64; x++) paint(pixels, x, y, x < 18 ? [30, 0, 10] : [10, 0, 30]);
+    tracker.observe(frame(0, [target]), [target], pixels, []); tracker.rank([measured], 1);
+    const changed = raster();
+    for (let y = 0; y < 64; y++) for (let x = 0; x < 64; x++) paint(changed, x, y, neutral ? [20, 0, 20] : x < 18 ? [10, 30, 210] : [210, 30, 10]);
+    tracker.observe(frame(1000, [target]), [target], changed, []);
+    const current = tracker.rank([{ ...label(target, 0.6), localization: "candidate" }], 1)[0];
+    expect(current.localization).toBe("candidate");
+    expect(current.boundaryVerification).toBeUndefined();
+    expect(current.bbox).toEqual(target.bbox);
+  }
+});
+
+test("removed boundary geometry cannot be resurrected by a new candidate score", () => {
+  const tracker = new TemporalAttention(), { target, pixels, measured } = stableBoundary();
+  tracker.observe(frame(0, [target]), [target], pixels, []); tracker.rank([measured], 1);
+  tracker.observe(frame(1000, []), [], pixels, []); tracker.rank([], 1);
+  tracker.observe(frame(2000, [target]), [target], pixels, []);
+  const current = tracker.rank([{ ...label(target, 0.7), localization: "candidate" }], 1)[0];
+  expect(current.localization).toBe("candidate");
+  expect(current.boundaryVerification).toBeUndefined();
+});
+
+test("verified coverage replaces an ordinary unverified color while retaining semantic targets", () => {
+  const tracker = new TemporalAttention(), items = coverageScene();
+  const verified: Region = { ...items[3], id: "verified-gradient", bbox: { x: 50, y: 30, width: 6, height: 30 } };
+  const all = [...items, verified];
+  tracker.observe(frame(0, all), all, raster(), []);
+  const source: AttentionLabel = { ...label(verified, 0.55), localization: "jev-tile", boundaryVerification: { method: "jev-tile", model: "jev-1.14.0", presence: 0.9, contrast: 20 } };
+  const ordinary = coverageLabels(items, 3.2); ordinary[2].score = 0.2;
+  const selected = tracker.rank([...ordinary, source], 3);
+  expect(selected.map(item => item.regionId)).toEqual(["heading", "verified-gradient", "news"]);
+  expect(selected.find(item => item.regionId === "verified-gradient")?.attention?.selection).toBe("feature-coverage");
+  expect(selected.find(item => item.regionId === "verified-gradient")?.score).toBe(0.55);
 });

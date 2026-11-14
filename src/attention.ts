@@ -1,3 +1,4 @@
+import { validateBoundaryPixels } from "./boundary-validation";
 import { intersectionOverUnion, type Raster } from "./visual-diff";
 import type { AttentionEvidence, AttentionLabel, Box, CaptureEvent, Region, SampleFrame } from "./types";
 
@@ -183,6 +184,13 @@ export class TemporalAttention {
     const measured = new Map(labels.filter(label => !label.tracking && this.observed.has(label.regionId))
       .map(label => [label.regionId, label]));
     const candidates = new Map<string, ActiveLabel>();
+    const verifiedLocalization = ({ label }: ActiveLabel) => (label.localization === "jev-box" || label.localization === "jev-tile")
+      && label.boundaryVerification?.method === label.localization;
+    const geometryVerification = (active: ActiveLabel): NonNullable<AttentionLabel["boundaryVerification"]> => ({
+      ...active.label.boundaryVerification!,
+      sourceFrameId: active.label.boundaryVerification?.sourceFrameId ?? active.sourceFrameId,
+      sourceTimestampMs: active.label.boundaryVerification?.sourceTimestampMs ?? active.sourceTimestampMs,
+    });
     for (const [id, active] of this.activeLabels) {
       if (measured.has(id)) continue;
       const region = this.observedRegions.get(id), state = this.observed.get(id);
@@ -206,11 +214,31 @@ export class TemporalAttention {
         type: region.type, bbox, candidateBbox: { ...candidate }, localization: canMapRefinement ? active.label.localization : "candidate",
         tracking: { mode: "held", sourceFrameId: active.sourceFrameId, sourceTimestampMs: active.sourceTimestampMs } };
       if (!canMapRefinement) { delete held.localizationConfidence; delete held.boundaryVerification; }
+      else if (held.boundaryVerification) held.boundaryVerification = geometryVerification(active);
       candidates.set(id, { ...active, label: held });
     }
     for (const [id, fresh] of measured) {
       const label = { ...fresh, frameId: frame.id };
       delete label.tracking;
+      const active = this.activeLabels.get(id), region = this.observedRegions.get(id);
+      if (active && region?.kind === "color-boundary" && verifiedLocalization(active)
+        && (!label.localization || label.localization === "candidate") && this.beforeCurrent) {
+        const prior = active.label.candidateBbox ?? active.label.bbox, candidate = region.bbox;
+        if (prior.width > 0 && prior.height > 0) {
+          const mapped = { x: candidate.x + (active.label.bbox.x - prior.x) / prior.width * candidate.width,
+            y: candidate.y + (active.label.bbox.y - prior.y) / prior.height * candidate.height,
+            width: active.label.bbox.width / prior.width * candidate.width, height: active.label.bbox.height / prior.height * candidate.height };
+          if (appearanceSimilarity(active.label.bbox, mapped, this.beforeCurrent, this.previous.raster) >= 0.98
+            && validateBoundaryPixels(this.previous.raster, mapped)) {
+            // Prominence is fresh; localization still belongs to its original
+            // verified frame. No new model-presence result is implied.
+            label.bbox = mapped; label.candidateBbox = { ...candidate };
+            label.localization = active.label.localization;
+            label.localizationConfidence = active.label.localizationConfidence;
+            label.boundaryVerification = geometryVerification(active);
+          }
+        }
+      }
       candidates.set(id, { label, sourceFrameId: frame.id, sourceTimestampMs: frame.timestampMs });
     }
     for (const [id, { label }] of candidates) {
@@ -249,12 +277,13 @@ export class TemporalAttention {
     // when global prominence favors text and controls. This is coverage, not
     // a change to the model's score, and its selection basis is explicit.
     const boundary = (entry: ActiveLabel) => this.observedRegions.get(entry.label.regionId)?.kind === "color-boundary";
-    if (topN >= 3 && !selected.some(boundary)) {
-      const verifiedLocalization = ({ label }: ActiveLabel) => (label.localization === "jev-box" || label.localization === "jev-tile")
-        && label.boundaryVerification?.method === label.localization;
+    const selectedBoundary = selected.some(boundary);
+    const selectedVerified = selected.some(entry => boundary(entry) && verifiedLocalization(entry));
+    if (topN >= 3 && !selectedVerified) {
       // Prefer a verified local feature for this explicit coverage slot only.
       // Stable sorting retains ordinary priority within each localization tier.
-      const features = ranked.filter(entry => boundary(entry) && entry.label.source === "jev" && entry.label.score >= 0.5)
+      const features = ranked.filter(entry => boundary(entry) && entry.label.source === "jev" && entry.label.score >= 0.5
+        && (!selectedBoundary || verifiedLocalization(entry)))
         .sort((a, b) => Number(verifiedLocalization(b)) - Number(verifiedLocalization(a)));
       for (const feature of features) {
         const duplicates = (entry: ActiveLabel) => entry.label.regionId === feature.label.regionId || intersectionOverUnion(entry.label.bbox, feature.label.bbox) > 0.7;
@@ -262,7 +291,9 @@ export class TemporalAttention {
         else {
           const replaceable = selected.map((entry, index) => ({ entry, index }))
             .filter(({ index }) => !selected.some((entry, otherIndex) => otherIndex !== index && duplicates(entry)))
-            .sort((a, b) => priority(a.entry) - priority(b.entry) || b.index - a.index)[0];
+            .sort((a, b) => Number(selectedBoundary && boundary(b.entry) && !verifiedLocalization(b.entry))
+              - Number(selectedBoundary && boundary(a.entry) && !verifiedLocalization(a.entry))
+              || priority(a.entry) - priority(b.entry) || b.index - a.index)[0];
           if (!replaceable) continue;
           selected.splice(replaceable.index, 1, feature);
         }
