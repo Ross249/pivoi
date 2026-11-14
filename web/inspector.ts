@@ -7,7 +7,8 @@ const focusScore = (label: AttentionLabel) => label.attention?.score ?? label.sc
 function focusSummary(label: AttentionLabel): string {
   const prominence = label.localization === "jev-box" || label.localization === "jev-tile" ? "candidate prominence" : "prominence";
   const measured = label.tracking ? ` · held from ${seconds(label.tracking.sourceTimestampMs)}` : "";
-  if (!label.attention) return `${label.score.toFixed(1)}/4 ${prominence}${measured}`;
+  const basis = label.tracking?.domEvidence === "unavailable" ? " · Pixels only · DOM unavailable" : "";
+  if (!label.attention) return `${label.score.toFixed(1)}/4 ${prominence}${measured}${basis}`;
   const evidence = label.attention.evidence.map(value => ({
     appeared: "newly observed", pixels: "pixel change", "dom-change": "DOM change",
     displacement: "moved", "layout-shift": "layout shift", animation: "visible animation",
@@ -20,7 +21,7 @@ function focusSummary(label: AttentionLabel): string {
   const localized = label.localization === "jev-tile" ? ` · ${selection}${verification ? ` · boundary presence ${Math.round(verification.presence * 100)}%` : ""}` : label.localization === "jev-box" ? " · Jev Box" : "";
   const locationSource = label.boundaryVerification?.sourceTimestampMs;
   const preserved = locationSource !== undefined ? ` · boundary localized at ${seconds(locationSource)}; ${label.tracking ? "position tracked" : "prominence rescored in this sample"}` : "";
-  return `Active ${label.attention.score.toFixed(1)}/4 · ${prominence} ${label.score.toFixed(1)}/4${measured}${coverage}${localized}${preserved} · ${evidence || (label.tracking ? "not rescored" : `unchanged ${seconds(label.attention.unchangedMs)}`)}`;
+  return `Active ${label.attention.score.toFixed(1)}/4 · ${prominence} ${label.score.toFixed(1)}/4${measured}${basis}${coverage}${localized}${preserved} · ${evidence || (label.tracking ? "not rescored" : `unchanged ${seconds(label.attention.unchangedMs)}`)}`;
 }
 export function createInspector(root: HTMLElement, device: Device, toast: (message: string) => void) {
   const $ = <T extends HTMLElement>(role: string): T => {
@@ -349,17 +350,19 @@ export function createInspector(root: HTMLElement, device: Device, toast: (messa
       button.style.setProperty("--label-color", color(label.regionId));
       const name = element("span", "label-name", label.name);
       const region = frame.regions.find(candidate => candidate.id === label.regionId);
-      button.title = `${label.name} · ${focusSummary(label)} · ${label.reason} · ${label.source}${region?.selector ? ` · ${region.selector}` : ""}`;
+      const selector = label.tracking?.domEvidence === "unavailable" ? undefined : region?.selector;
+      button.title = `${label.name} · ${focusSummary(label)} · ${label.reason} · ${label.source}${selector ? ` · ${selector}` : ""}`;
       button.setAttribute("aria-label", button.title);
       button.setAttribute("aria-expanded", String(selected));
       const score = element("span", "score", String(Number(focusScore(label).toFixed(1))));
       score.title = label.tracking ? `Prominence measured at ${seconds(label.tracking.sourceTimestampMs)}; held in this frame` : "Experimental prominence";
       button.append(element("span", "rank-dot", String(index + 1)), name, score);
-      if (label.tracking || label.attention?.selection) button.append(element("span", "label-tracking", [label.tracking ? "Held" : "", label.attention?.selection === "feature-coverage" ? "Color feature" : ""].filter(Boolean).join(" · ")));
+      const trackingBadge = label.tracking?.domEvidence === "unavailable" ? "Pixels only · DOM unavailable" : label.tracking ? "Held" : "";
+      if (label.tracking || label.attention?.selection) button.append(element("span", "label-tracking", [trackingBadge, label.attention?.selection === "feature-coverage" ? "Color feature" : ""].filter(Boolean).join(" · ")));
       if (label.localization === "jev-tile") button.append(element("span", "label-tracking", "Jev-verified boundary"));
       if (selected) {
         button.append(element("span", "label-reason", `${focusSummary(label)} · ${label.reason}`));
-        if (region?.selector) button.append(element("span", "label-selector", region.selector));
+        if (selector) button.append(element("span", "label-selector", selector));
       }
       button.addEventListener("click", () => { selectRegion(label.regionId, frame); });
       labels.append(button);
