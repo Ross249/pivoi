@@ -120,6 +120,17 @@ test("a validated reserve promoted between model samples remains an honestly hel
   expect(tracker.rank([label(changed, 3)], 1)[0].regionId).toBe("new");
 });
 
+test("a new nonpositive measurement removes the old positive score instead of filling a slot with zero", () => {
+  for (const value of [0, -1]) {
+    const tracker = new TemporalAttention(), target = region("target");
+    tracker.observe(frame(0, [target]), [target], raster(), []); tracker.rank([label(target, 3)], 1);
+    tracker.observe(frame(500, [target]), [target], raster(), []);
+    expect(tracker.rank([label(target, value)], 1)).toEqual([]);
+    tracker.observe(frame(1000, [target]), [target], raster(), []);
+    expect(tracker.rank([], 1)).toEqual([]);
+  }
+});
+
 test("layout evidence only associates targeted shifted elements, not unrelated mutation events", () => {
   const tracker = new TemporalAttention();
   sample(tracker, 0, [region()]);
