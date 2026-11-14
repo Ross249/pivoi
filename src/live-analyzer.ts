@@ -1,16 +1,16 @@
 import { join } from "node:path";
 import { TemporalAttention } from "./attention";
+import { AttentionPool, type AttentionPoolSnapshot } from "./attention-pool";
 import { heuristicLabels, selectRegions } from "./analyzer";
 import { domSourceMatch, resolveDomSource } from "./dom-source";
 import { assessFrameWithJev } from "./frame-assessment";
 import { scoreWithJev, type JevOptions } from "./jev";
-import { trackLabels, trackedSourceId } from "./label-tracking";
 import { aggregateReport } from "./metrics";
 import type { AttentionLabel, AttentionReport, AuditConfig, CaptureEvent, CaptureResult, SampleFrame } from "./types";
-import { detectChanges, intersectionOverUnion, readRaster, type Raster } from "./visual-diff";
+import { detectChanges, readRaster, type Raster } from "./visual-diff";
 
 type Prepared = { raster: Raster } | { error: Error };
-interface Job { frame: SampleFrame; ready: Promise<Prepared>; settle: (value: Prepared) => void }
+interface Job { frame: SampleFrame; ready: Promise<Prepared>; settle: (value: Prepared) => void; snapshot: AttentionPoolSnapshot }
 const emptyWhiteBaseline = (raster: Raster): boolean => raster.data.every(value => value >= 250)
   && raster.data.every(value => Math.abs(value - raster.data[0]) <= 2);
 const sameBaseline = (before: Raster, after: Raster): boolean => before.width === after.width && before.height === after.height
@@ -34,8 +34,7 @@ export function createLiveAnalyzer(config: AuditConfig, directory: string, onUpd
   const seen = new Set<string>(), processed = new Set<string>(), models = new Set<string>(), warnings = new Set<string>();
   const visualEvents = new Map<string, CaptureEvent>();
   let capture: CaptureResult | undefined, previousLocal: { frame: SampleFrame; raster: Raster } | undefined;
-  let measured: { frame: SampleFrame; raster: Raster } | undefined, visibleIds = new Set<string>();
-  let displayedIds: string[] = [];
+  let pool = new AttentionPool(), displayed: AttentionLabel[] = [];
   let previousModel: { frame: SampleFrame; raster: Raster } | undefined;
   let localTail = Promise.resolve(), running: Promise<void> | undefined, pending: Job | undefined, active: Job | undefined;
   let baseline: { frame: SampleFrame; raster: Raster } | undefined, baselineRunning: Promise<void> | undefined, baselineJob: Job | undefined;
@@ -60,7 +59,7 @@ export function createLiveAnalyzer(config: AuditConfig, directory: string, onUpd
       : "Local heuristic analysis uses one workflow and one latest pending sample. The first visible content and final captured sample are preserved. No Jev requests are made.");
     result.notes.push("Intermediate screenshots matching the initial empty baseline within pixel tolerance are coalesced without another assessment. DOM metadata alone does not prove visible content; colored screens and small painted features trigger content analysis.");
     result.notes.push("Every captured frame retains local pixel changes. Unscored frames can hold only still-visible targets from an earlier completed measurement; scores and reused localization preserve their original source. Removed targets are not revived by delayed responses.");
-    result.notes.push("Each measured frame retains its bounded raw scoreMeasurements batch. If a displayed target disappears, still-visible positive-score Jev candidates from the latest batch can fill the vacant slot; incumbents keep priority and every reserve is validated on every intervening screenshot.");
+    result.notes.push("Each measured frame retains its bounded raw scoreMeasurements batch. Up to 32 continuously validated positive-score targets survive across batches and fill compatible Top N vacancies immediately, including the measured source frame. New scores replace old scores for the same target; nonpositive scores remove it. DOM appearance follows continuously verified identity, while visual patches retain their measurement raster and all scores retain their original source.");
     result.notes.push("Sample timing separates capture timestamps from queue, processing, actual first request, and completion wall-clock times. Coalesced samples did not call the model.");
     result.notes.push("Top N holds visible labels at full opacity until replacement or disappearance. Feature-coverage can reserve one verified positive-score color boundary; unverified boundaries require >=0.5. This does not increase the model's prominence score.");
     result.notes.push(...warnings);
@@ -115,52 +114,41 @@ export function createLiveAnalyzer(config: AuditConfig, directory: string, onUpd
     sleep: ms => abortable(() => (options.sleep ?? ((delay: number) => Bun.sleep(delay)))(ms)),
   });
 
-  const holdOn = (frame: SampleFrame, raster: Raster) => {
-    if (!measured || !visibleIds.size || frame.timestampMs <= measured.frame.timestampMs) { frame.labels = []; frame.analysis = "skipped"; return; }
-    const tracked = trackLabels({ ...measured.frame, labels: measured.frame.labels.filter(label => visibleIds.has(trackedSourceId(label))) }, frame, measured.raster, raster);
-    const nextVisible = new Set(tracked.map(trackedSourceId));
-    tracker.invalidateActive([...visibleIds].filter(id => !nextVisible.has(id)));
-    visibleIds = nextVisible;
-    const selected: AttentionLabel[] = [];
-    const group = (label: AttentionLabel) => {
-      const region = frame.regions.find(region => region.id === label.regionId);
-      return region?.kind === "text" ? `text:${region.parentId ?? region.domSource?.sourceId ?? region.selector ?? region.id}` : label.regionId;
-    };
-    const add = (label: AttentionLabel) => {
-      if (selected.length < config.topN && !selected.some(other => other.regionId === label.regionId || intersectionOverUnion(other.bbox, label.bbox) > .7)) selected.push(label);
-    };
-    for (const id of displayedIds) { const label = tracked.find(label => trackedSourceId(label) === id); if (label) add(label); }
-    // Fill vacancies from measured scores only. Diversity gets the first pass;
-    // retained rank winners are never displaced by a reserve between requests.
-    for (const label of tracked) if (!selected.some(other => group(other) === group(label))) add(label);
-    for (const label of tracked) add(label);
-    frame.labels = selected;
-    displayedIds = selected.map(trackedSourceId);
-    frame.analysis = frame.labels.length ? "tracked" : "skipped";
+  const recordSnapshot = (frame: SampleFrame, current: AttentionPool) => {
+    for (const job of [active, pending, lastPrepared?.job]) if (job?.frame.id === frame.id) job.snapshot = current.snapshot();
   };
-  const publish = async (source: SampleFrame, raster: Raster, labels: AttentionLabel[]) => {
+  const holdOn = (frame: SampleFrame, raster: Raster, current = pool, preferred = displayed) => {
+    current.observe(frame, raster, ids => tracker.invalidateActive(ids));
+    frame.labels = current.window(frame, preferred, config.topN);
+    if (current === pool) displayed = frame.labels;
+    frame.analysis = frame.labels.length ? "tracked" : "skipped";
+    recordSnapshot(frame, current);
+    return frame.labels;
+  };
+  const publish = async (source: SampleFrame, raster: Raster, labels: AttentionLabel[], snapshot: AttentionPoolSnapshot) => {
     if (stopped()) return;
     const target = capture!.frames.find(frame => frame.id === source.id)!;
+    const incumbents = target.labels;
     source.scoreMeasurements = structuredClone(labels.slice(0, 8));
     source.labels = tracker.rank(labels, config.topN);
     for (const region of tracker.activeRegions()) if (!source.regions.some(item => item.id === region.id)) source.regions.push(region);
+    const replay = pool.withBatch(source, raster, labels, source.labels, snapshot);
+    source.labels = replay.window(source, [...source.labels, ...incumbents], config.topN);
     target.labels = source.labels; target.scoreMeasurements = source.scoreMeasurements; target.regions = source.regions; target.analysis = "analyzed";
     if (source.assessment) target.assessment = source.assessment;
-    const reserve = source.scoreMeasurements.filter(label => label.source === "jev" && label.score > 0
-      && !source.labels.some(selected => selected.regionId === label.regionId)).sort((a, b) => b.score - a.score);
-    measured = { frame: { ...source, labels: [...source.labels, ...reserve], regions: [...source.regions] }, raster };
-    visibleIds = new Set(measured.frame.labels.map(trackedSourceId));
-    displayedIds = source.labels.map(trackedSourceId);
+    let replayWindow = source.labels;
+    recordSnapshot(source, replay);
     // Validate through every intervening screenshot. Checking only the newest
     // frame would resurrect an old target that disappeared and later returned.
     for (const frame of capture!.frames) {
       if (!processed.has(frame.id) || frame.timestampMs <= source.timestampMs) continue;
       const current = previousLocal?.frame.id === frame.id ? previousLocal.raster
-        : visibleIds.size ? await readRaster(join(directory, frame.screenshot), frame) : undefined;
+        : replay.size ? await readRaster(join(directory, frame.screenshot), frame) : undefined;
       if (stopped()) return;
-      if (current) holdOn(frame, current);
-      else { frame.labels = []; frame.analysis = "skipped"; }
+      if (current) replayWindow = holdOn(frame, current, replay, replayWindow);
+      else { frame.labels = []; frame.analysis = "skipped"; replayWindow = []; recordSnapshot(frame, replay); }
     }
+    pool = replay; displayed = replayWindow;
     target.liveAnalysis!.state = "complete";
     target.liveAnalysis!.completedAtEpochMs = Date.now();
     emit();
@@ -168,6 +156,7 @@ export function createLiveAnalyzer(config: AuditConfig, directory: string, onUpd
 
   const processModel = async (job: Job, raster: Raster) => {
     const source = job.frame;
+    const sourceSnapshot = job.snapshot;
     source.liveAnalysis!.state = "analyzing";
     source.liveAnalysis!.startedAtEpochMs = Date.now();
     emit();
@@ -196,7 +185,7 @@ export function createLiveAnalyzer(config: AuditConfig, directory: string, onUpd
       models.add(working.assessment.model); labels = [];
     } else labels = heuristicLabels(sampled, candidates, raster);
     if (stopped()) return;
-    await enqueueLocal(() => publish(working, raster, labels));
+    await enqueueLocal(() => publish(working, raster, labels, sourceSnapshot));
     if (stopped()) return;
     previousModel = { frame: working, raster };
   };
@@ -270,7 +259,7 @@ export function createLiveAnalyzer(config: AuditConfig, directory: string, onUpd
     frame.liveAnalysis = { queuedAtEpochMs: Date.now(), state: failure ? "failed" : "pending" };
     let ready!: (value: Prepared) => void;
     const prepared = new Promise<Prepared>(resolve => { ready = resolve; });
-    const job: Job = { frame, ready: prepared, settle: ready };
+    const job: Job = { frame, ready: prepared, settle: ready, snapshot: [] };
     enqueueLocal(async () => {
       try {
         if (stopped()) { ready({ error: failure ?? new Error("Live analysis cancelled.") }); return; }
@@ -288,6 +277,7 @@ export function createLiveAnalyzer(config: AuditConfig, directory: string, onUpd
           frame.eventIds.push(id);
         }
         holdOn(frame, raster);
+        job.snapshot = pool.snapshot();
         previousLocal = { frame, raster }; processed.add(frame.id);
         ready({ raster }); lastPrepared = { job, raster }; schedule(job, raster); emit();
       } catch (cause) { const problem = error(cause); ready({ error: problem }); fail(problem, frame); }

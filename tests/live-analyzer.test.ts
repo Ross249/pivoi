@@ -477,3 +477,50 @@ test("a promoted reserve survives a later model batch that does not remeasure it
   expect(current.labels[0].tracking).toEqual({ mode: "held", sourceFrameId: source.id, sourceTimestampMs: 0 });
   await session.finish(result);
 });
+
+async function crowdedReserveFrame(index: number, ids: string[]): Promise<SampleFrame> {
+  const current = await reserveFrame(index, ids);
+  current.regions.push(...Array.from({ length: 12 }, (_, i): Region => ({ id: `extra-${i}`, name: `Extra ${i}`, type: "dom", kind: "control", tag: "button",
+    bbox: { x: i * 38, y: 70, width: 36, height: 50 } })));
+  const pixels = await sharp(join(directory, current.screenshot)).raw().toBuffer();
+  for (const region of current.regions.slice(ids.length)) for (let y = 70; y < 120; y++) for (let x = region.bbox.x; x < region.bbox.x + 36; x++) {
+    pixels.fill(x > region.bbox.x + 10 && x < region.bbox.x + 18 && y > 80 && y < 110 ? 255 : 0, (y * 480 + x) * 3, (y * 480 + x) * 3 + 3);
+  }
+  await sharp(pixels, { raw: { width: 480, height: 120, channels: 3 } }).png().toFile(join(directory, current.screenshot));
+  return current;
+}
+
+test("a hidden reserve survives delayed omitted batches, fills immediately, and a later zero permanently replaces its score", async () => {
+  const api = provider(), result = { ...capture(), viewport: { width: 480, height: 120 } };
+  const session = createLiveAnalyzer(config, directory, undefined, { apiKey: "test", fetch: api.fetch, refineLimit: 0 });
+  const zero = await reserveFrame(0, ["a", "d"]);
+  session.push(zero, result); await until(() => api.calls.length === 1); api.answer(0, name => name === "a" ? 4 : name === "d" ? 2 : 0);
+  await until(() => zero.liveAnalysis?.state === "complete");
+  expect(zero.labels[0].regionId).toBe("a");
+  const waiting = await crowdedReserveFrame(1, ["a", "d"]);
+  session.push(waiting, result); await until(() => api.calls.length === 2);
+  expect(api.calls[1].body.state.candidates?.some(item => item.name === "d")).toBe(false);
+  const vacancy = await crowdedReserveFrame(2, ["d"]);
+  session.push(vacancy, result); await until(() => !!vacancy.diffResolution);
+  expect(vacancy.labels[0].regionId).toBe("d");
+  expect(vacancy.labels[0].tracking?.sourceFrameId).toBe(zero.id);
+  api.answer(1, name => name === "a" ? 4 : 0); await until(() => api.calls.length === 3);
+  expect(api.calls[2].body.state.candidates?.some(item => item.name === "d")).toBe(false);
+  expect(vacancy.labels[0].score).toBe(2);
+  expect(vacancy.labels[0].tracking?.sourceFrameId).toBe(zero.id);
+  api.answer(2, 0); await until(() => vacancy.liveAnalysis?.state === "complete");
+  expect(vacancy.labels[0].regionId).toBe("d"); // completed source fills before another push
+  expect(vacancy.scoreMeasurements?.some(label => label.regionId === "d")).toBe(false);
+  const remeasured = await reserveFrame(3, ["d"]);
+  session.push(remeasured, result); await until(() => api.calls.length === 4);
+  expect(api.calls[3].body.state.candidates?.some(item => item.name === "d")).toBe(true);
+  api.answer(3, 0); await until(() => remeasured.liveAnalysis?.state === "complete");
+  expect(remeasured.labels).toEqual([]);
+  expect(remeasured.scoreMeasurements?.find(label => label.regionId === "d")?.score).toBe(0);
+  const later = await crowdedReserveFrame(4, ["d"]);
+  session.push(later, result); await until(() => api.calls.length === 5);
+  expect(api.calls[4].body.state.candidates?.some(item => item.name === "d")).toBe(false);
+  expect(later.labels).toEqual([]);
+  const finished = session.finish(result); api.answer(4, 0); await finished;
+  expect(later.labels).toEqual([]);
+});

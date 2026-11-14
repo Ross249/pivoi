@@ -255,6 +255,9 @@ export class TemporalAttention {
       candidates.set(id, { ...active, label: held });
     }
     for (const [id, fresh] of measured) {
+      // A current nonpositive measurement supersedes the old score, but is
+      // not itself a visible attention candidate merely to fill a slot.
+      if (!Number.isFinite(fresh.score) || fresh.score <= 0) continue;
       const label = { ...fresh, frameId: frame.id };
       delete label.tracking;
       const active = this.activeLabels.get(id), region = this.observedRegions.get(id);
