@@ -1,4 +1,5 @@
 import { validateBoundaryPixels } from "./boundary-validation";
+import { remountedDom } from "./label-tracking";
 import { intersectionOverUnion, type Raster } from "./visual-diff";
 import type { AttentionEvidence, AttentionLabel, Box, CaptureEvent, Region, SampleFrame } from "./types";
 
@@ -6,7 +7,7 @@ export const ATTENTION_HALF_LIFE_MS = 2000;
 const MAX_HISTORY = 256;
 type Attention = NonNullable<AttentionLabel["attention"]>;
 interface Memory { region: Region; localBox: Box; lastChangedMs: number; lastSeenMs: number }
-interface ActiveLabel { label: AttentionLabel; sourceFrameId: string; sourceTimestampMs: number }
+interface ActiveLabel { label: AttentionLabel; sourceFrameId: string; sourceTimestampMs: number; sourceRegionId: string }
 
 function localBox(region: Region, frame: SampleFrame): Box {
   const parent = region.parentId && frame.regions.find(item => item.id === region.parentId);
@@ -125,6 +126,7 @@ export class TemporalAttention {
   /** Losing a visible target invalidates its carried score, not its identity. */
   invalidateActive(ids: Iterable<string>): void {
     const lost = new Set(ids);
+    for (const [id, active] of this.activeLabels) if (lost.has(active.sourceRegionId)) lost.add(id);
     for (const id of lost) this.activeLabels.delete(id);
     this.activeIds = this.activeIds.filter(id => !lost.has(id));
   }
@@ -132,6 +134,19 @@ export class TemporalAttention {
   activeRank(id: string): number { const rank = this.activeIds.indexOf(id); return rank < 0 ? Infinity : rank; }
 
   observe(frame: SampleFrame, regions: Region[], raster: Raster, events: CaptureEvent[]): void {
+    const incumbents = Array.from(this.activeLabels);
+    if (this.previous) for (const [id, active] of incumbents) {
+      const old = this.history.get(id);
+      if (!old || regions.some(region => region.id === id)) continue;
+      const current = remountedDom(old.region, this.previous.frame, frame, this.previous.raster, raster);
+      if (!current || !regions.some(region => region.id === current.id) || this.activeLabels.has(current.id)) continue;
+      this.activeLabels.delete(id);
+      this.activeLabels.set(current.id, { ...active, label: { ...active.label, regionId: current.id } });
+      this.activeIds = this.activeIds.map(item => item === id ? current.id : item);
+      this.history.delete(id);
+      const rebound = { ...old.region, id: current.id, parentId: current.parentId };
+      this.history.set(current.id, { ...old, region: rebound, localBox: localBox(rebound, frame) });
+    }
     this.observed.clear();
     this.observedRegions.clear();
     const used = new Set<string>();
@@ -219,7 +234,8 @@ export class TemporalAttention {
       const bbox = canMapRefinement ? mapped : { ...candidate };
       const held: AttentionLabel = { ...active.label, frameId: frame.id, regionId: id, name: region.name,
         type: region.type, bbox, candidateBbox: { ...candidate }, localization: canMapRefinement ? active.label.localization : "candidate",
-        tracking: { mode: "held", sourceFrameId: active.sourceFrameId, sourceTimestampMs: active.sourceTimestampMs } };
+        tracking: { mode: "held", sourceFrameId: active.sourceFrameId, sourceTimestampMs: active.sourceTimestampMs,
+          ...(active.sourceRegionId !== id ? { sourceRegionId: active.sourceRegionId } : {}) } };
       if (!canMapRefinement) { delete held.localizationConfidence; delete held.boundaryVerification; }
       else if (held.boundaryVerification) held.boundaryVerification = geometryVerification(active);
       candidates.set(id, { ...active, label: held });
@@ -246,7 +262,7 @@ export class TemporalAttention {
           }
         }
       }
-      candidates.set(id, { label, sourceFrameId: frame.id, sourceTimestampMs: frame.timestampMs });
+      candidates.set(id, { label, sourceFrameId: frame.id, sourceTimestampMs: frame.timestampMs, sourceRegionId: id });
     }
     for (const [id, { label }] of candidates) {
       const state = this.observed.get(id)!;

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { trackLabels } from "../src/label-tracking";
+import { trackLabels, trackedSourceId } from "../src/label-tracking";
 import { aggregateReport } from "../src/metrics";
 import type { AttentionLabel, CaptureResult, Region, SampleFrame } from "../src/types";
 import type { Raster } from "../src/visual-diff";
@@ -115,4 +115,62 @@ test("a tracked color-coverage label retains its selection explanation and raw s
   expect(held.attention?.selection).toBe("feature-coverage");
   expect(held.score).toBe(scored.score);
   expect(held.tracking?.sourceFrameId).toBe("a");
+});
+
+test("unique pixel-identical DOM remounts retain the score origin across repeated node replacements", () => {
+  const target = { ...region("old"), tag: "button", selector: "#old > button" }, original = raster();
+  paint(original, 20, 20, 80, 40, [0, 0, 0]);
+  paint(original, 30, 30, 8, 8, [255, 255, 255]);
+  const measured = frame("a", 0, [target], [label(target)]);
+  const first = frame("b", 500, [{ ...target, id: "new", selector: "#hydrated > button" }]);
+  first.labels = trackLabels(measured, first, original, original);
+  const second = frame("c", 1000, [{ ...target, id: "newer" }]);
+  second.labels = trackLabels(first, second, original, original);
+  expect(second.labels).toHaveLength(1);
+  expect(second.labels[0].regionId).toBe("newer");
+  expect(second.labels[0].tracking).toEqual({ mode: "held", sourceFrameId: "a", sourceTimestampMs: 0, sourceRegionId: "old" });
+  expect(second.labels[0].score).toBe(3);
+  expect(second.labels[0].attention?.evidence).toEqual([]);
+  expect(second.labels[0].attention?.unchangedMs).toBe(1000);
+  expect(trackedSourceId(second.labels[0])).toBe("old");
+  expect(trackLabels(measured, second, original, original)[0].regionId).toBe("newer");
+});
+
+test("remount matching rejects ambiguous candidates, competing sources, changed semantics and empty pixels", () => {
+  const target = { ...region("old"), tag: "button" }, original = raster();
+  paint(original, 20, 20, 80, 40, [0, 0, 0]);
+  paint(original, 30, 30, 8, 8, [255, 255, 255]);
+  const measured = frame("a", 0, [target], [label(target)]), replacement = { ...target, id: "new" };
+  for (const current of [
+    [replacement, { ...replacement, id: "other" }],
+    [{ ...replacement, name: "Delete" }], [{ ...replacement, tag: "a" }],
+    [{ ...replacement, bbox: { ...replacement.bbox, x: 30 } }],
+  ]) expect(trackLabels(measured, frame("b", 500, current), original, original)).toEqual([]);
+  const duplicate = { ...target, id: "old-copy" };
+  expect(trackLabels(frame("a", 0, [target, duplicate], [label(target), label(duplicate)]), frame("b", 500, [replacement]), original, original)).toEqual([]);
+  expect(trackLabels(frame("a", 0, [target, duplicate], [label(target)]), frame("b", 500, [replacement, duplicate]), original, original)).toEqual([]);
+  expect(trackLabels(measured, frame("b", 500, [replacement]), raster(), raster())).toEqual([]);
+  const adjacent = raster(); paint(adjacent, 18, 20, 2, 40, [0, 0, 0]);
+  expect(trackLabels(measured, frame("b", 500, [replacement]), adjacent, adjacent)).toEqual([]);
+  expect(trackLabels(measured, frame("b", 500, [replacement]), original, raster())).toEqual([]);
+  expect(trackLabels(measured, frame("b", 500, [target, replacement]), original, original)[0].regionId).toBe("old");
+});
+
+test("a captured icon anchors an icon-only remount despite changed transparent padding", () => {
+  const target: Region = { id: "old", type: "dom", kind: "control", tag: "a", name: "Home", text: "", selector: "#old > a", bbox: { x: 0, y: 0, width: 44, height: 44 } };
+  const child: Region = { id: "svg-old", type: "dom", kind: "media", tag: "svg", name: "svg region", text: "", selector: "#old > a > div > svg", bbox: { x: 10, y: 6, width: 17, height: 24 } };
+  const original = raster(), changed = raster();
+  paint(original, 0, 0, 36, 36, [30, 30, 30]); paint(original, 14, 9, 5, 16, [255, 255, 255]);
+  paint(changed, 0, 0, 44, 44, [160, 40, 200]); paint(changed, 0, 0, 36, 36, [30, 30, 30]); paint(changed, 14, 9, 5, 16, [255, 255, 255]);
+  const measured = frame("a", 0, [target, child], [label(target)]);
+  const current = () => frame("b", 500, [{ ...target, id: "new", selector: "#new > a" }, { ...child, id: "svg-new", selector: "#new > a > div > svg" }]);
+  expect(trackLabels(measured, current(), original, changed)[0].regionId).toBe("new");
+  const absentChild = current(); absentChild.regions.pop();
+  expect(trackLabels(measured, absentChild, original, changed)).toEqual([]);
+  const unrelatedChild = current(); unrelatedChild.regions[1].selector = "#other > svg";
+  expect(trackLabels(measured, unrelatedChild, original, changed)).toEqual([]);
+  paint(changed, 14, 9, 5, 16, [30, 30, 30]);
+  expect(trackLabels(measured, current(), original, changed)).toEqual([]);
+  paint(changed, 20, 9, 5, 16, [255, 255, 255]);
+  expect(trackLabels(measured, current(), original, changed)).toEqual([]);
 });
