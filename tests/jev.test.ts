@@ -233,6 +233,62 @@ test("invalid or rejected early score publication cannot proceed to refinement",
   expect(published).toBe(1); expect(calls).toBe(1);
 });
 
+test("scene backup sends identical full evidence and questions and publishes exactly one validated batch", async () => {
+  const candidates: Region[] = Array.from({ length: 8 }, (_, index) => ({ id: `detail-${index}`, type: "visual-region",
+    kind: "image-patch", name: `Detail ${index}`, bbox: { x: 20 + index * 70, y: 50, width: 32, height: 32 } }));
+  const current = { ...frame, regions: candidates }, previous = { ...frame, id: "earlier", timestampMs: 100 };
+  let release!: (response: Response) => void, publications = 0;
+  const requests: RequestInit[] = [], events: import("../src/types").ScoreRequestAttempt[] = [];
+  const answer = { model: "jev-1.14.0", answers: Object.fromEntries(candidates.flatMap((_, index) => [
+    [`score_${index}`, { type: "score", score: index < 5 ? 3 - index * .2 : 0 }], [`reason_${index}`, { type: "choice", choice: "contrast" }],
+  ])) };
+  const run = scoreWithJev(current, candidates, previous, directory, { apiKey: "test", refineLimit: 0,
+    scoreHedge: { delayMs: 5, signal: new AbortController().signal, eligibleAtDispatch: () => true, reserveDuplicate: () => true,
+      onAttempt: event => { events.push(event); } }, onScores: () => { publications++; },
+    fetch: async (_url, init) => { requests.push(init); return requests.length === 1 ? new Promise(resolve => { release = resolve; }) : Response.json(answer); },
+  });
+  const result = await run;
+  expect(requests).toHaveLength(2); expect(requests[1].body).toBe(requests[0].body);
+  const payload = await readJevRequest(requests[1]);
+  expect(Object.keys(payload.questions)).toHaveLength(16); expect(Object.keys(payload.assets)).toHaveLength(8);
+  expect(payload.state.candidates).toHaveLength(8); expect(payload.state.previousScreenshot).toBeDefined();
+  expect(result.labels.filter(label => label.score > 0)).toHaveLength(5);
+  expect(result.labels.every(label => label.reason === "contrast")).toBe(true);
+  expect(publications).toBe(1); expect(requests[0].signal?.aborted).toBe(true);
+  release(Response.json(answer)); await Bun.sleep(10); expect(publications).toBe(1);
+  expect(events.filter(event => event.state === "won").map(event => event.ordinal)).toEqual([2]);
+});
+
+test("hedged score groups stop on HTTP4xx and never nest retries; refinement still requests only once", async () => {
+  const hedge = { delayMs: 5, signal: new AbortController().signal, eligibleAtDispatch: () => true, reserveDuplicate: () => true, onAttempt: () => {} };
+  for (const status of [401, 429, 503]) {
+    let calls = 0;
+    await expect(scoreWithJev(frame, [region], undefined, directory, { apiKey: "test", refineLimit: 0, scoreHedge: hedge,
+      sleep: async () => { throw Error("Nested retry forbidden"); }, fetch: async () => { calls++; return new Response("", { status }); },
+    })).rejects.toThrow(`HTTP ${status}`);
+    expect(calls).toBe(status === 503 ? 2 : 1);
+  }
+  let calls = 0, publications = 0;
+  await scoreWithJev(frame, [region], undefined, directory, { apiKey: "test", scoreHedge: hedge,
+    onScores: () => { publications++; }, fetch: async (_url, init) => {
+      calls++; const body = await readJevRequest(init);
+      if (body.questions.score_0) return Response.json(response());
+      await Bun.sleep(15); return Response.json({ model: "jev", answers: {} });
+    },
+  });
+  expect(calls).toBe(2); expect(publications).toBe(1);
+});
+
+test("dispatch eligibility is checked after preparation and can retain ordinary request retries", async () => {
+  let calls = 0, reservations = 0;
+  await scoreWithJev(frame, [region], undefined, directory, { apiKey: "test", refineLimit: 0, sleep: async () => {},
+    scoreHedge: { delayMs: 1, signal: new AbortController().signal, eligibleAtDispatch: () => false,
+      reserveDuplicate: () => { reservations++; return true; }, onAttempt: () => { throw Error("No race expected"); } },
+    fetch: async () => ++calls < 3 ? new Response("", { status: 503 }) : Response.json(response()),
+  });
+  expect(calls).toBe(3); expect(reservations).toBe(0);
+});
+
 test("unavailable Box retains honest localized candidates without replacing real Jev scores", async () => {
   let calls=0;
   const result=await scoreWithJev(frame,[region],undefined,directory,{apiKey:"test",sleep:async()=>{},fetch:async(_url,init)=>{

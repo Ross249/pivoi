@@ -81,6 +81,13 @@ export interface VisualChangeRegion {
   changedPixels: number;
   meanDelta: number;
 }
+export interface ScoreRequestAttempt {
+  id: string;
+  ordinal: 1 | 2;
+  startedAtEpochMs: number;
+  settledAtEpochMs?: number;
+  state: "pending" | "won" | "failed" | "cancelled";
+}
 export interface SampleFrame {
   id: string;
   timestampMs: number;
@@ -113,6 +120,10 @@ export interface SampleFrame {
     queuedAtEpochMs: number;
     startedAtEpochMs?: number;
     requestStartedAtEpochMs?: number;
+    /** Initial scoring attempts only; localization requests are separate. */
+    scoreRequests?: ScoreRequestAttempt[];
+    winningScoreRequestId?: string;
+    winningScoreRequestStartedAtEpochMs?: number;
     /** Raw validated Jev scores are visible while localization may still run. */
     scoresPublishedAtEpochMs?: number;
     completedAtEpochMs?: number;
