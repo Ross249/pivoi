@@ -59,8 +59,9 @@ export interface AttentionLabel {
   score: number;
   reason: SalienceReason;
   source: AnalyzerMode;
-  localization?: "candidate" | "jev-box";
+  localization?: "candidate" | "jev-box" | "jev-tile";
   localizationConfidence?: number;
+  boundaryVerification?: { method: "jev-box" | "jev-tile"; model: string; presence: number; contrast: number; choiceConfidence?: number; choiceProbability?: number };
   candidateBbox?: Box;
   tracking?: { mode: "held"; sourceFrameId: string; sourceTimestampMs: number };
   attention?: { score: number; decay: number; unchangedMs: number; evidence: AttentionEvidence[]; selection?: "feature-coverage" };
