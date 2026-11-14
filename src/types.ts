@@ -23,6 +23,8 @@ export interface DomSource {
   bbox: Box;
   snippet?: string;
   snippetTruncated?: boolean;
+  resourceSignature?: string;
+  resourceUncertain?: boolean;
   points: { x: number; y: number }[];
 }
 export interface DomSourceMatch {
@@ -46,6 +48,8 @@ export interface Region {
   /** Observed DOM state at domTimestampMs; a running animation alone is not proof of pixel motion. */
   capture?: {
     visualSignature: string;
+    resourceSignature?: string;
+    resourceUncertain?: boolean;
     animation?: { running: boolean; count: number };
     mediaTime?: number;
   };
@@ -84,6 +88,9 @@ export interface SampleFrame {
   height: number;
   regions: Region[];
   domSources?: DomSource[];
+  /** DOM geometry is retained only when matching this pre-image observation
+   * and domTimestampMs after the image; the bracket is not atomic. */
+  domBeforeTimestampMs?: number;
   domTimestampMs?: number;
   labels: AttentionLabel[];
   /** Actual bounded model batch, including scored candidates outside Top N. */

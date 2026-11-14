@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { chromium, devices, type Browser, type BrowserContext } from "playwright";
 import { installCaptureObserver, type BrowserCaptureEvent, type BrowserSnapshot } from "./capture-observer";
 import { CaptureCommands, CaptureCommandTimeout } from "./capture-command";
+import { bracketDomSnapshot } from "./dom-bracket";
 import { createHttpFallback } from "./navigation-fallback";
 import { startEgressProxy } from "./egress-proxy";
 import { assertTargetUrl, type TargetPolicy } from "./security";
@@ -53,7 +54,7 @@ export async function capturePage(config: AuditConfig, outputDir: string, onProg
   const maxFrames = Math.min(2402, Math.ceil(config.durationMs / minCaptureGapMs) + 2);
   const warnings = new Set<string>([
     "Cold start means a fresh browser context with cache disabled; the target server is not restarted.",
-    "Screenshots precede DOM sampling; domTimestampMs records the separate DOM sample time. These observations are sequential, not atomic.",
+    "DOM regions and hit-test sources must agree before and after each screenshot. domBeforeTimestampMs and domTimestampMs record this sequential bracket, not an atomic observation. New or moving DOM geometry is omitted; screenshot pixels remain available to visual analysis.",
     "Up to 80 localized DOM candidates are selected from 6,000 elements, including open shadow roots and accessible frames. Cross-origin frame internals and closed shadow roots remain image-only.",
     "DOM source evidence uses up to 256 viewport hit-test points on a 96 CSS-pixel grid and 128 distinct elements. Hit-test samples are associations, not proof of pixel ownership; inaccessible internals remain host-only.",
   ]);
@@ -145,7 +146,15 @@ export async function capturePage(config: AuditConfig, outputDir: string, onProg
     options.onFrame?.(initial, capture);
     const deadline = startedAt + config.durationMs;
     const commands = new CaptureCommands();
-    let screenshotTimeouts = 0, domTimeouts = 0;
+    let screenshotTimeouts = 0, domTimeouts = 0, domPreTimeouts = 0, domRecoveryFrames = 0, omittedRegions = 0;
+    let recoverWithImage = false;
+    const readSnapshot = () => cdp.send("Runtime.evaluate", {
+      expression: `({ snapshot: window.__vaiSnapshot?.(${JSON.stringify(config.ready)}), title: document.title })`, returnByValue: true,
+    }, { timeout: 0 });
+    const snapshotValue = (result: Awaited<ReturnType<typeof readSnapshot>>) => {
+      if (result.exceptionDetails) throw new Error("The target document's capture observer failed.");
+      return result.result.value as { snapshot?: BrowserSnapshot; title?: unknown } | undefined;
+    };
     const navigate = async (url: string) => {
       const remaining = deadline - Date.now();
       if (remaining <= 0) throw new Error("Navigation exceeded the observation deadline.");
@@ -176,6 +185,21 @@ export async function capturePage(config: AuditConfig, outputDir: string, onProg
       if (!await commands.idleUntil(deadline)) return;
       if (recoveringNavigation || page.url().startsWith("chrome-error:")) { lastCaptureAt = Date.now(); return; }
       const generation = navigationGeneration;
+      const imageOnlyRecovery = recoverWithImage;
+      recoverWithImage = false;
+      let beforeSnapshot: BrowserSnapshot | undefined;
+      if (!imageOnlyRecovery) try {
+        beforeSnapshot = snapshotValue(await commands.run(readSnapshot, Math.min(1500, deadline - Date.now()), lostContext))?.snapshot;
+      } catch (error) {
+        if (error instanceof CaptureCommandTimeout) {
+          domPreTimeouts++;
+          recoverWithImage = true;
+          warnings.add("A DOM precheck timed out; that sampling attempt was skipped before taking a screenshot. No commands were queued behind its unfinished evaluation.");
+          capture.warnings = [...warnings]; lastCaptureAt = Date.now(); return;
+        }
+        if (!lostContext(error)) throw error;
+      }
+      if (generation !== navigationGeneration || recoveringNavigation || page.url().startsWith("chrome-error:")) { lastCaptureAt = Date.now(); return; }
       const before = Date.now();
       let image: { data: string };
       try {
@@ -200,16 +224,11 @@ export async function capturePage(config: AuditConfig, outputDir: string, onProg
       const capturedAtEpochMs = Date.now();
       if (generation !== navigationGeneration || recoveringNavigation || page.url().startsWith("chrome-error:")) { lastCaptureAt = capturedAtEpochMs; return; }
       const timestampMs = Math.max(1, Math.round((before + capturedAtEpochMs) / 2 - startedAt));
-      let snapshot: BrowserSnapshot | undefined;
       let imageOnlyTimeout = false;
       let snapshotResult: Awaited<ReturnType<typeof readSnapshot>> | undefined;
-      const readSnapshot = () => cdp.send("Runtime.evaluate", {
-        expression: `({ snapshot: window.__vaiSnapshot?.(${JSON.stringify(config.ready)}), title: document.title })`, returnByValue: true,
-      }, { timeout: 0 });
-      try {
-        // A screenshot can span navigation/first paint. Sample DOM immediately
-        // afterwards, rather than retaining the preceding blank document.
-        // Runtime evaluation stays bounded even during a target's long task.
+      if (!imageOnlyRecovery) try {
+        // The second snapshot can contain later DOM. Only matching bracket
+        // endpoints may contribute geometry to this already captured image.
         snapshotResult = await commands.run(readSnapshot, Math.min(1500, deadline - Date.now()), lostContext);
       } catch (error) {
         if (error instanceof CaptureCommandTimeout) {
@@ -219,21 +238,24 @@ export async function capturePage(config: AuditConfig, outputDir: string, onProg
       }
       // Observer failures are not navigation transients, even though their
       // error message contains the word "target".
-      if (snapshotResult?.exceptionDetails) throw new Error("The target document's capture observer failed.");
-      const value = snapshotResult?.result.value as { snapshot?: BrowserSnapshot; title?: unknown } | undefined;
+      const value = snapshotResult ? snapshotValue(snapshotResult) : undefined;
       if (generation !== navigationGeneration || recoveringNavigation || page.url().startsWith("chrome-error:")) { lastCaptureAt = Date.now(); return; }
-      snapshot = value?.snapshot;
+      const afterSnapshot = value?.snapshot;
+      const snapshot = bracketDomSnapshot(beforeSnapshot, afterSnapshot);
+      const omitted = (afterSnapshot?.regions.length ?? 0) - (snapshot?.regions.length ?? 0);
+      if (omitted) { omittedRegions += omitted; warnings.add("DOM candidates appearing or changing across a screenshot were omitted instead of pairing later geometry with earlier pixels."); }
       if (typeof value?.title === "string") capture.pageTitle = value.title.trim().slice(0, 300);
       const id = `frame-${String(frames.length).padStart(4, "0")}`;
       await Bun.write(join(outputDir, `${id}.png`), Buffer.from(image.data, "base64"));
       const frame: SampleFrame = { id, timestampMs, capturedAtEpochMs, screenshot: `${id}.png`, ...viewport, regions: snapshot?.regions ?? [], labels: [], eventIds: [],
-        ...(snapshot ? { domSources: snapshot.domSources, domTimestampMs: Math.round(snapshot.epochMs - startedAt) } : {}) };
+        ...(snapshot ? { domSources: snapshot.domSources, domBeforeTimestampMs: Math.round(beforeSnapshot!.epochMs - startedAt), domTimestampMs: Math.round(snapshot.epochMs - startedAt) } : {}) };
       frames.push(frame);
       if (imageOnlyTimeout) domTimeouts++;
+      if (imageOnlyRecovery) domRecoveryFrames++;
       lastCaptureAt = Date.now();
-      if (snapshot?.ready) {
+      if (afterSnapshot?.ready) {
         readyReached = true;
-        events.push({ id: nextEventId(), type: "ready", timestampMs: snapshot.epochMs - startedAt, detail: `Explicit ${config.ready.type} condition reached` });
+        events.push({ id: nextEventId(), type: "ready", timestampMs: afterSnapshot.epochMs - startedAt, detail: `Explicit ${config.ready.type} condition reached` });
       }
       capture.finalUrl = page.url();
       capture.durationMs = Date.now() - startedAt;
@@ -272,6 +294,9 @@ export async function capturePage(config: AuditConfig, outputDir: string, onProg
     if (eventLimitReached) warnings.add("Browser event recording reached the 3,000 event limit.");
     if (frames.length >= maxFrames) warnings.add(`Recording reached the ${maxFrames} frame limit.`);
     if (screenshotTimeouts || domTimeouts) warnings.add(`Capture sampling timeouts: ${screenshotTimeouts} skipped screenshots; ${domTimeouts} image-only frames. Missing intervals were not reconstructed.`);
+    if (domPreTimeouts) warnings.add(`DOM bracket precheck timeouts: ${domPreTimeouts} skipped sampling attempts; no screenshot or geometry was reused.`);
+    if (domRecoveryFrames) warnings.add(`DOM precheck recovery captured ${domRecoveryFrames} fresh image-only frames after the unfinished command settled, without another DOM evaluation.`);
+    if (omittedRegions) warnings.add(`DOM bracketing omitted ${omittedRegions} new or changed region observations. Moving elements remain available as screenshot pixels, without inferred intermediate DOM bounds.`);
     commands.checkFailure();
     let pageTitle = capture.pageTitle ?? "";
     try {
