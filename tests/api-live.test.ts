@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, spyOn, test } from "bun:test";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -66,13 +66,62 @@ test("live model results and saved screenshots are readable while capture is sti
 test("a slow live SSE reader coalesces intermediate snapshots and receives the durable terminal report", async () => {
   const state = await setup();
   const response = await state.api(new Request(`http://localhost/api/audits/${state.audit.id}/events`));
+  const encode = spyOn(TextEncoder.prototype, "encode");
   try {
     for (let i = 2; i <= 100; i++) state.update(i);
-  } finally { state.modelGate.resolve(); state.captureGate.resolve(); }
+    expect(encode.mock.calls.filter(([input]) => input?.startsWith("data: "))).toHaveLength(0);
+    state.modelGate.resolve(); state.captureGate.resolve();
+    await until(() => state.store.get(state.audit.id)?.status === "complete");
+    const messages = (await response.text()).split("\n\n").filter(line => line.startsWith("data: ")).map(line => JSON.parse(line.slice(6)) as Audit);
+    expect(messages.length).toBeLessThanOrEqual(3);
+    expect(messages.at(-1)?.status).toBe("complete");
+    expect(messages.at(-1)?.report?.analyzedFrames).toBe(1);
+    expect(state.offlineCalls()).toBe(0);
+  } finally { encode.mockRestore(); state.modelGate.resolve(); state.captureGate.resolve(); }
+});
+
+test("three fast SSE readers receive every state with one encoding per notification", async () => {
+  const state = await setup();
+  const readers = await Promise.all(Array.from({ length: 3 }, async () => (await state.api(new Request(`http://localhost/api/audits/${state.audit.id}/events`))).body!.getReader()));
+  await Promise.all(readers.map(reader => reader.read()));
+  const encode = spyOn(TextEncoder.prototype, "encode"), decoder = new TextDecoder();
+  try {
+    for (const count of [2, 3, 4]) {
+      const reads = readers.map(reader => reader.read());
+      state.update(count);
+      const delivered = await Promise.all(reads);
+      expect(delivered.every(chunk => !chunk.done)).toBe(true);
+      const messages = delivered.map(chunk => decoder.decode(chunk.value));
+      expect(new Set(messages).size).toBe(1);
+      expect(messages.map(message => (JSON.parse(message.slice(6)) as Audit).report?.analyzedFrames)).toEqual([count, count, count]);
+    }
+    expect(encode.mock.calls.filter(([input]) => input?.startsWith("data: "))).toHaveLength(3);
+    await Promise.all(readers.map(reader => reader.cancel()));
+    state.update(5);
+    expect(encode.mock.calls.filter(([input]) => input?.startsWith("data: "))).toHaveLength(3);
+  } finally {
+    encode.mockRestore(); await Promise.all(readers.map(reader => reader.cancel()));
+    state.modelGate.resolve(); state.captureGate.resolve();
+  }
   await until(() => state.store.get(state.audit.id)?.status === "complete");
-  const messages = (await response.text()).split("\n\n").filter(line => line.startsWith("data: ")).map(line => JSON.parse(line.slice(6)) as Audit);
-  expect(messages.length).toBeLessThanOrEqual(3);
-  expect(messages.at(-1)?.status).toBe("complete");
-  expect(messages.at(-1)?.report?.analyzedFrames).toBe(1);
-  expect(state.offlineCalls()).toBe(0);
+});
+
+test("a slow reader shares the latest encoded notification without later audit mutations", async () => {
+  const state = await setup();
+  const readers = await Promise.all(Array.from({ length: 2 }, async () => (await state.api(new Request(`http://localhost/api/audits/${state.audit.id}/events`))).body!.getReader()));
+  const [fast, slow] = readers, decoder = new TextDecoder();
+  const readCount = async (reader: typeof fast) => (JSON.parse(decoder.decode((await reader.read()).value).slice(6)) as Audit).report?.analyzedFrames;
+  try {
+    await fast.read(); // Leave the slow reader's original wire version queued.
+    for (const count of [2, 3]) {
+      const next = readCount(fast); state.update(count); expect(await next).toBe(count);
+    }
+    state.store.get(state.audit.id)!.report!.analyzedFrames = 999;
+    expect(await readCount(slow)).toBeUndefined();
+    expect(await readCount(slow)).toBe(3);
+  } finally {
+    await Promise.all(readers.map(reader => reader.cancel()));
+    state.modelGate.resolve(); state.captureGate.resolve();
+  }
+  await until(() => state.store.get(state.audit.id)?.status === "complete");
 });
