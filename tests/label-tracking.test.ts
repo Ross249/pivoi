@@ -48,6 +48,22 @@ test("changed DOM rendering retains the current candidate without stale Jev prec
   expect(trackLabels(frame("a", 0, [target], [scored]), frame("b", 500, [target]), oldPixels, newPixels)[0].localization).toBe("candidate");
 });
 
+test("verified tiles preserve provenance while held and discard it after DOM rendering changes", () => {
+  const target = { ...region(), capture: { visualSignature: "old" } }, scored = label(target);
+  scored.bbox = { x: 30, y: 30, width: 30, height: 10 }; scored.localization = "jev-tile";
+  scored.localizationConfidence = .23;
+  scored.boundaryVerification = {method:"jev-tile",model:"jev-1.14.0",presence:.9,contrast:40,choiceConfidence:.23};
+  const measured = frame("a", 0, [target], [scored]);
+  const held = trackLabels(measured, frame("b",500,[target]), raster(),raster())[0];
+  expect(held.localization).toBe("jev-tile");
+  expect(held.bbox).toEqual(scored.bbox);
+  expect(held.boundaryVerification).toEqual(scored.boundaryVerification);
+  const changed = trackLabels(measured, frame("b",500,[{...target,capture:{visualSignature:"new"}}]), raster(),raster())[0];
+  expect(changed.localization).toBe("candidate");
+  expect(changed.localizationConfidence).toBeUndefined();
+  expect(changed.boundaryVerification).toBeUndefined();
+});
+
 test("a local color boundary follows a translated media parent only while the feature persists", () => {
   const parent: Region = { ...region("image"), kind: "media", bbox: { x: 10, y: 10, width: 120, height: 120 } };
   const patch: Region = { id: "color", name: "Color transition boundary", type: "visual-region", kind: "color-boundary", parentId: parent.id, bbox: { x: 30, y: 30, width: 32, height: 32 } };
