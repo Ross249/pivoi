@@ -5,6 +5,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import sharp from "sharp";
 import { capturePage, parseCaptureEvent, type CaptureOptions } from "../src/capture";
+import { parseConfig } from "../src/config";
 import { scoreWithJev } from "../src/jev";
 import type { AuditConfig, CaptureResult, SampleFrame } from "../src/types";
 
@@ -254,6 +255,238 @@ describe("fresh browser capture", () => {
     expect(first.regions.some(region => region.selector === "#first-heading")).toBe(true);
     expect(first.domSources?.some(source => source.selector === "#painted")).toBe(true);
     expect(first.domTimestampMs).toBeGreaterThanOrEqual(first.timestampMs);
+  }, 15_000);
+
+  test("a late screenshot is discarded and recording resumes with a fresh image", async () => {
+    const output = join(directory, "screenshot-timeout");
+    let screenshots = 0, pending = false, commandsWhilePending = 0;
+    const result = await capturePage({ ...config, durationMs: 6000, ready: { type: "window-flag", name: "appReady" } }, output, undefined, {
+      setupContext: async context => {
+        await routeFixture('<style>body{margin:0;background:red}</style><h1 id="title">Before stall</h1>').setupContext!(context);
+        const create = context.newCDPSession.bind(context);
+        context.newCDPSession = async page => {
+          const session = await create(page);
+          const send = session.send.bind(session) as (method: string, params?: object, options?: object) => Promise<unknown>;
+          session.send = (async (method: string, params?: object, options?: object) => {
+            if (pending) commandsWhilePending++;
+            if (method === "Page.captureScreenshot" && ++screenshots === 2) {
+              const stale = await send(method, params, options);
+              pending = true;
+              await Bun.sleep(3200);
+              await send("Runtime.evaluate", { expression: `document.body.style.background='blue';document.querySelector('h1').textContent='After stall';window.appReady=true` });
+              pending = false;
+              return stale;
+            }
+            return send(method, params, options);
+          }) as typeof session.send;
+          return session;
+        };
+      },
+    });
+    expect(result.readyReached).toBe(true);
+    expect(result.frames).toHaveLength(2);
+    expect(result.frames[0].timestampMs).toBe(0);
+    expect(result.frames[1].timestampMs).toBeGreaterThan(3000);
+    expect(result.frames[1].regions.some(region => region.name === "After stall")).toBe(true);
+    const pixel = await sharp(join(output, result.frames[1].screenshot)).extract({ left: 400, top: 400, width: 1, height: 1 }).removeAlpha().raw().toBuffer();
+    expect([...pixel]).toEqual([0, 0, 255]);
+    expect(commandsWhilePending).toBe(0);
+    expect(result.warnings.some(warning => warning.includes("1 skipped screenshots"))).toBe(true);
+  }, 15_000);
+
+  test("a DOM timeout emits the new PNG without stale geometry and discards the late snapshot", async () => {
+    const output = join(directory, "dom-timeout");
+    let snapshots = 0;
+    const result = await capturePage({ ...config, durationMs: 5000, ready: { type: "window-flag", name: "appReady" } }, output, undefined, {
+      setupContext: async context => {
+        await routeFixture('<style>body{margin:0;background:red}</style><h1 id="title">Before stall</h1>').setupContext!(context);
+        const create = context.newCDPSession.bind(context);
+        context.newCDPSession = async page => {
+          const session = await create(page);
+          const send = session.send.bind(session) as (method: string, params?: object, options?: object) => Promise<unknown>;
+          session.send = (async (method: string, params?: { expression?: string }, options?: object) => {
+            if (method === "Runtime.evaluate" && params?.expression?.includes("__vaiSnapshot") && ++snapshots === 1) {
+              const stale = await send(method, params, options);
+              await Bun.sleep(1700);
+              await send("Runtime.evaluate", { expression: `document.body.style.background='blue';document.querySelector('h1').textContent='After stall';window.appReady=true` });
+              return stale;
+            }
+            return send(method, params, options);
+          }) as typeof session.send;
+          return session;
+        };
+      },
+    });
+    expect(result.readyReached).toBe(true);
+    const imageOnly = result.frames[1];
+    expect(imageOnly.regions).toEqual([]);
+    expect(imageOnly.domSources).toBeUndefined();
+    expect(imageOnly.domTimestampMs).toBeUndefined();
+    const pixel = await sharp(join(output, imageOnly.screenshot)).extract({ left: 400, top: 400, width: 1, height: 1 }).removeAlpha().raw().toBuffer();
+    expect([...pixel]).toEqual([255, 0, 0]);
+    expect(result.frames.at(-1)!.regions.some(region => region.name === "After stall")).toBe(true);
+    expect(result.warnings.some(warning => warning.includes("1 image-only frames"))).toBe(true);
+  }, 15_000);
+
+  test("a late destroyed execution context recovers without publishing stale DOM", async () => {
+    const output = join(directory, "late-context-loss");
+    let snapshots = 0;
+    const result = await capturePage({ ...config, durationMs: 5000, ready: { type: "window-flag", name: "appReady" } }, output, undefined, {
+      setupContext: async context => {
+        await routeFixture('<style>body{margin:0;background:red}</style><h1 id="title">Before stall</h1>').setupContext!(context);
+        const create = context.newCDPSession.bind(context);
+        context.newCDPSession = async page => {
+          const session = await create(page);
+          const send = session.send.bind(session) as (method: string, params?: object, options?: object) => Promise<unknown>;
+          session.send = (async (method: string, params?: { expression?: string }, options?: object) => {
+            if (method === "Runtime.evaluate" && params?.expression?.includes("__vaiSnapshot") && ++snapshots === 1) {
+              await send(method, params, options);
+              await Bun.sleep(1700);
+              await send("Runtime.evaluate", { expression: `document.body.style.background='blue';document.querySelector('h1').textContent='After stall';window.appReady=true` });
+              throw new Error("Execution context was destroyed.");
+            }
+            return send(method, params, options);
+          }) as typeof session.send;
+          return session;
+        };
+      },
+    });
+    expect(result.readyReached).toBe(true);
+    const imageOnly = result.frames[1];
+    expect(imageOnly.regions).toEqual([]);
+    expect(imageOnly.domSources).toBeUndefined();
+    expect(imageOnly.domTimestampMs).toBeUndefined();
+    const pixel = await sharp(join(output, imageOnly.screenshot)).extract({ left: 400, top: 400, width: 1, height: 1 }).removeAlpha().raw().toBuffer();
+    expect([...pixel]).toEqual([255, 0, 0]);
+    expect(result.frames.at(-1)!.regions.some(region => region.name === "After stall")).toBe(true);
+    expect(result.warnings.some(warning => warning.includes("1 image-only frames"))).toBe(true);
+  }, 15_000);
+
+  test("a permanently stalled screenshot ends at the capture deadline without queued retries", async () => {
+    let screenshots = 0, commandsAfterStall = 0, pending = false, closed = false;
+    const result = await capturePage({ ...config, durationMs: 900, intervalMs: 100 }, join(directory, "permanent-stall"), undefined, {
+      setupContext: async context => {
+        await routeFixture().setupContext!(context);
+        context.on("close", () => { closed = true; });
+        const create = context.newCDPSession.bind(context);
+        context.newCDPSession = async page => {
+          const session = await create(page);
+          const send = session.send.bind(session) as (method: string, params?: object, options?: object) => Promise<unknown>;
+          session.send = (async (method: string, params?: object, options?: object) => {
+            if (pending) commandsAfterStall++;
+            if (method === "Page.captureScreenshot" && ++screenshots === 3) { pending = true; return new Promise(() => {}); }
+            return send(method, params, options);
+          }) as typeof session.send;
+          return session;
+        };
+      },
+    });
+    expect(result.frames).toHaveLength(2);
+    expect(result.durationMs).toBeGreaterThanOrEqual(900);
+    expect(result.durationMs).toBeLessThan(1600);
+    expect(commandsAfterStall).toBe(0);
+    expect(closed).toBe(true);
+    expect(result.warnings.some(warning => warning.includes("1 skipped screenshots"))).toBe(true);
+  }, 15_000);
+
+  test("observer exceptions and closed targets remain fatal", async () => {
+    for (const failure of ["observer", "closed"] as const) {
+      let observed: unknown;
+      try { await capturePage(config, join(directory, `fatal-${failure}`), undefined, {
+        setupContext: async context => {
+          await routeFixture().setupContext!(context);
+          const create = context.newCDPSession.bind(context);
+          context.newCDPSession = async page => {
+            const session = await create(page);
+            const send = session.send.bind(session) as (method: string, params?: object, options?: object) => Promise<unknown>;
+            session.send = (async (method: string, params?: { expression?: string }, options?: object) => {
+              if (method === "Runtime.evaluate" && params?.expression?.includes("__vaiSnapshot")) {
+                if (failure === "observer") return { result: {}, exceptionDetails: { text: "Observer failure" } };
+                throw new Error("Target page, context or browser has been closed");
+              }
+              return send(method, params, options);
+            }) as typeof session.send;
+            return session;
+          };
+        },
+      }); } catch (error) { observed = error; }
+      expect(observed).toBeInstanceOf(Error);
+      expect((observed as Error).message).toContain(failure === "observer" ? "capture observer failed" : "browser has been closed");
+    }
+  }, 15_000);
+
+  test("inferred HTTPS retries a real HTTP-only target once within the original capture window", async () => {
+    const paths: string[] = [];
+    const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch(request) {
+      paths.push(new URL(request.url).pathname);
+      return new Response('<h1 id="ready">HTTP fallback content</h1>', { headers: { "content-type": "text/html" } });
+    } });
+    const input = `//127.0.0.1:${server.port}/app?q=1#route`;
+    try {
+      const result = await capturePage(parseConfig({ ...config, url: input, network: "local", durationMs: 4000,
+        ready: { type: "selector", selector: "#ready" } }), join(directory, "http-fallback"));
+      expect(result.finalUrl).toBe(`http:${input}`);
+      expect(result.readyReached).toBe(true);
+      expect(result.frames.filter(frame => frame.timestampMs === 0)).toHaveLength(1);
+      expect(result.frames.at(-1)!.regions.some(region => region.selector === "#ready" && region.name.includes("fallback"))).toBe(true);
+      expect(result.durationMs).toBeLessThan(4100);
+      expect(result.warnings.filter(warning => warning.includes("Retrying once using HTTP"))).toHaveLength(1);
+      expect(paths).toContain("/app");
+      paths.length = 0;
+      let error: unknown;
+      try { await capturePage(parseConfig({ ...config, url: `https:${input}`, network: "local" }), join(directory, "explicit-https")); }
+      catch (failure) { error = failure; }
+      expect(error).toBeInstanceOf(Error);
+      expect((error as Error).message).toContain("Navigation failed");
+      expect(paths).toEqual([]);
+    } finally { await server.stop(true); }
+  }, 15_000);
+
+  test("a failed HTTPS redirect cannot retry the original host over HTTP", async () => {
+    const navigations: string[] = [];
+    let error: unknown;
+    try { await capturePage(parseConfig({ ...config, url: "93.184.216.34/fixture" }), join(directory, "redirect-no-downgrade"), undefined, {
+      setupContext: async context => {
+        await context.route("**/*", route => {
+          const url = route.request().url(); navigations.push(url);
+          if (url === "https://93.184.216.34/fixture") return route.fulfill({ status: 302, headers: { location: "https://93.184.216.34/unavailable" } });
+          return route.abort("connectionrefused");
+        });
+      },
+    }); } catch (failure) { error = failure; }
+    expect(error).toBeInstanceOf(Error);
+    expect(navigations).toContain("https://93.184.216.34/fixture");
+    expect(navigations.some(url => url.startsWith("http:"))).toBe(false);
+  }, 15_000);
+
+  test("a screenshot crossing HTTP recovery is discarded before pairing it with the new DOM", async () => {
+    const output = join(directory, "fallback-crossing-frame");
+    let screenshots = 0;
+    const result = await capturePage(parseConfig({ ...config, url: "93.184.216.34/fixture", durationMs: 3000, intervalMs: 100,
+      ready: { type: "selector", selector: "#ready" } }), output, undefined, {
+      setupContext: async context => {
+        await context.route("**/*", async route => {
+          if (route.request().url().startsWith("https:")) { await Bun.sleep(300); await route.abort("connectionrefused"); }
+          else await route.fulfill({ contentType: "text/html", body: '<style>body{margin:0;background:blue}</style><h1 id="ready">Recovered content</h1>' });
+        });
+        const create = context.newCDPSession.bind(context);
+        context.newCDPSession = async page => {
+          const session = await create(page);
+          const send = session.send.bind(session) as (method: string, params?: object, options?: object) => Promise<unknown>;
+          session.send = (async (method: string, params?: object, options?: object) => {
+            const result = await send(method, params, options);
+            if (method === "Page.captureScreenshot" && ++screenshots === 2) await Bun.sleep(650);
+            return result;
+          }) as typeof session.send;
+          return session;
+        };
+      },
+    });
+    expect(result.readyReached).toBe(true);
+    expect(result.frames).toHaveLength(2);
+    const pixel = await sharp(join(output, result.frames[1].screenshot)).extract({ left: 400, top: 400, width: 1, height: 1 }).removeAlpha().raw().toBuffer();
+    expect([...pixel]).toEqual([0, 0, 255]);
+    expect(result.frames[1].regions.some(region => region.selector === "#ready")).toBe(true);
   }, 15_000);
 
   test("bounded DOM hit samples retain real shadow/frame sources and inaccessible hosts", async () => {

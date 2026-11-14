@@ -2,6 +2,8 @@ import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { chromium, devices, type Browser, type BrowserContext } from "playwright";
 import { installCaptureObserver, type BrowserCaptureEvent, type BrowserSnapshot } from "./capture-observer";
+import { CaptureCommands, CaptureCommandTimeout } from "./capture-command";
+import { createHttpFallback } from "./navigation-fallback";
 import { startEgressProxy } from "./egress-proxy";
 import { assertTargetUrl, type TargetPolicy } from "./security";
 import type { AuditConfig, CaptureEvent, CaptureResult, ProgressCallback, SampleFrame } from "./types";
@@ -66,8 +68,15 @@ export async function capturePage(config: AuditConfig, outputDir: string, onProg
   const nextEventId = () => `event-${++eventSerial}`;
   let navigationError: string | undefined;
   let httpStatus: number | undefined;
-  const proxy = await startEgressProxy(() => warnings.add("A redirect or network connection outside the chosen network mode, to the audit server, or using an unsupported protocol was blocked."), policy,
-    { idleTimeoutMs: Math.max(20_000, config.durationMs + 5000) });
+  let policyBlocked = false, responseReceived = false, recoveringNavigation = false;
+  let initialAttemptActive = false, navigationGeneration = 0;
+  let failedTunnelOrigin: string | undefined;
+  const fallback = createHttpFallback(config, policy);
+  const proxy = await startEgressProxy(() => {
+    policyBlocked = true;
+    warnings.add("A redirect or network connection outside the chosen network mode, to the audit server, or using an unsupported protocol was blocked.");
+  }, policy, { idleTimeoutMs: Math.max(20_000, config.durationMs + 5000),
+    onConnectionFailed: origin => { if (initialAttemptActive && origin === target.origin) failedTunnelOrigin = origin; } });
   let browser: Browser | undefined;
   try {
     browser = await chromium.launch({ headless: true, timeout: 20_000,
@@ -81,6 +90,7 @@ export async function capturePage(config: AuditConfig, outputDir: string, onProg
         await assertTargetUrl(route.request().url(), policy);
         await route.continue();
       } catch {
+        policyBlocked = true;
         warnings.add("One or more requests outside the chosen network mode or to invalid addresses were blocked.");
         await route.abort("blockedbyclient").catch(() => {});
       }
@@ -96,8 +106,13 @@ export async function capturePage(config: AuditConfig, outputDir: string, onProg
     });
     if (options.setupContext) await options.setupContext(context);
     const page = await context.newPage();
+    let targetCrashed = false;
+    page.on("crash", () => { targetCrashed = true; });
+    const missingSurface = (error: unknown) => !page.isClosed() && !targetCrashed && error instanceof Error && /Unable to capture screenshot/.test(error.message);
+    const lostContext = (error: unknown) => !page.isClosed() && !targetCrashed && error instanceof Error && /Execution context was destroyed|Cannot find context with specified id/.test(error.message);
     page.on("response", response => {
       if (response.request().isNavigationRequest() && response.frame() === page.mainFrame()) {
+        responseReceived = true;
         httpStatus = response.status();
         capture.httpStatus = httpStatus;
       }
@@ -129,21 +144,53 @@ export async function capturePage(config: AuditConfig, outputDir: string, onProg
     frames.push(initial);
     options.onFrame?.(initial, capture);
     const deadline = startedAt + config.durationMs;
-    const navigation = page.goto(target.href, { waitUntil: "commit", timeout: config.durationMs }).then(response => {
+    const commands = new CaptureCommands();
+    let screenshotTimeouts = 0, domTimeouts = 0;
+    const navigate = async (url: string) => {
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) throw new Error("Navigation exceeded the observation deadline.");
+      const response = await page.goto(url, { waitUntil: "commit", timeout: remaining });
       if (response && response.status() >= 400) warnings.add(`Target returned HTTP ${response.status()}.`);
-    }).catch(error => { navigationError = error instanceof Error ? error.message : String(error); });
+    };
+    const navigation = (async () => {
+      try { initialAttemptActive = true; await navigate(target.href); }
+      catch (error) {
+        initialAttemptActive = false;
+        recoveringNavigation = true;
+        navigationGeneration++;
+        try {
+          const retry = Date.now() < deadline ? await fallback({ attemptedUrl: target.href, error, responseReceived, policyBlocked, failedTunnelOrigin }) : undefined;
+          if (!retry || Date.now() >= deadline) throw error;
+          warnings.add(`HTTPS was unavailable for the domain entered without a scheme. Retrying once using HTTP: ${retry.href}`);
+          failedTunnelOrigin = undefined;
+          await navigate(retry.href);
+        } finally { recoveringNavigation = false; navigationGeneration++; }
+      } finally { initialAttemptActive = false; }
+    })().catch(error => { navigationError = error instanceof Error ? error.message : String(error); });
     let readyReached = false;
     let lastCaptureAt = startedAt;
     let nextIntervalAt = startedAt + config.intervalMs;
     const sample = async () => {
+      // A timed-out protocol call still runs in Chromium. Wait for its actual
+      // completion before issuing another, discarding its late result.
+      if (!await commands.idleUntil(deadline)) return;
+      if (recoveringNavigation || page.url().startsWith("chrome-error:")) { lastCaptureAt = Date.now(); return; }
+      const generation = navigationGeneration;
       const before = Date.now();
       let image: { data: string };
       try {
-        image = await cdp.send("Page.captureScreenshot", { format: "png", captureBeyondViewport: false }, { timeout: 3000 });
+        image = await commands.run(() => cdp.send("Page.captureScreenshot", { format: "png", captureBeyondViewport: false }, { timeout: 0 }), Math.min(3000, deadline - before), missingSurface);
       } catch (error) {
+        if (error instanceof CaptureCommandTimeout) {
+          screenshotTimeouts++;
+          warnings.add("Screenshot sampling timed out; affected samples were skipped without reusing earlier images.");
+          capture.warnings = [...warnings];
+          lastCaptureAt = Date.now();
+          return;
+        }
         // Chromium can temporarily have no compositor surface during a real
         // navigation. Keep the gap explicit instead of duplicating old pixels.
-        if (error instanceof Error && /Unable to capture screenshot/.test(error.message)) {
+        if (missingSurface(error)) {
           warnings.add("A screenshot was skipped while Chromium's compositor surface was unavailable during navigation.");
           lastCaptureAt = Date.now();
           return;
@@ -151,23 +198,31 @@ export async function capturePage(config: AuditConfig, outputDir: string, onProg
         throw error;
       }
       const capturedAtEpochMs = Date.now();
+      if (generation !== navigationGeneration || recoveringNavigation || page.url().startsWith("chrome-error:")) { lastCaptureAt = capturedAtEpochMs; return; }
       const timestampMs = Math.max(1, Math.round((before + capturedAtEpochMs) / 2 - startedAt));
       let snapshot: BrowserSnapshot | undefined;
+      let snapshotResult: Awaited<ReturnType<typeof readSnapshot>> | undefined;
+      const readSnapshot = () => cdp.send("Runtime.evaluate", {
+        expression: `({ snapshot: window.__vaiSnapshot?.(${JSON.stringify(config.ready)}), title: document.title })`, returnByValue: true,
+      }, { timeout: 0 });
       try {
         // A screenshot can span navigation/first paint. Sample DOM immediately
         // afterwards, rather than retaining the preceding blank document.
         // Runtime evaluation stays bounded even during a target's long task.
-        const result = await cdp.send("Runtime.evaluate", {
-          expression: `({ snapshot: window.__vaiSnapshot?.(${JSON.stringify(config.ready)}), title: document.title })`, returnByValue: true,
-        }, { timeout: 1500 });
-        if (result.exceptionDetails) throw new Error("The target document's capture observer failed.");
-        const value = result.result.value as { snapshot?: BrowserSnapshot; title?: unknown } | undefined;
-        snapshot = value?.snapshot;
-        if (typeof value?.title === "string") capture.pageTitle = value.title.trim().slice(0, 300);
+        snapshotResult = await commands.run(readSnapshot, Math.min(1500, deadline - Date.now()), lostContext);
       } catch (error) {
-        if (Date.now() >= deadline) warnings.add("DOM sampling exceeded the observation deadline.");
-        else if (!(error instanceof Error) || !/context|navigation|target/i.test(error.message)) throw error;
+        if (error instanceof CaptureCommandTimeout) {
+          domTimeouts++;
+          warnings.add("DOM sampling timed out; affected screenshots contain image evidence only, without reused DOM geometry.");
+        } else if (!lostContext(error)) throw error;
       }
+      // Observer failures are not navigation transients, even though their
+      // error message contains the word "target".
+      if (snapshotResult?.exceptionDetails) throw new Error("The target document's capture observer failed.");
+      const value = snapshotResult?.result.value as { snapshot?: BrowserSnapshot; title?: unknown } | undefined;
+      if (generation !== navigationGeneration || recoveringNavigation || page.url().startsWith("chrome-error:")) { lastCaptureAt = Date.now(); return; }
+      snapshot = value?.snapshot;
+      if (typeof value?.title === "string") capture.pageTitle = value.title.trim().slice(0, 300);
       const id = `frame-${String(frames.length).padStart(4, "0")}`;
       await Bun.write(join(outputDir, `${id}.png`), Buffer.from(image.data, "base64"));
       const frame: SampleFrame = { id, timestampMs, capturedAtEpochMs, screenshot: `${id}.png`, ...viewport, regions: snapshot?.regions ?? [], labels: [], eventIds: [],
@@ -213,9 +268,12 @@ export async function capturePage(config: AuditConfig, outputDir: string, onProg
     if (navigationError) warnings.add(`Navigation did not finish normally: ${navigationError.split("\n")[0]}`);
     if (eventLimitReached) warnings.add("Browser event recording reached the 3,000 event limit.");
     if (frames.length >= maxFrames) warnings.add(`Recording reached the ${maxFrames} frame limit.`);
-    let pageTitle = "";
+    if (screenshotTimeouts || domTimeouts) warnings.add(`Capture sampling timeouts: ${screenshotTimeouts} skipped screenshots; ${domTimeouts} image-only frames. Missing intervals were not reconstructed.`);
+    commands.checkFailure();
+    let pageTitle = capture.pageTitle ?? "";
     try {
-      const title = await cdp.send("Runtime.evaluate", { expression: "document.title", returnByValue: true }, { timeout: 1000 });
+      if (commands.busy || Date.now() >= deadline) throw new CaptureCommandTimeout();
+      const title = await commands.run(() => cdp.send("Runtime.evaluate", { expression: "document.title", returnByValue: true }, { timeout: 0 }), Math.min(1000, deadline - Date.now()));
       if (typeof title.result.value === "string") pageTitle = title.result.value.trim().slice(0, 300);
     } catch { warnings.add("The final page title was unavailable."); }
     const looksLikeChallenge = isChallengeTitle(pageTitle);
