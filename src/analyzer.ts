@@ -177,7 +177,7 @@ export function selectRegions(frame: SampleFrame, raster: Raster, tracker?: Temp
   return selected.map(region => ({ ...region, domSource: domSourceMatch(resolveDomSource(frame, region)) }));
 }
 
-function heuristicLabels(frame: SampleFrame, candidates: Region[], raster: Raster): AttentionLabel[] {
+export function heuristicLabels(frame: SampleFrame, candidates: Region[], raster: Raster): AttentionLabel[] {
   return candidates.map(region => {
     const detail = contrast(region.bbox, raster) / 255;
     const change = region.kind === "pixel-change" ? frame.changes?.find(item => intersectionOverUnion(item.bbox, region.bbox) > 0.7) : undefined;

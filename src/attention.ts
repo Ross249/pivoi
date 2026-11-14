@@ -122,6 +122,13 @@ export class TemporalAttention {
     });
   }
 
+  /** Losing a visible target invalidates its carried score, not its identity. */
+  invalidateActive(ids: Iterable<string>): void {
+    const lost = new Set(ids);
+    for (const id of lost) this.activeLabels.delete(id);
+    this.activeIds = this.activeIds.filter(id => !lost.has(id));
+  }
+
   activeRank(id: string): number { const rank = this.activeIds.indexOf(id); return rank < 0 ? Infinity : rank; }
 
   observe(frame: SampleFrame, regions: Region[], raster: Raster, events: CaptureEvent[]): void {
