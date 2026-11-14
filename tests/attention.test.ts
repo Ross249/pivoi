@@ -409,3 +409,87 @@ test("coverage skips a boundary that would duplicate multiple retained overlays"
   expect(selected.map(item => item.regionId)).toEqual(["heading", "news", "cookie"]);
   expect(selected.some(item => item.attention?.selection)).toBe(false);
 });
+
+test("coverage prefers a verified localized boundary over a stronger unrefined candidate", () => {
+  for (const method of ["jev-box", "jev-tile"] as const) {
+    const tracker = new TemporalAttention(), items = coverageScene();
+    const local: Region = { ...items[3], id: "localized-gradient", bbox: { x: 50, y: 30, width: 6, height: 30 } };
+    const candidates = [...items, local];
+    tracker.observe(frame(0, candidates), candidates, raster(), []);
+    const refined: AttentionLabel = { ...label(local, 0.55), localization: method,
+      candidateBbox: local.bbox, bbox: { x: 50, y: 40, width: 4, height: 10 },
+      boundaryVerification: { method, model: "jev-1.14.0", presence: 0.91, contrast: 32,
+        ...(method === "jev-tile" ? { choiceConfidence: 0.82, choiceProbability: 0.9 } : {}) } };
+    const result = tracker.rank([...coverageLabels(items, 0.6), refined], 3);
+    expect(result.map(item => item.regionId)).toEqual(["heading", "news", "localized-gradient"]);
+    expect(result[2].localization).toBe(method);
+    expect(result[2].attention?.selection).toBe("feature-coverage");
+    expect(result[2].score).toBe(0.55);
+    expect(result[2].boundaryVerification).toEqual(refined.boundaryVerification);
+  }
+});
+
+test("coverage falls back to ordinary priority when boundaries lack matching verification", () => {
+  const tracker = new TemporalAttention(), items = coverageScene();
+  const second: Region = { ...items[3], id: "unverified-gradient", bbox: { x: 50, y: 30, width: 6, height: 30 } };
+  const candidates = [...items, second];
+  tracker.observe(frame(0, candidates), candidates, raster(), []);
+  const mismatched: AttentionLabel = { ...label(second, 0.55), localization: "jev-tile",
+    boundaryVerification: { method: "jev-box", model: "jev-1.14.0", presence: 0.9, contrast: 30 } };
+  const result = tracker.rank([...coverageLabels(items, 0.6), mismatched], 3);
+  expect(result.at(-1)?.regionId).toBe("gradient");
+  expect(result.at(-1)?.score).toBe(0.6);
+});
+
+test("verified localization does not change ordinary Top 1/2 ranking or bypass the coverage score floor", () => {
+  for (const [topN, score] of [[1, 0.55], [2, 0.55], [3, 0.49]]) {
+    const tracker = new TemporalAttention(), items = coverageScene();
+    tracker.observe(frame(0, items), items, raster(), []);
+    const labels = coverageLabels(items, score);
+    labels[3].localization = "jev-tile";
+    labels[3].boundaryVerification = { method: "jev-tile", model: "jev-1.14.0", presence: 0.9, contrast: 30 };
+    const result = tracker.rank(labels, topN);
+    expect(result).toHaveLength(topN);
+    expect(result.some(item => item.regionId === "gradient")).toBe(false);
+  }
+});
+
+test("held Box and Tile boundary methods and verification follow matching parent geometry", () => {
+  for (const method of ["jev-box", "jev-tile"] as const) {
+    const tracker = new TemporalAttention();
+    const parent = (x: number): Region => ({ id: "media", name: "Canvas", type: "dom", kind: "media", bbox: { x, y: 0, width: 40, height: 40 } });
+    const first: Region = { id: "boundary", parentId: "media", name: "Gradient", type: "visual-region", kind: "color-boundary", bbox: { x: 5, y: 5, width: 12, height: 20 } };
+    const verification: NonNullable<AttentionLabel["boundaryVerification"]> = { method, model: "jev-1.14.0", presence: 0.92, contrast: 30,
+      ...(method === "jev-tile" ? { choiceConfidence: 0.8, choiceProbability: 0.9 } : {}) };
+    tracker.observe(frame(0, [parent(0), first]), [first], raster(), []);
+    tracker.rank([{ ...label(first), localization: method, localizationConfidence: 0.9, candidateBbox: first.bbox,
+      bbox: { x: 7, y: 7, width: 6, height: 10 }, boundaryVerification: verification }], 1);
+    const next: Region = { ...first, bbox: { ...first.bbox, x: 15 } };
+    tracker.observe(frame(1000, [parent(10), next]), [next], raster(), []);
+    const held = tracker.rank([], 1)[0];
+    expect(held.bbox).toEqual({ x: 17, y: 7, width: 6, height: 10 });
+    expect(held.localization).toBe(method);
+    expect(held.boundaryVerification).toEqual(verification);
+    expect(held.tracking).toEqual({ mode: "held", sourceFrameId: "0", sourceTimestampMs: 0 });
+  }
+});
+
+test("held refinement loses verification when changed appearance requires candidate bounds", () => {
+  for (const method of ["jev-box", "jev-tile"] as const) {
+    const tracker = new TemporalAttention();
+    const first = region("target");
+    tracker.observe(frame(0, [first]), [first], raster(), []);
+    tracker.rank([{ ...label(first), localization: method, localizationConfidence: 0.9,
+      candidateBbox: first.bbox, bbox: { x: 10, y: 10, width: 10, height: 10 },
+      boundaryVerification: { method, model: "jev-1.14.0", presence: 0.9, contrast: 32 } }], 1);
+    const changed = raster();
+    for (let x = 10; x < 14; x++) paint(changed, x, 10, [255, 0, 0]);
+    tracker.observe(frame(1000, [first]), [first], changed, []);
+    const held = tracker.rank([], 1)[0];
+    expect(held.localization).toBe("candidate");
+    expect(held.bbox).toEqual(first.bbox);
+    expect(held.localizationConfidence).toBeUndefined();
+    expect(held.boundaryVerification).toBeUndefined();
+    expect(held.tracking?.sourceTimestampMs).toBe(0);
+  }
+});

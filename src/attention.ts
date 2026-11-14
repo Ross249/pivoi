@@ -200,12 +200,12 @@ export class TemporalAttention {
       // A matching coordinate alone cannot transfer a score to completely new
       // image content. DOM candidates instead have observed element identity.
       if (region.type === "visual-region" && similarity < 0.8) continue;
-      const canMapRefinement = active.label.localization === "jev-box" && similarity >= 0.98;
+      const canMapRefinement = (active.label.localization === "jev-box" || active.label.localization === "jev-tile") && similarity >= 0.98;
       const bbox = canMapRefinement ? mapped : { ...candidate };
       const held: AttentionLabel = { ...active.label, frameId: frame.id, regionId: id, name: region.name,
-        type: region.type, bbox, candidateBbox: { ...candidate }, localization: canMapRefinement ? "jev-box" : "candidate",
+        type: region.type, bbox, candidateBbox: { ...candidate }, localization: canMapRefinement ? active.label.localization : "candidate",
         tracking: { mode: "held", sourceFrameId: active.sourceFrameId, sourceTimestampMs: active.sourceTimestampMs } };
-      if (!canMapRefinement) delete held.localizationConfidence;
+      if (!canMapRefinement) { delete held.localizationConfidence; delete held.boundaryVerification; }
       candidates.set(id, { ...active, label: held });
     }
     for (const [id, fresh] of measured) {
@@ -250,7 +250,13 @@ export class TemporalAttention {
     // a change to the model's score, and its selection basis is explicit.
     const boundary = (entry: ActiveLabel) => this.observedRegions.get(entry.label.regionId)?.kind === "color-boundary";
     if (topN >= 3 && !selected.some(boundary)) {
-      for (const feature of ranked.filter(entry => boundary(entry) && entry.label.source === "jev" && entry.label.score >= 0.5)) {
+      const verifiedLocalization = ({ label }: ActiveLabel) => (label.localization === "jev-box" || label.localization === "jev-tile")
+        && label.boundaryVerification?.method === label.localization;
+      // Prefer a verified local feature for this explicit coverage slot only.
+      // Stable sorting retains ordinary priority within each localization tier.
+      const features = ranked.filter(entry => boundary(entry) && entry.label.source === "jev" && entry.label.score >= 0.5)
+        .sort((a, b) => Number(verifiedLocalization(b)) - Number(verifiedLocalization(a)));
+      for (const feature of features) {
         const duplicates = (entry: ActiveLabel) => entry.label.regionId === feature.label.regionId || intersectionOverUnion(entry.label.bbox, feature.label.bbox) > 0.7;
         if (selected.length < topN && !selected.some(duplicates)) selected.push(feature);
         else {
