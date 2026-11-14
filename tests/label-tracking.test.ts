@@ -174,3 +174,72 @@ test("a captured icon anchors an icon-only remount despite changed transparent p
   paint(changed, 20, 9, 5, 16, [255, 255, 255]);
   expect(trackLabels(measured, current(), original, changed)).toEqual([]);
 });
+
+function borderedControl() {
+  const target: Region = { ...region("old"), name: "Contact us", text: "Contact us", tag: "a", capture: { visualSignature: "same-rendering" } };
+  const original = raster(); paint(original, 34, 30, 7, 16, [0, 0, 0]); paint(original, 48, 30, 7, 16, [0, 0, 0]);
+  const changed = { ...original, data: original.data.slice() };
+  paint(changed, 20, 20, 1, 40, [80, 80, 80]); paint(changed, 99, 20, 1, 40, [80, 80, 80]);
+  paint(changed, 20, 59, 80, 1, [120, 120, 120]);
+  paint(changed, 20, 58, 80, 1, [231, 231, 231]); // resize-kernel spill into the second row
+  return { target, original, changed, measured: frame("a", 0, [target], [label(target)]), replacement: { ...target, id: "new" } };
+}
+
+test("a fixed small border shell can change while a uniquely remounted text control keeps its full interior", () => {
+  const { original, changed, measured, replacement } = borderedControl();
+  const held = trackLabels(measured, frame("b", 500, [replacement]), original, changed);
+  expect(held).toHaveLength(1);
+  expect(held[0].regionId).toBe("new");
+  expect(held[0].score).toBe(3);
+  expect(held[0].tracking).toEqual({ mode: "held", sourceFrameId: "a", sourceTimestampMs: 0, sourceRegionId: "old" });
+  expect(held[0].attention?.evidence).toEqual([]);
+});
+
+test("border exceptions reject interior changes, removed ink, icon-only controls and ambiguous remounts", () => {
+  const { target, original, changed, measured, replacement } = borderedControl();
+  const current = () => frame("b", 500, [replacement]);
+  const removed = { ...changed, data: changed.data.slice() }; paint(removed, 34, 30, 21, 16, [255, 255, 255]);
+  expect(trackLabels(measured, current(), original, removed)).toEqual([]);
+  const changedInk = { ...changed, data: changed.data.slice() }; paint(changedInk, 34, 30, 1, 1, [12, 12, 12]);
+  expect(trackLabels(measured, current(), original, changedInk)).toEqual([]);
+  const thickEdge = { ...changed, data: changed.data.slice() }; paint(thickEdge, 20, 57, 80, 1, [231, 231, 231]);
+  expect(trackLabels(measured, current(), original, thickEdge)).toEqual([]);
+  const icon = { ...target, text: "" }, iconReplacement = { ...replacement, text: "" };
+  expect(trackLabels(frame("a", 0, [icon], [label(icon)]), frame("b", 500, [iconReplacement]), original, changed)).toEqual([]);
+  expect(trackLabels(measured, frame("b", 500, [replacement, { ...replacement, id: "duplicate" }]), original, changed)).toEqual([]);
+  const duplicate = { ...target, id: "old-copy" };
+  expect(trackLabels(frame("a", 0, [target, duplicate], [label(target)]), current(), original, changed)).toEqual([]);
+  for (const candidate of [
+    { ...replacement, capture: undefined }, { ...replacement, capture: { visualSignature: "changed" } },
+    { ...replacement, bbox: { ...replacement.bbox, x: 21 } },
+  ]) expect(trackLabels(measured, frame("b", 500, [candidate]), original, changed)).toEqual([]);
+});
+
+test("border-only targets and crops outside the fixed shell budget cannot borrow interior evidence", () => {
+  const { target, measured, replacement } = borderedControl();
+  const border = raster(), changed = raster();
+  paint(border, 20, 20, 1, 40, [0, 0, 0]); paint(changed, 20, 20, 1, 40, [100, 100, 100]);
+  expect(trackLabels(measured, frame("b", 500, [replacement]), border, changed)).toEqual([]);
+  const check = (box: Region["bbox"], scale = 1) => {
+    const old = { ...target, bbox: box }, next = { ...replacement, bbox: box }, original = raster();
+    const viewport = 200 * scale; original.viewportWidth = viewport; original.viewportHeight = viewport;
+    paint(original, Math.round((box.x + box.width / 2) / scale), Math.round((box.y + box.height / 2) / scale), 2, 2, [0, 0, 0]);
+    const after = { ...original, data: original.data.slice() };
+    paint(after, Math.floor(box.x / scale), Math.floor(box.y / scale), 1, Math.floor(box.height / scale), [100, 100, 100]);
+    const a = { ...frame("a", 0, [old], [label(old)]), width: viewport, height: viewport };
+    const b = { ...frame("b", 500, [next]), width: viewport, height: viewport };
+    expect(trackLabels(a, b, original, after)).toEqual([]);
+  };
+  check({ x: 20, y: 20, width: 12, height: 12 }); // less than 75% interior
+  check({ x: 20, y: 20, width: 160, height: 40 }); // exceeds 128-pixel checker
+  check({ x: 40, y: 40, width: 160, height: 80 }, 2); // shell would exceed 3 CSS px
+});
+
+test("a border-remounted control still disappears and cannot return from its old held score", () => {
+  const { original, changed, measured, replacement } = borderedControl();
+  const rebound = frame("b", 500, [replacement]); rebound.labels = trackLabels(measured, rebound, original, changed);
+  expect(rebound.labels).toHaveLength(1);
+  const removed = frame("c", 600, []); removed.labels = trackLabels(rebound, removed, changed, raster());
+  expect(removed.labels).toEqual([]);
+  expect(trackLabels(removed, frame("d", 700, [replacement]), raster(), changed)).toEqual([]);
+});
