@@ -76,6 +76,7 @@ export interface VisualChangeRegion {
 export interface SampleFrame {
   id: string;
   timestampMs: number;
+  capturedAtEpochMs?: number;
   screenshot: string;
   width: number;
   height: number;
@@ -86,6 +87,14 @@ export interface SampleFrame {
   eventIds: string[];
   visualChange?: number;
   analysis?: "analyzed" | "tracked" | "skipped";
+  /** Wall-clock lifecycle of a live model sample; screenshot time stays separate. */
+  liveAnalysis?: {
+    queuedAtEpochMs: number;
+    startedAtEpochMs?: number;
+    requestStartedAtEpochMs?: number;
+    completedAtEpochMs?: number;
+    state: "pending" | "analyzing" | "complete" | "coalesced" | "failed";
+  };
   /** Explicit Jev judgment when candidate extraction found no localized target. */
   assessment?: { source: "jev"; model: string; state: "blank" | "content" | "uncertain"; blankConfidence: number };
   changes?: VisualChangeRegion[];
@@ -105,6 +114,8 @@ export interface CaptureResult {
   events: CaptureEvent[];
   finalUrl: string;
   durationMs: number;
+  startedAtEpochMs?: number;
+  completedAtEpochMs?: number;
   viewport: { width: number; height: number };
   readyReached: boolean;
   warnings: string[];

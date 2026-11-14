@@ -6,6 +6,8 @@ import { startEgressProxy } from "./egress-proxy";
 import { assertTargetUrl, type TargetPolicy } from "./security";
 import type { AuditConfig, CaptureEvent, CaptureResult, ProgressCallback, SampleFrame } from "./types";
 
+const isChallengeTitle = (title: string) => /^(just a moment[.!…]*|checking your browser(?:\b.*)?|verify (?:you are|you're) human(?:\b.*)?|attention required(?:[! |].*)?)$/i.test(title);
+
 /** Target pages can call exposed bindings directly; accept only observer data. */
 export function parseCaptureEvent(input: unknown, startEpochMs: number, nowEpochMs = Date.now()): Omit<CaptureEvent, "id"> | undefined {
   if (!input || typeof input !== "object") return;
@@ -28,6 +30,9 @@ export interface CaptureOptions {
   /** Trusted in-process test setup; never exposed through the audit HTTP API. */
   setupContext?: (context: BrowserContext) => Promise<void>;
   blockedLoopbackPorts?: readonly number[];
+  /** Runs synchronously after each PNG is saved. Enqueue async work here;
+   * returned promises are not awaited and their errors belong to the consumer. */
+  onFrame?: (frame: SampleFrame, capture: CaptureResult) => void;
 }
 
 /** Captures a new browser session, not a restart of the target web server. */
@@ -50,6 +55,10 @@ export async function capturePage(config: AuditConfig, outputDir: string, onProg
     "Up to 80 localized DOM candidates are selected from 6,000 elements, including open shadow roots and accessible frames. Cross-origin frame internals and closed shadow roots remain image-only.",
     "DOM source evidence uses up to 256 viewport hit-test points on a 96 CSS-pixel grid and 128 distinct elements. Hit-test samples are associations, not proof of pixel ownership; inaccessible internals remain host-only.",
   ]);
+  // Consumers receive this same object while recording and after completion.
+  // In particular, frames/events stay live references throughout the run.
+  const capture: CaptureResult = { frames, events, finalUrl: "about:blank", durationMs: 0, viewport,
+    readyReached: false, warnings: [...warnings], deviceProfile };
   let startedAt = Infinity;
   let wake: (() => void) | undefined;
   let eventLimitReached = false;
@@ -86,7 +95,10 @@ export async function capturePage(config: AuditConfig, outputDir: string, onProg
     if (options.setupContext) await options.setupContext(context);
     const page = await context.newPage();
     page.on("response", response => {
-      if (response.request().isNavigationRequest() && response.frame() === page.mainFrame()) httpStatus = response.status();
+      if (response.request().isNavigationRequest() && response.frame() === page.mainFrame()) {
+        httpStatus = response.status();
+        capture.httpStatus = httpStatus;
+      }
     });
     page.on("dialog", dialog => { void dialog.dismiss().catch(() => {}); });
     context.on("page", popup => { if (popup !== page) void popup.close().catch(() => {}); });
@@ -106,8 +118,11 @@ export async function capturePage(config: AuditConfig, outputDir: string, onProg
     await cdp.send("Network.setCacheDisabled", { cacheDisabled: true });
     const blank = await cdp.send("Page.captureScreenshot", { format: "png", captureBeyondViewport: false }, { timeout: 5_000 });
     await Bun.write(join(outputDir, "frame-0000.png"), Buffer.from(blank.data, "base64"));
-    frames.push({ id: "frame-0000", timestampMs: 0, screenshot: "frame-0000.png", ...viewport, regions: [], labels: [], eventIds: [] });
     startedAt = Date.now();
+    capture.startedAtEpochMs = startedAt;
+    const initial: SampleFrame = { id: "frame-0000", timestampMs: 0, capturedAtEpochMs: startedAt, screenshot: "frame-0000.png", ...viewport, regions: [], labels: [], eventIds: [] };
+    frames.push(initial);
+    options.onFrame?.(initial, capture);
     const deadline = startedAt + config.durationMs;
     const navigation = page.goto(target.href, { waitUntil: "commit", timeout: config.durationMs }).then(response => {
       if (response && response.status() >= 400) warnings.add(`Target returned HTTP ${response.status()}.`);
@@ -130,30 +145,41 @@ export async function capturePage(config: AuditConfig, outputDir: string, onProg
         }
         throw error;
       }
-      const timestampMs = Math.max(1, Math.round((before + Date.now()) / 2 - startedAt));
+      const capturedAtEpochMs = Date.now();
+      const timestampMs = Math.max(1, Math.round((before + capturedAtEpochMs) / 2 - startedAt));
       let snapshot: BrowserSnapshot | undefined;
       try {
         // A screenshot can span navigation/first paint. Sample DOM immediately
         // afterwards, rather than retaining the preceding blank document.
         // Runtime evaluation stays bounded even during a target's long task.
         const result = await cdp.send("Runtime.evaluate", {
-          expression: `window.__vaiSnapshot?.(${JSON.stringify(config.ready)})`, returnByValue: true,
+          expression: `({ snapshot: window.__vaiSnapshot?.(${JSON.stringify(config.ready)}), title: document.title })`, returnByValue: true,
         }, { timeout: 1500 });
         if (result.exceptionDetails) throw new Error("The target document's capture observer failed.");
-        snapshot = result.result.value as BrowserSnapshot | undefined;
+        const value = result.result.value as { snapshot?: BrowserSnapshot; title?: unknown } | undefined;
+        snapshot = value?.snapshot;
+        if (typeof value?.title === "string") capture.pageTitle = value.title.trim().slice(0, 300);
       } catch (error) {
         if (Date.now() >= deadline) warnings.add("DOM sampling exceeded the observation deadline.");
         else if (!(error instanceof Error) || !/context|navigation|target/i.test(error.message)) throw error;
       }
       const id = `frame-${String(frames.length).padStart(4, "0")}`;
       await Bun.write(join(outputDir, `${id}.png`), Buffer.from(image.data, "base64"));
-      frames.push({ id, timestampMs, screenshot: `${id}.png`, ...viewport, regions: snapshot?.regions ?? [], labels: [], eventIds: [],
-        ...(snapshot ? { domSources: snapshot.domSources, domTimestampMs: Math.round(snapshot.epochMs - startedAt) } : {}) });
+      const frame: SampleFrame = { id, timestampMs, capturedAtEpochMs, screenshot: `${id}.png`, ...viewport, regions: snapshot?.regions ?? [], labels: [], eventIds: [],
+        ...(snapshot ? { domSources: snapshot.domSources, domTimestampMs: Math.round(snapshot.epochMs - startedAt) } : {}) };
+      frames.push(frame);
       lastCaptureAt = Date.now();
       if (snapshot?.ready) {
         readyReached = true;
         events.push({ id: `event-${events.length + 1}`, type: "ready", timestampMs: snapshot.epochMs - startedAt, detail: `Explicit ${config.ready.type} condition reached` });
       }
+      capture.finalUrl = page.url();
+      capture.durationMs = Date.now() - startedAt;
+      capture.readyReached = readyReached;
+      capture.warnings = [...warnings];
+      capture.pageAccess = isChallengeTitle(capture.pageTitle ?? "")
+        ? "challenge" : httpStatus && httpStatus >= 400 ? "http-error" : "ok";
+      options.onFrame?.(frame, capture);
       onProgress(`Recorded ${frames.length} frames · ${(timestampMs / 1000).toFixed(1)}s`);
     };
     while (Date.now() < deadline && !readyReached && frames.length < maxFrames) {
@@ -187,7 +213,7 @@ export async function capturePage(config: AuditConfig, outputDir: string, onProg
       const title = await cdp.send("Runtime.evaluate", { expression: "document.title", returnByValue: true }, { timeout: 1000 });
       if (typeof title.result.value === "string") pageTitle = title.result.value.trim().slice(0, 300);
     } catch { warnings.add("The final page title was unavailable."); }
-    const looksLikeChallenge = /^(just a moment[.!…]*|checking your browser(?:\b.*)?|verify (?:you are|you're) human(?:\b.*)?|attention required(?:[! |].*)?)$/i.test(pageTitle);
+    const looksLikeChallenge = isChallengeTitle(pageTitle);
     const pageAccess = looksLikeChallenge ? "challenge" : httpStatus && httpStatus >= 400 ? "http-error" : "ok";
     if (pageAccess === "challenge") warnings.add("The captured page appears to be a browser verification challenge, not the requested site's content.");
     events.sort((a, b) => a.timestampMs - b.timestampMs);
@@ -195,7 +221,10 @@ export async function capturePage(config: AuditConfig, outputDir: string, onProg
       const previous = index ? frames[index - 1].timestampMs : -1;
       frames[index].eventIds = events.filter(event => event.timestampMs > previous && (event.timestampMs <= frames[index].timestampMs || index === frames.length - 1)).map(event => event.id);
     }
-    return { frames, events, finalUrl: page.url(), durationMs: Date.now() - startedAt, viewport, readyReached, warnings: [...warnings], deviceProfile, httpStatus, pageTitle, pageAccess };
+    capture.completedAtEpochMs = Date.now();
+    Object.assign(capture, { finalUrl: page.url(), durationMs: capture.completedAtEpochMs - startedAt, readyReached,
+      warnings: [...warnings], httpStatus, pageTitle, pageAccess });
+    return capture;
   } finally {
     wake = undefined;
     try { await browser?.close(); } finally { await proxy.close(); }
