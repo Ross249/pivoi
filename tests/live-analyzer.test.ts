@@ -4,7 +4,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import sharp from "sharp";
 import { createLiveAnalyzer } from "../src/live-analyzer";
-import type { AttentionReport, AuditConfig, CaptureResult, SampleFrame } from "../src/types";
+import type { AttentionReport, AuditConfig, CaptureResult, Region, SampleFrame } from "../src/types";
 
 const config: AuditConfig = { url: "https://example.com", device: "desktop", durationMs: 3000, intervalMs: 100, topN: 1, analyzer: "jev", ready: { type: "timeout" } };
 const capture = (): CaptureResult => ({ frames: [], events: [], finalUrl: config.url, durationMs: 3000, viewport: { width: 160, height: 120 }, readyReached: false, warnings: [], startedAtEpochMs: Date.now() });
@@ -33,11 +33,11 @@ function provider() {
     return new Promise(resolve => calls.push({ body: JSON.parse(String(init.body)), signal: init.signal,
       resolve: response => { inFlight--; resolve(response); } }));
   };
-  const answer = (index: number, score = 3) => {
+  const answer = (index: number, score: number | ((name: string) => number) = 3) => {
     const call = calls[index];
     const answers = Object.fromEntries(Object.entries(call.body.questions).map(([key, question]) => [key,
       key === "frame_state" ? { type: "choice", choice: "blank" } : key === "blank_confidence" ? { type: "noul", noul: 0.98 }
-        : question.type === "score" ? { type: "score", score } : { type: "choice", choice: "contrast" }]));
+        : question.type === "score" ? { type: "score", score: typeof score === "function" ? score(call.body.state.candidates?.[Number(key.split("_")[1])]?.name ?? "") : score } : { type: "choice", choice: "contrast" }]));
     call.resolve(Response.json({ model: "jev-1.14.0", answers }));
   };
   return { calls, fetch, answer, peak: () => peak };
@@ -54,9 +54,11 @@ test("zero starts during capture, serial model work coalesces pending samples an
   expect(zero.liveAnalysis?.requestStartedAtEpochMs).toBeGreaterThanOrEqual(zero.liveAnalysis!.startedAtEpochMs!);
   expect(zero.liveAnalysis?.state).toBe("analyzing");
   expect(result.completedAtEpochMs).toBeUndefined();
+  result.events.push({ id: "native-mutation", type: "mutation", timestampMs: 50 });
   session.push(one, result); session.push(two, result); session.push(last, result);
   await until(() => !!last.diffResolution, "all-frame local differences");
   expect(one.liveAnalysis?.state).toBe("coalesced");
+  expect(one.eventIds).toContain("native-mutation");
   expect(two.liveAnalysis?.state).toBe("coalesced");
   expect([one, two, last].every(item => (item.changes?.length ?? 0) > 0)).toBe(true);
   expect(api.calls).toHaveLength(1);
@@ -143,12 +145,13 @@ test("all-frame tracking holds visible labels at full opacity while latest-pendi
   expect(result.frames.every(item => item.labels.length <= config.topN)).toBe(true);
 });
 
-test("failures remain handled until finish and never become heuristic results", async () => {
-  const result = capture(); let calls = 0;
-  const session = createLiveAnalyzer(config, directory, undefined, { apiKey: "test", fetch: async () => { calls++; return new Response("secret provider text", { status: 403 }); } });
+test("failures publish immediately, stop the next capture sample, and never become heuristic results", async () => {
+  const result = capture(); let calls = 0, publishedFailure = false;
+  const session = createLiveAnalyzer(config, directory, () => { publishedFailure ||= result.frames.some(item => item.liveAnalysis?.state === "failed"); }, { apiKey: "test", fetch: async () => { calls++; return new Response("secret provider text", { status: 403 }); } });
   const zero = frame(0); session.push(zero, result);
   await until(() => zero.liveAnalysis?.state === "failed");
-  session.push(frame(1, true), result);
+  expect(publishedFailure).toBe(true);
+  expect(() => session.push(frame(1, true), result)).toThrow("HTTP 403");
   await expect(session.finish(result)).rejects.toThrow("HTTP 403");
   expect(calls).toBe(1);
   expect(result.frames.every(item => item.labels.length === 0)).toBe(true);
@@ -173,4 +176,75 @@ test("cancel before local preparation settles without starting a request", async
   session.push(frame(0), result);
   await session.cancel();
   expect(api.calls).toHaveLength(0);
+});
+
+test("cancel settles while an accepted response body never finishes", async () => {
+  let body!: ReadableStreamDefaultController<Uint8Array>, requests = 0, updates = 0;
+  const result = capture();
+  const session = createLiveAnalyzer(config, directory, () => { updates++; }, { apiKey: "test", fetch: async () => {
+    requests++;
+    return new Response(new ReadableStream<Uint8Array>({ start(controller) { body = controller; } }), { headers: { "content-type": "application/json" } });
+  } });
+  session.push(frame(0), result); await until(() => requests === 1);
+  const count = updates;
+  await Promise.race([session.cancel(), Bun.sleep(250).then(() => { throw new Error("cancel did not settle"); })]);
+  body.close(); await Bun.sleep(15);
+  expect(updates).toBe(count);
+  expect(result.frames[0].assessment).toBeUndefined();
+});
+
+test("the final drain has a deadline even when JSON parsing is stalled", async () => {
+  let body!: ReadableStreamDefaultController<Uint8Array>, requests = 0, updates = 0;
+  const result = capture();
+  const session = createLiveAnalyzer(config, directory, () => { updates++; }, { apiKey: "test", workflowTimeoutMs: 1000, finalDrainTimeoutMs: 20, fetch: async () => {
+    requests++;
+    return new Response(new ReadableStream<Uint8Array>({ start(controller) { body = controller; } }), { headers: { "content-type": "application/json" } });
+  } });
+  const zero = frame(0); session.push(zero, result); await until(() => requests === 1);
+  await expect(session.finish(result)).rejects.toThrow("Live final drain exceeded its 20 ms limit");
+  expect(zero.liveAnalysis?.state).toBe("failed");
+  const count = updates;
+  body.enqueue(new TextEncoder().encode(JSON.stringify({ model: "test", answers: { frame_state: { type: "choice", choice: "blank" }, blank_confidence: { type: "noul", noul: 0.99 } } })));
+  body.close(); await Bun.sleep(15);
+  expect(zero.assessment).toBeUndefined();
+  expect(zero.labels).toEqual([]);
+  expect(updates).toBe(count);
+  await session.cancel();
+});
+
+test("a whole model workflow timeout stops further provider work", async () => {
+  const api = provider(), result = capture();
+  const session = createLiveAnalyzer(config, directory, undefined, { apiKey: "test", fetch: api.fetch, workflowTimeoutMs: 20, finalDrainTimeoutMs: 1000 });
+  const zero = frame(0); session.push(zero, result);
+  await until(() => zero.liveAnalysis?.state === "failed");
+  await expect(session.finish(result)).rejects.toThrow("Live model workflow exceeded its 20 ms limit");
+  expect(api.calls).toHaveLength(1);
+  expect(api.calls[0].signal?.aborted).toBe(true);
+  api.answer(0); await session.cancel();
+});
+
+test("an internally retained score cannot revive a target omitted from the latest model batch", async () => {
+  const base: Region[] = ["a", "b", "c"].map((id, index) => ({ id, name: id, type: "dom", kind: "control", tag: "button", bbox: { x: 20 + index * 110, y: 20, width: 50, height: 30 } }));
+  const extra: Region[] = Array.from({ length: 12 }, (_, index) => ({ id: `new${index}`, name: `new${index}`, type: "dom", kind: "control", tag: "button", bbox: { x: 20 + index % 5 * 90, y: 90 + Math.floor(index / 5) * 65, width: 80, height: 50 } }));
+  const frames: SampleFrame[] = [];
+  for (let index = 0; index < 4; index++) {
+    const regions = index === 2 ? base.slice(0, 2) : index === 3 ? [...base, ...extra] : base;
+    const pixels = new Uint8Array(480 * 320 * 3).fill(255);
+    for (const region of regions) for (let y = region.bbox.y; y < region.bbox.y + region.bbox.height; y++) for (let x = region.bbox.x; x < region.bbox.x + region.bbox.width; x++) pixels.fill(0, (y * 480 + x) * 3, (y * 480 + x) * 3 + 3);
+    const screenshot = `incumbent-${index}.png`;
+    await sharp(pixels, { raw: { width: 480, height: 320, channels: 3 } }).png().toFile(join(directory, screenshot));
+    frames.push({ ...frame(index), screenshot, width: 480, height: 320, regions: structuredClone(regions) });
+  }
+  const api = provider(), result = { ...capture(), viewport: { width: 480, height: 320 } };
+  const session = createLiveAnalyzer({ ...config, topN: 3 }, directory, undefined, { apiKey: "test", fetch: api.fetch, refineLimit: 0 });
+  const score = (name: string) => ({ a: 3.9, b: 3.8, c: 3.7 }[name] ?? 0);
+  session.push(frames[0], result); await until(() => api.calls.length === 1); api.answer(0, score);
+  await until(() => frames[0].liveAnalysis?.state === "complete");
+  session.push(frames[1], result); await until(() => api.calls.length === 2);
+  session.push(frames[2], result); session.push(frames[3], result); await until(() => !!frames[3].diffResolution);
+  api.answer(1, score); await until(() => api.calls.length === 3);
+  expect(api.calls[2].body.state.candidates?.some(item => item.name === "c")).toBe(false);
+  expect(frames[3].labels.some(label => label.regionId === "c")).toBe(false);
+  const finished = session.finish(result); api.answer(2, 0); await finished;
+  expect(frames[3].labels.some(label => label.regionId === "c")).toBe(false);
 });

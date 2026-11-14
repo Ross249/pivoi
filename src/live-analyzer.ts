@@ -11,6 +11,10 @@ import { detectChanges, readRaster, type Raster } from "./visual-diff";
 
 type Prepared = { raster: Raster } | { error: Error };
 interface Job { frame: SampleFrame; ready: Promise<Prepared>; settle: (value: Prepared) => void }
+export interface LiveAnalyzerOptions extends JevOptions {
+  workflowTimeoutMs?: number;
+  finalDrainTimeoutMs?: number;
+}
 export interface LiveAnalyzer {
   push(frame: SampleFrame, capture: CaptureResult): void;
   finish(capture: CaptureResult): Promise<AttentionReport>;
@@ -19,7 +23,7 @@ export interface LiveAnalyzer {
 
 /** Local observations never wait for the provider. The model lane preserves
  * the first sample, then has only one request workflow and one latest slot. */
-export function createLiveAnalyzer(config: AuditConfig, directory: string, onUpdate: (report: AttentionReport) => void = () => {}, options: JevOptions = {}): LiveAnalyzer {
+export function createLiveAnalyzer(config: AuditConfig, directory: string, onUpdate: (report: AttentionReport) => void = () => {}, options: LiveAnalyzerOptions = {}): LiveAnalyzer {
   if (config.analyzer === "jev" && !(options.apiKey ?? process.env.JEV_API_KEY)) throw new Error("JEV_API_KEY is required for Jev analysis.");
   const tracker = new TemporalAttention(), controller = new AbortController();
   const seen = new Set<string>(), processed = new Set<string>(), models = new Set<string>(), warnings = new Set<string>();
@@ -29,6 +33,7 @@ export function createLiveAnalyzer(config: AuditConfig, directory: string, onUpd
   let previousModel: { frame: SampleFrame; raster: Raster } | undefined;
   let localTail = Promise.resolve(), running: Promise<void> | undefined, pending: Job | undefined, active: Job | undefined;
   let firstId: string | undefined, failure: Error | undefined, closed = false, cancelled = false, finished = false;
+  const stopped = () => cancelled || !!failure || controller.signal.aborted;
   const error = (value: unknown) => value instanceof Error ? value : new Error("Live attention analysis failed.");
   const syncEvents = () => {
     if (capture) {
@@ -73,6 +78,17 @@ export function createLiveAnalyzer(config: AuditConfig, directory: string, onUpd
       cause => { signal.removeEventListener("abort", stop); reject(cause); },
     );
   });
+  const bounded = async <T>(work: () => Promise<T>, milliseconds: number, name: string): Promise<T> => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      return await Promise.race([abortable(work), new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(() => {
+          const problem = new Error(`${name} exceeded its ${milliseconds} ms limit.`);
+          fail(problem, active?.frame); controller.abort(); reject(problem);
+        }, Math.max(1, milliseconds));
+      })]);
+    } finally { clearTimeout(timer); }
+  };
   const modelOptions = (frame: SampleFrame): JevOptions => ({ ...options, refineLimit: options.refineLimit ?? config.topN,
     fetch: (url, init) => abortable(async () => {
       frame.liveAnalysis!.requestStartedAtEpochMs ??= Date.now();
@@ -86,11 +102,13 @@ export function createLiveAnalyzer(config: AuditConfig, directory: string, onUpd
   const holdOn = (frame: SampleFrame, raster: Raster) => {
     if (!measured || !visibleIds.size || frame.timestampMs <= measured.frame.timestampMs) { frame.labels = []; frame.analysis = "skipped"; return; }
     frame.labels = trackLabels({ ...measured.frame, labels: measured.frame.labels.filter(label => visibleIds.has(label.regionId)) }, frame, measured.raster, raster).slice(0, config.topN);
-    visibleIds = new Set(frame.labels.map(label => label.regionId));
+    const nextVisible = new Set(frame.labels.map(label => label.regionId));
+    tracker.invalidateActive([...visibleIds].filter(id => !nextVisible.has(id)));
+    visibleIds = nextVisible;
     frame.analysis = frame.labels.length ? "tracked" : "skipped";
   };
   const publish = async (source: SampleFrame, raster: Raster, labels: AttentionLabel[]) => {
-    if (cancelled) return;
+    if (stopped()) return;
     const target = capture!.frames.find(frame => frame.id === source.id)!;
     source.labels = tracker.rank(labels, config.topN);
     for (const region of tracker.activeRegions()) if (!source.regions.some(item => item.id === region.id)) source.regions.push(region);
@@ -104,7 +122,7 @@ export function createLiveAnalyzer(config: AuditConfig, directory: string, onUpd
       if (!processed.has(frame.id) || frame.timestampMs <= source.timestampMs) continue;
       const current = previousLocal?.frame.id === frame.id ? previousLocal.raster
         : visibleIds.size ? await readRaster(join(directory, frame.screenshot), frame) : undefined;
-      if (cancelled) return;
+      if (stopped()) return;
       if (current) holdOn(frame, current);
       else { frame.labels = []; frame.analysis = "skipped"; }
     }
@@ -125,13 +143,16 @@ export function createLiveAnalyzer(config: AuditConfig, directory: string, onUpd
     let labels: AttentionLabel[];
     if (config.analyzer === "jev" && candidates.length) {
       const result = await scoreWithJev(working, candidates, previousModel?.frame, directory, modelOptions(source));
+      if (stopped()) return;
       labels = result.labels; models.add(result.model); result.warnings.forEach(warning => warnings.add(warning));
     } else if (config.analyzer === "jev") {
       working.assessment = await assessFrameWithJev(working, directory, modelOptions(source));
+      if (stopped()) return;
       models.add(working.assessment.model); labels = [];
     } else labels = heuristicLabels(sampled, candidates, raster);
-    if (cancelled) return;
+    if (stopped()) return;
     await enqueueLocal(() => publish(working, raster, labels));
+    if (stopped()) return;
     previousModel = { frame: working, raster };
   };
   const pump = () => {
@@ -151,7 +172,8 @@ export function createLiveAnalyzer(config: AuditConfig, directory: string, onUpd
           job = pending; pending = undefined;
           continue;
         }
-        try { await processModel(job, prepared.raster); } catch (cause) { fail(cause, job.frame); }
+        const current = job;
+        try { await bounded(() => processModel(current, prepared.raster), options.workflowTimeoutMs ?? 60_000, "Live model workflow"); } catch (cause) { fail(cause, job.frame); }
         active = undefined;
         job = pending; pending = undefined;
       }
@@ -160,6 +182,7 @@ export function createLiveAnalyzer(config: AuditConfig, directory: string, onUpd
   };
 
   const push = (frame: SampleFrame, liveCapture: CaptureResult) => {
+    if (failure && !closed && !cancelled) throw failure;
     if (closed || cancelled || seen.has(frame.id)) return;
     capture = liveCapture;
     if (!capture.frames.some(item => item.id === frame.id)) capture.frames.push(frame);
@@ -170,13 +193,15 @@ export function createLiveAnalyzer(config: AuditConfig, directory: string, onUpd
     const job: Job = { frame, ready: prepared, settle: ready };
     enqueueLocal(async () => {
       try {
+        if (stopped()) { ready({ error: failure ?? new Error("Live analysis cancelled.") }); return; }
         const raster = await readRaster(join(directory, frame.screenshot), frame);
-        if (cancelled) { ready({ raster }); return; }
+        if (stopped()) { ready({ error: failure ?? new Error("Live analysis cancelled.") }); return; }
         const changes = previousLocal ? detectChanges(previousLocal.raster, raster, previousLocal.frame.changes) : { fraction: 0, regions: [] };
         frame.visualChange = changes.fraction;
         frame.changes = changes.regions.map(change => ({ ...change, domSource: domSourceMatch(resolveDomSource(frame, change)) }));
         frame.diffResolution = { width: raster.width, height: raster.height };
-        frame.eventIds = frame.eventIds.filter(id => id !== `visual-change-${frame.id}`);
+        const previousTime = previousLocal?.frame.timestampMs ?? -Infinity;
+        frame.eventIds = capture!.events.filter(event => event.timestampMs > previousTime && event.timestampMs <= frame.timestampMs).map(event => event.id);
         if (changes.regions.length) {
           const id = `visual-change-${frame.id}`;
           visualEvents.set(id, { id, type: "visual-change", timestampMs: frame.timestampMs, value: changes.fraction, regionIds: changes.regions.map(region => region.id), detail: `${changes.regions.length} local visual changes` });
@@ -200,16 +225,20 @@ export function createLiveAnalyzer(config: AuditConfig, directory: string, onUpd
         if (failure) throw failure;
         return report();
       }
-      if (!closed && finalCapture.frames.length) push(finalCapture.frames.at(-1)!, finalCapture);
+      if (!closed && !failure && finalCapture.frames.length) push(finalCapture.frames.at(-1)!, finalCapture);
       capture = finalCapture; closed = true;
       // Publishing a model result can append local tracking work, and local
       // completion can start the pending model. Drain both lanes to stability.
-      for (;;) {
-        const local = localTail; await local;
-        if (running) await running;
-        if (local === localTail && !running && !pending) break;
-      }
-      finished = true;
+      try {
+        await bounded(async () => {
+          for (;;) {
+            const local = localTail; await local;
+            if (running) await running;
+            if (local === localTail && !running && !pending) break;
+          }
+        }, options.finalDrainTimeoutMs ?? 60_000, "Live final drain");
+      } catch (cause) { failure ??= error(cause); }
+      finally { finished = true; }
       if (cancelled) throw new Error("Live analysis cancelled.");
       if (failure) throw failure;
       return report();
