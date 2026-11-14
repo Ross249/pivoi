@@ -95,6 +95,11 @@ export interface SampleFrame {
    * only for adjacent, no-idle capture. No new precheck evaluation is implied. */
   domBeforeReusedFromFrameId?: string;
   domTimestampMs?: number;
+  /** Distinguishes a completed empty bracket from missing evidence. Only a
+   * timed-out postcheck with a valid precheck preserves its document identity. */
+  domObservation?: { status: "complete"; documentTimeOrigin?: number }
+    | { status: "unavailable"; reason: "postcheck-timeout"; documentTimeOrigin: number; beforeTimestampMs: number }
+    | { status: "unavailable"; reason: "precheck-recovery" | "context-lost" | "observer-missing" | "document-changed" | "precheck-expired" };
   labels: AttentionLabel[];
   /** Actual bounded model batch, including scored candidates outside Top N. */
   scoreMeasurements?: AttentionLabel[];

@@ -109,6 +109,7 @@ describe("adjacent DOM observations", () => {
     expect(capture.frames[2].regions).toEqual([]);
     expect(capture.frames[2].domSources).toBeUndefined();
     expect(capture.frames[2].domBeforeReusedFromFrameId).toBeUndefined();
+    expect(capture.frames[2].domObservation).toEqual({ status: "unavailable", reason: "document-changed" });
     expect(capture.frames[3].domBeforeReusedFromFrameId).toBeUndefined();
     expect(capture.frames[3].regions.some(region => region.selector === "#stable")).toBe(true);
     expect(snapshots).toBe(5);
@@ -129,6 +130,7 @@ describe("adjacent DOM observations", () => {
       snapshot: async index => { if (index === 3) throw new Error("Execution context was destroyed."); },
     });
     expect(capture.frames[2].regions).toEqual([]);
+    expect(capture.frames[2].domObservation).toEqual({ status: "unavailable", reason: "context-lost" });
     expect(capture.frames[2].domBeforeReusedFromFrameId).toBeUndefined();
     expect(capture.frames[3].domBeforeReusedFromFrameId).toBeUndefined();
     expect(capture.frames[3].regions.some(region => region.selector === "#stable")).toBe(true);

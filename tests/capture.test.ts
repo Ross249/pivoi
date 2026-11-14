@@ -50,6 +50,7 @@ describe("fresh browser capture", () => {
     expect(result.frames.length).toBeGreaterThanOrEqual(5);
     expect(result.frames[0].timestampMs).toBe(0);
     expect(result.frames[0].regions).toEqual([]);
+    expect(result.frames[0].domObservation).toBeUndefined();
     expect(result.readyReached).toBe(false);
     expect(result.durationMs).toBeGreaterThanOrEqual(config.durationMs);
     expect(result.durationMs).toBeLessThan(config.durationMs + 3000);
@@ -60,6 +61,7 @@ describe("fresh browser capture", () => {
     expect(new Set(headings.filter(region => region.id === headings[0].id).map(region => region.capture?.visualSignature)).size).toBe(2);
     expect(headings.every(region => /^[0-9a-f]{8}$/.test(region.capture?.visualSignature ?? ""))).toBe(true);
     expect(result.frames.slice(1).every(frame => typeof frame.domTimestampMs === "number" && frame.domTimestampMs >= frame.timestampMs)).toBe(true);
+    expect(result.frames.slice(1).every(frame => frame.domObservation?.status === "complete" && Number.isFinite(frame.domObservation.documentTimeOrigin))).toBe(true);
     expect(result.events.some(event => event.type === "fcp")).toBe(true);
     expect(result.events.some(event => event.type === "layout-shift" && (event.value ?? 0) > 0)).toBe(true);
     expect(result.events.some(event => event.type === "mutation")).toBe(true);
@@ -327,6 +329,7 @@ describe("fresh browser capture", () => {
     const pixel = await sharp(join(output, first.screenshot)).extract({ left: 48, top: 240, width: 1, height: 1 }).removeAlpha().raw().toBuffer();
     expect([...pixel]).toEqual([12, 34, 210]);
     expect(first.regions.some(region => region.selector === "#first-heading")).toBe(false);
+    expect(first.domObservation?.status).toBe("complete");
     expect(first.domSources?.some(source => source.selector === "#painted")).toBe(false);
     expect(result.frames.at(-1)!.regions.some(region => region.selector === "#first-heading")).toBe(true);
     expect(result.frames.at(-1)!.domSources?.some(source => source.selector === "#painted")).toBe(true);
@@ -441,6 +444,7 @@ describe("fresh browser capture", () => {
     const recovery = result.frames[1];
     expect(recovery.regions).toEqual([]); expect(recovery.domSources).toBeUndefined();
     expect(recovery.domBeforeTimestampMs).toBeUndefined(); expect(recovery.domTimestampMs).toBeUndefined();
+    expect(recovery.domObservation).toEqual({ status: "unavailable", reason: "precheck-recovery" });
     expect([...await sharp(join(output, recovery.screenshot)).extract({ left: 400, top: 400, width: 1, height: 1 }).removeAlpha().raw().toBuffer()]).toEqual([0, 0, 255]);
     expect(result.durationMs).toBeLessThan(4100);
     expect(result.warnings.some(warning => warning.includes("recovery captured 1 fresh image-only"))).toBe(true);
@@ -511,6 +515,10 @@ describe("fresh browser capture", () => {
     expect(imageOnly.regions).toEqual([]);
     expect(imageOnly.domSources).toBeUndefined();
     expect(imageOnly.domTimestampMs).toBeUndefined();
+    expect(imageOnly.domObservation).toMatchObject({ status: "unavailable", reason: "postcheck-timeout" });
+    if (imageOnly.domObservation?.status !== "unavailable" || imageOnly.domObservation.reason !== "postcheck-timeout") throw new Error("Expected explicit postcheck timeout evidence");
+    expect(Number.isFinite(imageOnly.domObservation.documentTimeOrigin)).toBe(true);
+    expect(imageOnly.domObservation.beforeTimestampMs).toBeLessThan(imageOnly.timestampMs);
     const pixel = await sharp(join(output, imageOnly.screenshot)).extract({ left: 400, top: 400, width: 1, height: 1 }).removeAlpha().raw().toBuffer();
     expect([...pixel]).toEqual([255, 0, 0]);
     expect(result.frames.at(-1)!.regions.some(region => region.name === "After stall")).toBe(true);
