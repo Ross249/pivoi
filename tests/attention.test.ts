@@ -441,8 +441,8 @@ test("coverage falls back to ordinary priority when boundaries lack matching ver
   expect(result.at(-1)?.score).toBe(0.6);
 });
 
-test("verified localization does not change ordinary Top 1/2 ranking or bypass the coverage score floor", () => {
-  for (const [topN, score] of [[1, 0.55], [2, 0.55], [3, 0.49]]) {
+test("verified localization leaves Top 1/2 unchanged and zero scores ineligible for coverage", () => {
+  for (const [topN, score] of [[1, 0.45], [2, 0.45], [3, 0]]) {
     const tracker = new TemporalAttention(), items = coverageScene();
     tracker.observe(frame(0, items), items, raster(), []);
     const labels = coverageLabels(items, score);
@@ -567,4 +567,36 @@ test("verified coverage replaces an ordinary unverified color while retaining se
   expect(selected.map(item => item.regionId)).toEqual(["heading", "verified-gradient", "news"]);
   expect(selected.find(item => item.regionId === "verified-gradient")?.attention?.selection).toBe("feature-coverage");
   expect(selected.find(item => item.regionId === "verified-gradient")?.score).toBe(0.55);
+});
+
+
+test("a verified low-prominence boundary wins coverage over a stronger unrefined candidate", () => {
+  for (const method of ["jev-box", "jev-tile"] as const) {
+    const tracker = new TemporalAttention(), items = coverageScene();
+    const verified: Region = { ...items[3], id: "verified-left", bbox: { x: 50, y: 30, width: 6, height: 30 } };
+    const all = [...items, verified];
+    tracker.observe(frame(0, all), all, raster(), []);
+    const source: AttentionLabel = { ...label(verified, 0.45), localization: method,
+      boundaryVerification: { method, model: "jev-1.14.0", presence: 0.83, contrast: 30 } };
+    const selected = tracker.rank([...coverageLabels(items, 0.56), source], 3);
+    expect(selected).toHaveLength(3);
+    expect(selected.map(item => item.regionId)).toEqual(["heading", "news", "verified-left"]);
+    expect(selected[2].score).toBe(0.45);
+    expect(selected[2].attention?.score).toBe(0.45);
+    expect(selected[2].attention?.selection).toBe("feature-coverage");
+    expect(selected[2].boundaryVerification?.presence).toBe(0.83);
+  }
+});
+
+test("zero-score verification cannot displace an eligible unrefined coverage candidate", () => {
+  const tracker = new TemporalAttention(), items = coverageScene();
+  const verified: Region = { ...items[3], id: "zero-verified", bbox: { x: 50, y: 30, width: 6, height: 30 } };
+  const all = [...items, verified];
+  tracker.observe(frame(0, all), all, raster(), []);
+  const source: AttentionLabel = { ...label(verified, 0), localization: "jev-tile",
+    boundaryVerification: { method: "jev-tile", model: "jev-1.14.0", presence: 0.99, contrast: 50 } };
+  const selected = tracker.rank([...coverageLabels(items, 0.56), source], 3);
+  expect(selected.map(item => item.regionId)).toEqual(["heading", "news", "gradient"]);
+  expect(selected[2].score).toBe(0.56);
+  expect(selected[2].attention?.selection).toBe("feature-coverage");
 });
