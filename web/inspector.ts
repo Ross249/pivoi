@@ -112,7 +112,7 @@ export function createInspector(root: HTMLElement, device: Device, toast: (messa
       return;
     }
     if (!audit.capture?.frames.length) { showState("No captured frames"); return; }
-    if (changed || (followLive && (running || completed))) frameIndex = audit.capture.frames.length - 1;
+    if (changed || (followLive && (running || completed))) frameIndex = latestReadyIndex();
     frameIndex = Math.min(frameIndex, audit.capture.frames.length - 1);
     root.setAttribute("aria-busy", String(running));
     $("panel-state").hidden = true;
@@ -181,9 +181,18 @@ export function createInspector(root: HTMLElement, device: Device, toast: (messa
     selectFrame(frameIndex);
   }
 
+  function latestReadyIndex(): number {
+    const frames = current?.capture?.frames ?? [];
+    if (current?.status === "complete") return Math.max(0, frames.length - 1);
+    // A saved screenshot arrives before its local visibility check. Keep the
+    // previous pixels and labels together until the new pair is ready.
+    for (let index = frames.length - 1; index >= 0; index--) if (frames[index].diffResolution) return index;
+    return 0;
+  }
+
   function inspectFrame(index: number): void {
     stopPlayback();
-    followLive = index >= (current?.capture?.frames.length ?? 1) - 1;
+    followLive = false;
     $<HTMLButtonElement>("follow-live").disabled = followLive;
     $("follow-live").textContent = followLive ? "Following latest" : "Follow latest";
     selectFrame(index);
@@ -204,7 +213,8 @@ export function createInspector(root: HTMLElement, device: Device, toast: (messa
     if (live) {
       const request = live.requestStartedAtEpochMs !== undefined && epoch !== undefined ? `Jev sent at +${seconds(live.requestStartedAtEpochMs - epoch)}` : "";
       const completed = live.completedAtEpochMs !== undefined && epoch !== undefined ? `result at +${seconds(live.completedAtEpochMs - epoch)}` : "complete";
-      $("sample-status").textContent = live.state === "complete" ? [request || "Local analysis", completed].join(" · ")
+      $("sample-status").textContent = !frame.diffResolution ? "Preparing this sample · checking visible focus"
+        : live.state === "complete" ? [request || "Local analysis", completed].join(" · ")
         : live.state === "coalesced" ? "Not model-scored · a newer sample was selected"
         : live.state === "failed" ? "This sample's analysis failed"
         : live.state === "analyzing" ? [request, "Analyzing · visible earlier focus retained"].filter(Boolean).join(" · ")
@@ -559,7 +569,12 @@ export function createInspector(root: HTMLElement, device: Device, toast: (messa
     $("play").title = "Pause frames";
     playNext();
   });
-  $("follow-live").addEventListener("click", () => { inspectFrame((current?.capture?.frames.length ?? 1) - 1); });
+  $("follow-live").addEventListener("click", () => {
+    stopPlayback(); followLive = true;
+    $<HTMLButtonElement>("follow-live").disabled = true;
+    $("follow-live").textContent = "Following latest";
+    selectFrame(latestReadyIndex());
+  });
   for (const id of ["show-labels", "show-human"]) $(id).addEventListener("change", () => { if (current?.capture?.frames[frameIndex]) renderOverlay(current.capture.frames[frameIndex]); });
   $("annotate").addEventListener("click", () => { toggleAnnotation(!annotating); });
   root.addEventListener("keydown", event => {
