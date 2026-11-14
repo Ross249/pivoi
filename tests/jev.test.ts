@@ -239,11 +239,52 @@ test("gradient candidates retain detail evidence and refine color rather than ty
       ]));
       return Response.json({ model: "jev-1.14.0", answers });
     }
+    if (body.questions.boundary_tile_0) return Response.json({ model: "jev-1.14.0", answers: { boundary_tile_0: { type: "choice", choice: "none", confidence: 1 } } });
     expect(body.state.crops[0].bounds).toEqual(candidates[4].bbox);
     expect(body.questions.box_0.instructions).toContain("do not substitute text edges");
     expect(body.questions.visible_0.instructions).toContain("grain alone do not qualify");
     return Response.json({ model: "jev-1.14.0", answers: { box_0: { type: "box", box: { left: 0.1, right: 0.7, top: 0.1, bottom: 0.7 }, confidence: 0.8 }, visible_0: { type: "noul", noul: 0.2 } } });
   } });
-  expect(calls).toBe(2);
+  expect(calls).toBe(3);
   expect(result.labels[4]).toMatchObject({ score: 2, localization: "candidate", bbox: candidates[4].bbox });
+});
+
+test("model-selected boundary tiles require independent presence and coherent color pixels", async () => {
+  const data = new Uint8Array(800 * 600 * 3);
+  for (let y = 0; y < 600; y++) for (let x = 0; x < 800; x++) {
+    const t = Math.max(0, Math.min(64, x - 200));
+    data.set([220 - t * 2, 70 + t * 2, 210], (y * 800 + x) * 3);
+  }
+  await sharp(data, { raw: { width: 800, height: 600, channels: 3 } }).png().toFile(join(directory, "gradient.png"));
+  const boundary: Region = { id: "boundary", type: "visual-region", kind: "color-boundary", name: "Color transition", bbox: { x: 200, y: 100, width: 64, height: 64 } };
+  for (const [presence, screenshot, expected] of [[0.9, "gradient.png", "jev-tile"], [0.79, "gradient.png", "candidate"], [0.99, "f1.png", "candidate"]] as const) {
+    let calls = 0;
+    const result = await scoreWithJev({ ...frame, screenshot }, [boundary], undefined, directory, { apiKey: "test", refineLimit: 1, fetch: async (_url, init) => {
+      calls++;
+      const body = JSON.parse(String(init.body));
+      if (body.questions.score_0) return Response.json(response());
+      if (body.questions.box_0) return Response.json({model:"jev-1.14.0",answers:{box_0:{type:"box",box:{left:.2,right:.8,top:.2,bottom:.8},confidence:.2},visible_0:{type:"noul",noul:.96}}});
+      if (body.questions.boundary_tile_0) {
+        expect(body.questions.boundary_tile_0.criteria.none).toBeDefined();
+        expect(Object.keys(body.questions.boundary_tile_0.criteria)).toHaveLength(10);
+        return Response.json({model:"jev-1.14.0",answers:{boundary_tile_0:{type:"choice",choice:"tile_1_1",confidence:.23,probabilities:{none:.01,tile_1_1:.31}}}});
+      }
+      expect(body.questions.boundary_present_0.instructions).toContain("central area");
+      return Response.json({model:"jev-1.14.0",answers:{boundary_present_0:{type:"noul",noul:presence}}});
+    } });
+    const label = result.labels[0];
+    expect(calls).toBe(4);
+    expect(label.localization).toBe(expected);
+    expect(label.score).toBe(3.2);
+    expect(label.candidateBbox).toEqual(boundary.bbox);
+    if (expected === "jev-tile") {
+      expect(label.bbox).toEqual({x:212,y:112,width:40,height:40});
+      expect(label.localizationConfidence).toBe(.23);
+      expect(label.boundaryVerification).toMatchObject({method:"jev-tile",presence:.9,choiceConfidence:.23,choiceProbability:.31});
+      expect(label.boundaryVerification!.contrast).toBeGreaterThan(12);
+    } else {
+      expect(label.bbox).toEqual(boundary.bbox);
+      expect(label.boundaryVerification).toBeUndefined();
+    }
+  }
 });

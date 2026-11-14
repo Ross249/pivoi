@@ -90,7 +90,7 @@ export function trackLabels(measured: SampleFrame, frame: SampleFrame, before: R
       if (!hasFeature(before, oldContext) || !sameFeature(before, after, oldContext, context, true)) continue;
     }
     if (old.type === "visual-region" && !sameFeature(before, after, label.bbox, bbox, old.kind === "pixel-change")) continue;
-    const staleRefinement = old.type === "dom" && label.localization === "jev-box"
+    const staleRefinement = old.type === "dom" && (label.localization === "jev-box" || label.localization === "jev-tile")
       && ((old.capture && current.capture && old.capture.visualSignature !== current.capture.visualSignature)
         || !sameFeature(before, after, label.bbox, bbox, false));
     if (staleRefinement) bbox = { ...candidateBbox };
@@ -98,7 +98,7 @@ export function trackLabels(measured: SampleFrame, frame: SampleFrame, before: R
     const next: AttentionLabel = { ...label, frameId: frame.id, bbox, candidateBbox, tracking,
       attention: { score: label.score, decay: 1, unchangedMs: (label.attention?.unchangedMs ?? 0) + frame.timestampMs - measured.timestampMs, evidence: [],
         ...(label.attention?.selection ? { selection: label.attention.selection } : {}) } };
-    if (staleRefinement) { next.localization = "candidate"; delete next.localizationConfidence; }
+    if (staleRefinement) { next.localization = "candidate"; delete next.localizationConfidence; delete next.boundaryVerification; }
     if (current.type === "visual-region" && !frame.regions.some(region => region.id === current!.id)) {
       frame.regions.push({ ...current, domSource: domSourceMatch(resolveDomSource(frame, current)) });
     }

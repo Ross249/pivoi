@@ -5,7 +5,7 @@ import { renderDiagnosticSources } from "./diagnostic-source";
 
 const focusScore = (label: AttentionLabel) => label.attention?.score ?? label.score;
 function focusSummary(label: AttentionLabel): string {
-  const prominence = label.localization === "jev-box" ? "candidate prominence" : "prominence";
+  const prominence = label.localization === "jev-box" || label.localization === "jev-tile" ? "candidate prominence" : "prominence";
   const measured = label.tracking ? ` · held from ${seconds(label.tracking.sourceTimestampMs)}` : "";
   if (!label.attention) return `${label.score.toFixed(1)}/4 ${prominence}${measured}`;
   const evidence = label.attention.evidence.map(value => ({
@@ -13,7 +13,8 @@ function focusSummary(label: AttentionLabel): string {
     displacement: "moved", "layout-shift": "layout shift", animation: "visible animation",
   })[value]).join(", ");
   const coverage = label.attention.selection === "feature-coverage" ? " · included for color-feature coverage" : "";
-  return `Active ${label.attention.score.toFixed(1)}/4 · ${prominence} ${label.score.toFixed(1)}/4${measured}${coverage} · ${evidence || (label.tracking ? "not rescored" : `unchanged ${seconds(label.attention.unchangedMs)}`)}`;
+  const localized = label.localization === "jev-tile" ? ` · Jev-selected tile${label.boundaryVerification ? ` · boundary presence ${Math.round(label.boundaryVerification.presence * 100)}%` : ""}${label.localizationConfidence !== undefined ? ` · tile-choice confidence ${Math.round(label.localizationConfidence * 100)}%` : ""}` : label.localization === "jev-box" ? " · Jev Box" : "";
+  return `Active ${label.attention.score.toFixed(1)}/4 · ${prominence} ${label.score.toFixed(1)}/4${measured}${coverage}${localized} · ${evidence || (label.tracking ? "not rescored" : `unchanged ${seconds(label.attention.unchangedMs)}`)}`;
 }
 export function createInspector(root: HTMLElement, device: Device, toast: (message: string) => void) {
   const $ = <T extends HTMLElement>(role: string): T => {
@@ -244,6 +245,7 @@ export function createInspector(root: HTMLElement, device: Device, toast: (messa
       score.title = label.tracking ? `Prominence measured at ${seconds(label.tracking.sourceTimestampMs)}; held in this frame` : "Experimental prominence";
       button.append(element("span", "rank-dot", String(index + 1)), name, score);
       if (label.tracking || label.attention?.selection) button.append(element("span", "label-tracking", [label.tracking ? "Held" : "", label.attention?.selection === "feature-coverage" ? "Color feature" : ""].filter(Boolean).join(" · ")));
+      if (label.localization === "jev-tile") button.append(element("span", "label-tracking", "Jev-selected boundary"));
       if (selected) {
         button.append(element("span", "label-reason", `${focusSummary(label)} · ${label.reason}`));
         if (region?.selector) button.append(element("span", "label-selector", region.selector));
@@ -251,7 +253,14 @@ export function createInspector(root: HTMLElement, device: Device, toast: (messa
       button.addEventListener("click", () => { selectRegion(label.regionId, frame); });
       labels.append(button);
     }
-    if (!frame.labels.length) labels.append(emptyState(frame.analysis === "skipped" ? "No earlier visible focus target to track" : "No focus regions"));
+    if (!frame.labels.length) {
+      const assessment = frame.assessment;
+      const message = assessment ? `${assessment.state === "blank" ? "Jev assessed a blank screen" : assessment.state === "content" ? "Jev sees content; no localized focus target" : "Jev is uncertain whether this screen is blank"} · ${Math.round(assessment.blankConfidence * 100)}% blank confidence`
+        : frame.analysis === "skipped" ? "No earlier visible focus target to track" : "No focus regions";
+      const empty = emptyState(message);
+      if (assessment) { empty.textContent = message; empty.dataset.assessment = assessment.state; empty.title = `${assessment.model} · screenshot assessed at ${seconds(frame.timestampMs)}`; }
+      labels.append(empty);
+    }
     $("frame-changes").replaceChildren(...changes.map((change, index) => {
       const button = element("button", "change-item");
       button.type = "button";
@@ -293,11 +302,11 @@ export function createInspector(root: HTMLElement, device: Device, toast: (messa
         box.type = "button";
         box.style.setProperty("--label-color", color(label.regionId));
         box.classList.toggle("selected", selectedRegion === label.regionId);
-        box.classList.toggle("candidate-box", label.localization !== "jev-box");
+        box.classList.toggle("candidate-box", label.localization !== "jev-box" && label.localization !== "jev-tile");
         // Keep the numbered badge from covering an entire tiny visual target.
         box.classList.toggle("small-focus-box", label.type === "visual-region" && Math.min(label.bbox.width, label.bbox.height) <= 32);
         box.classList.toggle("badge-before", label.bbox.x + label.bbox.width > frame.width - 80);
-        box.title = `${label.name} · ${focusSummary(label)} · ${label.reason} · ${label.source}${label.localization === "jev-box" ? " · localized" : " · candidate region"}`;
+        box.title = `${label.name} · ${focusSummary(label)} · ${label.reason} · ${label.source}${label.localization === "jev-box" ? " · Box localized" : label.localization === "jev-tile" ? " · model-selected tile" : " · candidate region"}`;
         if (label.attention) box.style.setProperty("--focus-opacity", String(0.35 + 0.65 * label.attention.decay));
         box.setAttribute("aria-label", box.title);
         box.append(element("span", "label-badge", String(index + 1)));
