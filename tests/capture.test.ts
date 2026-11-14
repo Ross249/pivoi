@@ -75,6 +75,75 @@ describe("fresh browser capture", () => {
     expect(await Bun.file(join(path, result.frames[0].screenshot)).arrayBuffer()).not.toEqual(await Bun.file(join(path, last.screenshot)).arrayBuffer());
   }, 15_000);
 
+  for (const domDelayMs of [80, 300]) test(`500ms capture cadence includes two ${domDelayMs}ms DOM round trips`, async () => {
+    const starts: number[] = [], finishes: number[] = [];
+    let snapshotCount = 0, inFlight = 0, maxInFlight = 0;
+    const result = await capturePage({ ...config, durationMs: 3100, intervalMs: 500 }, join(directory, `cadence-${domDelayMs}`), undefined, {
+      setupContext: async context => {
+        await routeFixture('<button id="stable">Stable capture target</button>').setupContext!(context);
+        const create = context.newCDPSession.bind(context);
+        context.newCDPSession = async page => {
+          const session = await create(page), send = session.send.bind(session);
+          session.send = (async (method: string, params?: { expression?: string }, options?: { timeout?: number }) => {
+            const snapshot = method === "Runtime.evaluate" && params?.expression?.includes("__vaiSnapshot");
+            if (!snapshot && method !== "Page.captureScreenshot") return send(method as never, params as never, options);
+            const before = snapshot && ++snapshotCount % 2 === 1;
+            if (before) starts.push(Date.now());
+            maxInFlight = Math.max(maxInFlight, ++inFlight);
+            try {
+              if (snapshot) await Bun.sleep(domDelayMs);
+              return await send(method as never, params as never, options);
+            } finally {
+              inFlight--;
+              if (snapshot && !before) finishes.push(Date.now());
+            }
+          }) as typeof session.send;
+          return session;
+        };
+      },
+    });
+    const median = (values: number[]) => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)];
+    const intervals = result.frames.slice(2).map((frame, i) => frame.capturedAtEpochMs! - result.frames[i + 1].capturedAtEpochMs!);
+    expect(result.frames[0].timestampMs).toBe(0);
+    expect(intervals.length).toBeGreaterThanOrEqual(3);
+    expect(maxInFlight).toBe(1);
+    expect(result.frames.some(frame => frame.regions.some(region => region.selector === "#stable"))).toBe(true);
+    if (domDelayMs === 80) {
+      expect(median(intervals)).toBeGreaterThan(450);
+      expect(median(intervals)).toBeLessThan(620);
+    } else {
+      // A >600ms sample is already slower than either guard. Start again
+      // immediately after its postcheck, without a new 500ms or 100ms sleep.
+      const idle = starts.slice(1).map((start, i) => start - finishes[i]);
+      expect(median(idle)).toBeLessThan(80);
+      expect(median(intervals)).toBeLessThan(800);
+    }
+  }, 15_000);
+
+  test("frequent browser events keep at least 100ms between fast sample starts", async () => {
+    const starts: number[] = [];
+    let snapshots = 0;
+    await capturePage({ ...config, durationMs: 850, intervalMs: 500 }, join(directory, "event-cadence"), undefined, {
+      setupContext: async context => {
+        await routeFixture('<button>Stable</button><script>setInterval(()=>window.__vaiEvent({type:"mutation",epochMs:Date.now()}),10)</script>').setupContext!(context);
+        const create = context.newCDPSession.bind(context);
+        context.newCDPSession = async page => {
+          const session = await create(page), send = session.send.bind(session);
+          session.send = (async (method: string, params?: { expression?: string }, options?: { timeout?: number }) => {
+            if (method === "Runtime.evaluate" && params?.expression?.includes("__vaiSnapshot")) {
+              if (++snapshots % 2 === 1) starts.push(Date.now());
+              await Bun.sleep(10);
+            }
+            return send(method as never, params as never, options);
+          }) as typeof session.send;
+          return session;
+        };
+      },
+    });
+    expect(starts.length).toBeGreaterThanOrEqual(4);
+    expect(starts.slice(1).every((start, i) => start - starts[i] >= 99)).toBe(true);
+  }, 15_000);
+
   test("emits the saved zero frame before navigation and keeps one live capture object", async () => {
     const output = join(directory, "live-samples");
     let navigationStarted = false, navigationFinished = false, closedAt = 0;

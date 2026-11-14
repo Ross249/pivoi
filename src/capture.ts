@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { chromium, devices, type Browser, type BrowserContext } from "playwright";
 import { installCaptureObserver, type BrowserCaptureEvent, type BrowserSnapshot } from "./capture-observer";
 import { CaptureCommands, CaptureCommandTimeout } from "./capture-command";
+import { CaptureCadence } from "./capture-cadence";
 import { bracketDomSnapshot } from "./dom-bracket";
 import { createHttpFallback } from "./navigation-fallback";
 import { startEgressProxy } from "./egress-proxy";
@@ -177,13 +178,13 @@ export async function capturePage(config: AuditConfig, outputDir: string, onProg
       } finally { initialAttemptActive = false; }
     })().catch(error => { navigationError = error instanceof Error ? error.message : String(error); });
     let readyReached = false;
-    let lastCaptureAt = startedAt;
-    let nextIntervalAt = startedAt + config.intervalMs;
+    const cadence = new CaptureCadence(startedAt, config.intervalMs, minCaptureGapMs);
     const sample = async () => {
       // A timed-out protocol call still runs in Chromium. Wait for its actual
       // completion before issuing another, discarding its late result.
       if (!await commands.idleUntil(deadline)) return;
-      if (recoveringNavigation || page.url().startsWith("chrome-error:")) { lastCaptureAt = Date.now(); return; }
+      if (recoveringNavigation || page.url().startsWith("chrome-error:")) { cadence.defer(Date.now()); return; }
+      cadence.started(Date.now());
       const generation = navigationGeneration;
       const imageOnlyRecovery = recoverWithImage;
       recoverWithImage = false;
@@ -195,11 +196,11 @@ export async function capturePage(config: AuditConfig, outputDir: string, onProg
           domPreTimeouts++;
           recoverWithImage = true;
           warnings.add("A DOM precheck timed out; that sampling attempt was skipped before taking a screenshot. No commands were queued behind its unfinished evaluation.");
-          capture.warnings = [...warnings]; lastCaptureAt = Date.now(); return;
+          capture.warnings = [...warnings]; return;
         }
         if (!lostContext(error)) throw error;
       }
-      if (generation !== navigationGeneration || recoveringNavigation || page.url().startsWith("chrome-error:")) { lastCaptureAt = Date.now(); return; }
+      if (generation !== navigationGeneration || recoveringNavigation || page.url().startsWith("chrome-error:")) return;
       const before = Date.now();
       let image: { data: string };
       try {
@@ -209,20 +210,18 @@ export async function capturePage(config: AuditConfig, outputDir: string, onProg
           screenshotTimeouts++;
           warnings.add("Screenshot sampling timed out; affected samples were skipped without reusing earlier images.");
           capture.warnings = [...warnings];
-          lastCaptureAt = Date.now();
           return;
         }
         // Chromium can temporarily have no compositor surface during a real
         // navigation. Keep the gap explicit instead of duplicating old pixels.
         if (missingSurface(error)) {
           warnings.add("A screenshot was skipped while Chromium's compositor surface was unavailable during navigation.");
-          lastCaptureAt = Date.now();
           return;
         }
         throw error;
       }
       const capturedAtEpochMs = Date.now();
-      if (generation !== navigationGeneration || recoveringNavigation || page.url().startsWith("chrome-error:")) { lastCaptureAt = capturedAtEpochMs; return; }
+      if (generation !== navigationGeneration || recoveringNavigation || page.url().startsWith("chrome-error:")) return;
       const timestampMs = Math.max(1, Math.round((before + capturedAtEpochMs) / 2 - startedAt));
       let imageOnlyTimeout = false;
       let snapshotResult: Awaited<ReturnType<typeof readSnapshot>> | undefined;
@@ -239,7 +238,7 @@ export async function capturePage(config: AuditConfig, outputDir: string, onProg
       // Observer failures are not navigation transients, even though their
       // error message contains the word "target".
       const value = snapshotResult ? snapshotValue(snapshotResult) : undefined;
-      if (generation !== navigationGeneration || recoveringNavigation || page.url().startsWith("chrome-error:")) { lastCaptureAt = Date.now(); return; }
+      if (generation !== navigationGeneration || recoveringNavigation || page.url().startsWith("chrome-error:")) return;
       const afterSnapshot = value?.snapshot;
       const snapshot = bracketDomSnapshot(beforeSnapshot, afterSnapshot);
       const omitted = (afterSnapshot?.regions.length ?? 0) - (snapshot?.regions.length ?? 0);
@@ -252,7 +251,6 @@ export async function capturePage(config: AuditConfig, outputDir: string, onProg
       frames.push(frame);
       if (imageOnlyTimeout) domTimeouts++;
       if (imageOnlyRecovery) domRecoveryFrames++;
-      lastCaptureAt = Date.now();
       if (afterSnapshot?.ready) {
         readyReached = true;
         events.push({ id: nextEventId(), type: "ready", timestampMs: afterSnapshot.epochMs - startedAt, detail: `Explicit ${config.ready.type} condition reached` });
@@ -267,18 +265,18 @@ export async function capturePage(config: AuditConfig, outputDir: string, onProg
       onProgress(`Recorded ${frames.length} frames · ${(timestampMs / 1000).toFixed(1)}s`);
     };
     while (Date.now() < deadline && !readyReached && frames.length < maxFrames) {
-      const delay = Math.max(0, lastCaptureAt + minCaptureGapMs - Date.now(), Math.min(nextIntervalAt - Date.now(), deadline - Date.now()));
+      const delay = cadence.delay(Date.now(), deadline);
       await new Promise<void>(resolve => {
         const timer = setTimeout(() => { wake = undefined; resolve(); }, delay);
         wake = () => {
           // Events can add samples, but cap capture pressure at 10 frames/sec.
-          if (Date.now() - lastCaptureAt < minCaptureGapMs) return;
+          if (!cadence.canWake(Date.now())) return;
           clearTimeout(timer); wake = undefined; resolve();
         };
       });
+      if (Date.now() >= deadline) break;
       if (navigationError && (page.url() === "about:blank" || page.url().startsWith("chrome-error:"))) throw new Error(`Navigation failed: ${navigationError}`);
       await sample();
-      if (Date.now() >= nextIntervalAt) nextIntervalAt = Date.now() + config.intervalMs;
     }
     // Settle the navigation promise before disposing the browser.
     await navigation;
