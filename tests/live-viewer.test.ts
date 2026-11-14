@@ -18,9 +18,10 @@ test("live viewer advances only after local preparation and keeps manual history
   const frame = (index: number, ready: boolean): SampleFrame => ({
     id: `f${index}`, timestampMs: index * 500, screenshot: `f${index}.png`, width: 100, height: 100,
     capturedAtEpochMs: now + index * 500, eventIds: [],
-    regions: [{ id: "target", name: "Measured target", type: "dom", kind: "control", tag: "button", bbox: { x: 10, y: 10, width: 30, height: 30 } }],
-    labels: ready ? [{ frameId: `f${index}`, regionId: "target", name: "Measured target", type: "dom", bbox: { x: 10, y: 10, width: 30, height: 30 }, score: 3, reason: "contrast", source: "jev",
-      ...(index ? { tracking: { mode: "held", sourceFrameId: "f0", sourceTimestampMs: 0 } as const } : {}) }] : [],
+    regions: [{ id: "target", name: "Measured target", ...(index === 5 ? { type: "visual-region", kind: "image-patch" } as const : { type: "dom", kind: "control", tag: "button", selector: "#target" } as const), bbox: { x: 10, y: 10, width: 30, height: 30 } }],
+    labels: ready ? [{ frameId: `f${index}`, regionId: "target", name: "Measured target", type: index === 5 ? "visual-region" : "dom", bbox: { x: 10, y: 10, width: 30, height: 30 }, score: 3, reason: "contrast", source: "jev",
+      ...(index ? { tracking: { mode: "held", sourceFrameId: "f0", sourceTimestampMs: 0,
+        ...(index === 5 ? { domEvidence: "unavailable", pixelReferenceFrameId: "f4" } as const : {}) } as const } : {}) }] : [],
     liveAnalysis: { queuedAtEpochMs: now + index * 500, state: "pending" },
     ...(ready ? { analysis: index ? "tracked" as const : "analyzed" as const, changes: [], visualChange: 0, diffResolution: { width: 100, height: 100 } } : {}),
   });
@@ -111,6 +112,16 @@ test("live viewer advances only after local preparation and keeps manual history
     await panel.locator('[data-role="follow-live"]').click(); await waitForIndex(4);
     prepare(5); await waitForIndex(5);
     expect(await panel.locator(".focus-box").count()).toBe(1);
+    expect(await panel.locator(".label-tracking").textContent()).toBe("Pixels only · DOM unavailable");
+    expect(await panel.locator(".label-tracking").isVisible()).toBe(true);
+    for (const selector of [".label-item", ".focus-box"]) {
+      const title = await panel.locator(selector).getAttribute("aria-label");
+      expect(title).toContain("Pixels only · DOM unavailable");
+      expect(title).toContain("held from 0.00s"); expect(title).toContain("contrast"); expect(title).not.toContain("#target");
+    }
+    await panel.locator(".label-item").click();
+    expect(await panel.locator(".label-reason").textContent()).toContain("Pixels only · DOM unavailable");
+    expect(await panel.locator(".label-selector").count()).toBe(0);
     expect(errors).toEqual([]);
   } finally {
     await browser?.close();
