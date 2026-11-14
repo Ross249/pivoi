@@ -96,6 +96,10 @@ test("live viewer advances only after local preparation and keeps manual history
 
     await panel.locator('.film-frame[data-index="0"]').click(); await waitForIndex(0);
     await append(3); prepare(3);
+    // Notes are lazy: explicitly open both disclosures before observing their
+    // live update while the screenshot selection remains pinned to history.
+    await panel.locator('[data-role="tip"]').evaluate(element => { (element as HTMLDetailsElement).open = true; });
+    await panel.locator('[data-role="report-notes"]').evaluate(element => { element.closest("details")!.open = true; });
     await panel.locator('[data-role="report-notes"]').getByText("Fixture prepared 3", { exact: true }).waitFor({ state: "attached" });
     expect(await selected()).toBe("0");
     await panel.locator('[data-role="follow-live"]').click(); await waitForIndex(3);

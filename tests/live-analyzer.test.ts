@@ -196,6 +196,47 @@ test("a scene cut interrupts obsolete work before it settles, protects its first
   expect(latest.labels[0].tracking).toBeUndefined();expect(api.calls).toHaveLength(4);
 });
 
+test("a scored priority yields obsolete refinement to a later cut without weakening its first score or cooldown", async () => {
+  const api = provider(), result = capture();
+  const session = createLiveAnalyzer(config, directory, undefined, { apiKey: "test", fetch: api.fetch, refineLimit: 1 });
+  const source = await sceneFrame(0, "A"), loading = await sceneFrame(1, "B"), earlyGame = await sceneFrame(2, "C"), game = await sceneFrame(3, "C");
+  loading.timestampMs = 12020; earlyGame.timestampMs = 13489; game.timestampMs = 14056;
+  // The next sample has only a tiny local change, but still differs greatly
+  // from the active loading scene, as in the actual loading-to-game transition.
+  const pixels = await sharp(join(directory, game.screenshot)).removeAlpha().raw().toBuffer();
+  pixels[0] = 200;
+  await sharp(pixels, { raw: { width: 160, height: 120, channels: 3 } }).png().toFile(join(directory, game.screenshot));
+  session.push(source, result); await until(() => api.calls.length === 1);
+  api.answer(0, name => name === "Scene A" ? 3 : 0); await until(() => api.calls.length === 2);
+  api.calls[1].resolve(Response.json({ model: "jev-1.14.0", answers: {} }));
+  await until(() => source.liveAnalysis?.state === "complete");
+  session.push(loading, result); await until(() => api.calls.length === 3);
+  expect(loading.liveAnalysis?.priority).toBe("scene-change");
+  session.push(earlyGame, result); await until(() => !!earlyGame.diffResolution);
+  expect(api.calls[2].signal?.aborted).toBe(false); expect(api.calls).toHaveLength(3);
+  api.answer(2, name => name === "Scene B" ? 3 : 0); await until(() => api.calls.length === 4);
+  const publishedAt = loading.liveAnalysis?.scoresPublishedAtEpochMs;
+  expect(publishedAt).toBeDefined(); expect(loading.liveAnalysis?.state).toBe("analyzing");
+  expect(earlyGame.liveAnalysis?.priority).toBeUndefined(); // 1469ms remains below the1500ms cooldown.
+  expect(api.calls[3].body.questions.box_0).toBeDefined(); expect(api.calls[3].signal?.aborted).toBe(false);
+  session.push(game, result); await until(() => api.calls.length === 5, "new game scores before obsolete Box settles");
+  expect(game.visualChange!).toBeGreaterThan(0); expect(game.visualChange!).toBeLessThan(.01);
+  expect(game.liveAnalysis?.priority).toBe("scene-change"); expect(game.labels).toEqual([]);
+  expect(loading.liveAnalysis?.state).toBe("superseded"); expect(loading.liveAnalysis?.supersededByFrameId).toBe(game.id);
+  expect(loading.liveAnalysis?.scoresPublishedAtEpochMs).toBe(publishedAt); expect(loading.liveAnalysis?.completedAtEpochMs).toBeUndefined();
+  expect(api.calls[3].signal?.aborted).toBe(true); expect(api.calls[4].body.questions.score_0).toBeDefined();
+  api.answer(4, name => name === "Scene C" ? 2.8 : 0); await until(() => api.calls.length === 6);
+  api.calls[5].resolve(Response.json({ model: "jev-1.14.0", answers: {} }));
+  const report = await session.finish(result), current = structuredClone(game.labels), sourceScores = structuredClone(loading.scoreMeasurements);
+  api.calls[3].resolve(Response.json({ model: "jev-1.14.0", answers: {
+    box_0: { type: "box", box: { left: .1, top: .1, right: .5, bottom: .5 }, confidence: .99 }, visible_0: { type: "noul", noul: .99 },
+  } }));
+  await Bun.sleep(15);
+  expect(game.labels).toEqual(current); expect(loading.scoreMeasurements).toEqual(sourceScores);
+  expect(loading.liveAnalysis?.completedAtEpochMs).toBeUndefined(); expect(report.analyzedFrames).toBe(3);
+  expect(game.labels[0].name).toBe("Scene C"); expect(api.calls).toHaveLength(6);
+});
+
 test("scene cancellation detaches an already accepted body and rejects its late score publication", async () => {
   const api=provider(),result=capture();
   const session=createLiveAnalyzer(config,directory,undefined,{apiKey:"test",fetch:api.fetch,refineLimit:0});

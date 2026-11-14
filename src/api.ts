@@ -41,8 +41,22 @@ export function createApi(store: AuditStore, pipeline: AuditPipeline, options: {
     try { return await pending; }
     finally { if (annotationWrites.get(id) === pending) annotationWrites.delete(id); }
   }
-  const listeners = new Map<string, Set<(audit: Audit) => void>>();
-  const notify = (audit: Audit) => { for (const fn of listeners.get(audit.id) ?? []) fn(audit); };
+  type LiveMessage = () => { bytes: Uint8Array; terminal: boolean };
+  const encoder = new TextEncoder();
+  const message = (audit: Audit): LiveMessage => {
+    let encoded: ReturnType<LiveMessage> | undefined;
+    // Fast readers share one immutable wire version. If all readers are slow,
+    // retain only their latest pending message without serializing discarded
+    // updates; the first reader to resume materializes that latest state.
+    return () => encoded ??= { bytes: encoder.encode(`data: ${JSON.stringify(audit)}\n\n`), terminal: ["complete", "failed"].includes(audit.status) };
+  };
+  const listeners = new Map<string, Set<(message: LiveMessage) => void>>();
+  const notify = (audit: Audit) => {
+    const subscribers = listeners.get(audit.id);
+    if (!subscribers?.size) return;
+    const current = message(audit);
+    for (const fn of subscribers) fn(current);
+  };
 
   const run = (audit: Audit) => runAudit(audit, store, pipeline, notify);
   function drain() {
@@ -130,13 +144,12 @@ export function createApi(store: AuditStore, pipeline: AuditPipeline, options: {
         } });
       }
       if (parts[3] === "events" && request.method === "GET") {
-        const encoder = new TextEncoder();
         let cleanup = () => {};
         let pump = () => {};
         const stream = new ReadableStream<Uint8Array>({
           start(controller) {
             let closed = false;
-            let pending: Audit | undefined;
+            let pending: LiveMessage | undefined;
             let heartbeat: ReturnType<typeof setInterval> | undefined;
             const finish = () => {
               if (closed) return;
@@ -151,12 +164,15 @@ export function createApi(store: AuditStore, pipeline: AuditPipeline, options: {
               if (closed || !pending || (controller.desiredSize ?? 0) <= 0) return;
               const current = pending;
               pending = undefined;
-              try { controller.enqueue(encoder.encode(`data: ${JSON.stringify(current)}\n\n`)); } catch { finish(); return; }
-              if (["complete", "failed"].includes(current.status)) finish();
+              try {
+                const snapshot = current();
+                controller.enqueue(snapshot.bytes);
+                if (snapshot.terminal) finish();
+              } catch { finish(); }
             };
             // A slow viewer needs the latest snapshot, not an unbounded queue
             // of increasingly large historical copies of the same capture.
-            const send = (current: Audit) => { if (!closed) { pending = current; pump(); } };
+            const send = (current: LiveMessage) => { if (!closed) { pending = current; pump(); } };
             cleanup = finish;
             if (!listeners.has(audit.id)) listeners.set(audit.id, new Set());
             listeners.get(audit.id)!.add(send);
@@ -165,7 +181,7 @@ export function createApi(store: AuditStore, pipeline: AuditPipeline, options: {
               if (closed || pending || (controller.desiredSize ?? 0) <= 0) return;
               try { controller.enqueue(encoder.encode(": heartbeat\n\n")); } catch { finish(); }
             }, 10000);
-            send(audit);
+            send(message(audit));
           },
           pull() { pump(); },
           cancel() { cleanup(); },
