@@ -5,7 +5,7 @@ import { assessFrameWithJev } from "./frame-assessment";
 import { aggregateReport } from "./metrics";
 import { domSourceMatch, resolveDomSource } from "./dom-source";
 import { colorBoundaryPatches, detectChanges, detailPatches, intersectionOverUnion, readRaster, type ColorBoundaryPatch, type Raster } from "./visual-diff";
-import { trackLabels } from "./label-tracking";
+import { trackLabels, trackedSourceId } from "./label-tracking";
 import type { AttentionLabel, AuditConfig, Box, CaptureResult, CaptureEvent, ProgressCallback, Region, SampleFrame } from "./types";
 
 const MAX_FRAMES = 8;
@@ -244,13 +244,13 @@ export async function analyzeCapture(capture: CaptureResult, config: AuditConfig
     if (frame.analysis === "analyzed") {
       measured = frame;
       measuredRaster = await readRaster(join(outputDir, frame.screenshot), frame);
-      visibleIds = new Set(frame.labels.map(label => label.regionId));
+      visibleIds = new Set(frame.labels.map(trackedSourceId));
     } else if (measured && measuredRaster && visibleIds.size) {
       const raster = await readRaster(join(outputDir, frame.screenshot), frame);
-      frame.labels = trackLabels({ ...measured, labels: measured.labels.filter(label => visibleIds.has(label.regionId)) }, frame, measuredRaster, raster);
+      frame.labels = trackLabels({ ...measured, labels: measured.labels.filter(label => visibleIds.has(trackedSourceId(label))) }, frame, measuredRaster, raster);
       // Once a target disappears, don't resurrect its stale score on a later
       // unmeasured frame just because similar pixels return at that location.
-      visibleIds = new Set(frame.labels.map(label => label.regionId));
+      visibleIds = new Set(frame.labels.map(trackedSourceId));
       frame.analysis = frame.labels.length ? "tracked" : "skipped";
     }
   }

@@ -248,3 +248,42 @@ test("an internally retained score cannot revive a target omitted from the lates
   const finished = session.finish(result); api.answer(2, 0); await finished;
   expect(frames[3].labels.some(label => label.regionId === "c")).toBe(false);
 });
+
+test("late responses hold two consecutive remounts but cannot restore their score after intervening removal", async () => {
+  const base: Region[] = ["a", "b", "c"].map((id, index) => ({ id, name: id, type: "dom", kind: "control", tag: "button", bbox: { x: 20 + index * 110, y: 20, width: 50, height: 30 } }));
+  const extra: Region[] = Array.from({ length: 12 }, (_, index) => ({ id: `new${index}`, name: `new${index}`, type: "dom", kind: "control", tag: "button", bbox: { x: 20 + index % 5 * 90, y: 90 + Math.floor(index / 5) * 65, width: 80, height: 50 } }));
+  const frames: SampleFrame[] = [];
+  for (let index = 0; index < 5; index++) {
+    const targets = base.map(region => region.id === "c" && index > 0 ? { ...region, id: index === 1 ? "c-remount-1" : "c-remount-2" } : region);
+    const regions = index === 3 ? [...targets.slice(0, 2), ...extra] : index >= 2 ? [...targets, ...extra] : targets;
+    const pixels = new Uint8Array(480 * 320 * 3).fill(255);
+    for (const region of regions) for (let y = region.bbox.y; y < region.bbox.y + region.bbox.height; y++) for (let x = region.bbox.x; x < region.bbox.x + region.bbox.width; x++) {
+      const glyph = x >= region.bbox.x + 10 && x < region.bbox.x + 18 && y >= region.bbox.y + 8 && y < region.bbox.y + 20;
+      pixels.fill(glyph ? 255 : 0, (y * 480 + x) * 3, (y * 480 + x) * 3 + 3);
+    }
+    const screenshot = `remount-${index}.png`;
+    await sharp(pixels, { raw: { width: 480, height: 320, channels: 3 } }).png().toFile(join(directory, screenshot));
+    frames.push({ ...frame(index), screenshot, width: 480, height: 320, regions: structuredClone(regions) });
+  }
+  const api = provider(), result = { ...capture(), viewport: { width: 480, height: 320 } };
+  const session = createLiveAnalyzer({ ...config, topN: 3 }, directory, undefined, { apiKey: "test", fetch: api.fetch, refineLimit: 0 });
+  session.push(frames[0], result); await until(() => api.calls.length === 1);
+  session.push(frames[1], result); session.push(frames[2], result); await until(() => !!frames[2].diffResolution);
+  api.answer(0, name => ({ a: 3.9, b: 3.8, c: 3.7 }[name] ?? 0));
+  await until(() => api.calls.length === 2);
+  expect(api.calls[1].body.state.candidates?.some(item => item.name === "c")).toBe(false);
+  for (const index of [1, 2]) {
+    const held = frames[index].labels.find(label => label.name === "c")!;
+    expect(held.regionId).toBe(`c-remount-${index}`);
+    expect(held.tracking).toEqual({ mode: "held", sourceFrameId: "f0", sourceTimestampMs: 0, sourceRegionId: "c" });
+    expect(held.score).toBe(3.7);
+  }
+  session.push(frames[3], result); session.push(frames[4], result); await until(() => !!frames[4].diffResolution);
+  expect(frames[3].labels.some(label => label.name === "c")).toBe(false);
+  expect(frames[4].labels.some(label => label.name === "c")).toBe(false);
+  api.answer(1, 0); await until(() => api.calls.length === 3);
+  expect(api.calls[2].body.state.candidates?.some(item => item.name === "c")).toBe(false);
+  const finished = session.finish(result); api.answer(2, 0); await finished;
+  expect(frames[4].labels.some(label => label.name === "c")).toBe(false);
+  expect(frames.every(frame => frame.labels.length <= 3 && new Set(frame.labels.map(label => label.regionId)).size === frame.labels.length)).toBe(true);
+});
