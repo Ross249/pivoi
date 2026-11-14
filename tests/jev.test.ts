@@ -37,6 +37,31 @@ describe("Jev contract", () => {
     expect(calls).toBe(1);
     expect(result.labels[0]).toMatchObject({ score: 3.2, source: "jev", reason: "contrast" });
   });
+  test("paired full-image preparation preserves current and previous pixels and rejects missing comparison evidence", async () => {
+    const previous = { ...frame, id: "earlier", timestampMs: 100, screenshot: "earlier.png", width: 320, height: 400 };
+    await sharp({ create: { width: 320, height: 400, channels: 3, background: "#0088ff" } }).png().toFile(join(directory, previous.screenshot));
+    let calls = 0;
+    await scoreWithJev(frame, [region], previous, directory, { apiKey: "test", refineLimit: 0, fetch: async (_url, init) => {
+      calls++;
+      const payload = JSON.parse(String(init.body));
+      expect(payload.state.elapsedMs).toBe(400);
+      expect(payload.state.currentScreenshot).not.toBe(payload.state.previousScreenshot);
+      expect(Object.keys(payload.assets)).toHaveLength(2);
+      const currentImage = sharp(Buffer.from(payload.assets[payload.state.currentScreenshot].data_base64, "base64"));
+      const previousImage = sharp(Buffer.from(payload.assets[payload.state.previousScreenshot].data_base64, "base64"));
+      expect(await currentImage.metadata()).toMatchObject({ width: 800, height: 600, format: "jpeg" });
+      expect(await previousImage.metadata()).toMatchObject({ width: 320, height: 400, format: "jpeg" });
+      const currentPixels = await currentImage.stats(), previousPixels = await previousImage.stats();
+      expect(currentPixels.channels[0].mean).toBeGreaterThan(240); expect(currentPixels.channels[2].mean).toBeLessThan(15);
+      expect(previousPixels.channels[0].mean).toBeLessThan(15); expect(previousPixels.channels[2].mean).toBeGreaterThan(240);
+      return Response.json(response());
+    } });
+    expect(calls).toBe(1);
+    await expect(scoreWithJev(frame, [region], { ...previous, screenshot: "missing-comparison.png" }, directory, {
+      apiKey: "test", refineLimit: 0, fetch: async () => { calls++; return Response.json(response()); },
+    })).rejects.toThrow();
+    expect(calls).toBe(1);
+  });
   test("retries bounded rate limits and redacts provider error bodies", async () => {
     const delays: number[] = [];
     let calls = 0;
