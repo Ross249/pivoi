@@ -14,7 +14,9 @@ function focusSummary(label: AttentionLabel): string {
   })[value]).join(", ");
   const coverage = label.attention.selection === "feature-coverage" ? " · included for color-feature coverage" : "";
   const localized = label.localization === "jev-tile" ? ` · Jev-selected tile${label.boundaryVerification ? ` · boundary presence ${Math.round(label.boundaryVerification.presence * 100)}%` : ""}${label.localizationConfidence !== undefined ? ` · tile-choice confidence ${Math.round(label.localizationConfidence * 100)}%` : ""}` : label.localization === "jev-box" ? " · Jev Box" : "";
-  return `Active ${label.attention.score.toFixed(1)}/4 · ${prominence} ${label.score.toFixed(1)}/4${measured}${coverage}${localized} · ${evidence || (label.tracking ? "not rescored" : `unchanged ${seconds(label.attention.unchangedMs)}`)}`;
+  const locationSource = label.boundaryVerification?.sourceTimestampMs;
+  const preserved = locationSource !== undefined ? ` · boundary localized at ${seconds(locationSource)}; ${label.tracking ? "position tracked" : "prominence rescored in this sample"}` : "";
+  return `Active ${label.attention.score.toFixed(1)}/4 · ${prominence} ${label.score.toFixed(1)}/4${measured}${coverage}${localized}${preserved} · ${evidence || (label.tracking ? "not rescored" : `unchanged ${seconds(label.attention.unchangedMs)}`)}`;
 }
 export function createInspector(root: HTMLElement, device: Device, toast: (message: string) => void) {
   const $ = <T extends HTMLElement>(role: string): T => {
