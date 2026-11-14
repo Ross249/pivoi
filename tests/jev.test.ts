@@ -117,6 +117,34 @@ describe("Jev contract", () => {
     expect(result.width).toBe(280);
     expect(result.height).toBe(1024);
   });
+  test("PNG preparation preserves encoded evidence across pixel formats, rotation, resize and padding", async () => {
+    const pixels = Buffer.alloc(1200 * 64 * 4);
+    for (let y = 0; y < 64; y++) for (let x = 0; x < 1200; x++) {
+      const i = (y * 1200 + x) * 4;
+      pixels[i] = x % 256; pixels[i + 1] = y * 4; pixels[i + 2] = (x + y) % 256; pixels[i + 3] = x % 3 ? 255 : 91;
+    }
+    const input = () => sharp(pixels, { raw: { width: 1200, height: 64, channels: 4 } });
+    const fixtures = [
+      ["rgba.png", await input().png().toBuffer()],
+      ["gray.png", await input().greyscale().png().toBuffer()],
+      ["sixteen.png", await input().toColourspace("rgb16").png().toBuffer()],
+      ["palette.png", await input().png({ palette: true }).toBuffer()],
+      ["oriented.png", await input().withMetadata({ orientation: 6 }).png().toBuffer()],
+      ["existing-jpeg.jpg", await input().jpeg().toBuffer()],
+    ] as const;
+    for (const [name, data] of fixtures) {
+      const path = join(directory, name);
+      await Bun.write(path, data);
+      // Compatibility oracle: the previous encoded intermediate path. Comparing
+      // final JPEG bytes also covers rounding, channel interpretation and padding.
+      const resized = await sharp(path).rotate().flatten({ background: "#fff" })
+        .resize({ width: 1024, height: 1024, fit: "inside", withoutEnlargement: true }).toBuffer({ resolveWithObject: true });
+      const expected = await sharp(resized.data).extend({ top: 0, left: 0,
+        right: Math.max(0, 280 - resized.info.width), bottom: Math.max(0, 280 - resized.info.height), background: "#fff",
+      }).jpeg({ quality: 85 }).toBuffer();
+      expect(Buffer.from(await prepareImage(path), "base64").equals(expected)).toBe(true);
+    }
+  });
 });
 
 

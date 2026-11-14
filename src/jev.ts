@@ -28,10 +28,16 @@ export interface JevOptions {
 }
 
 export async function prepareImage(path: string): Promise<string> {
-  const resized = await sharp(path).rotate().flatten({ background: "#fff" })
-    .resize({ width: 1024, height: 1024, fit: "inside", withoutEnlargement: true })
-    .toBuffer({ resolveWithObject: true });
-  return (await sharp(resized.data).extend({
+  const input = sharp(path), { format } = await input.metadata();
+  const pipeline = input.rotate().flatten({ background: "#fff" })
+    .resize({ width: 1024, height: 1024, fit: "inside", withoutEnlargement: true });
+  // Captured PNGs need no intermediate compression and decoding before JPEG.
+  // Keep other input formats on their existing conversion path.
+  const resized = await (format === "png" ? pipeline.raw() : pipeline).toBuffer({ resolveWithObject: true });
+  const image = format === "png" ? sharp(resized.data, { raw: {
+    width: resized.info.width, height: resized.info.height, channels: resized.info.channels,
+  } }) : sharp(resized.data);
+  return (await image.extend({
     top: 0, left: 0, right: Math.max(0, 280 - resized.info.width),
     bottom: Math.max(0, 280 - resized.info.height), background: "#fff",
   }).jpeg({ quality: 85 }).toBuffer()).toString("base64");
