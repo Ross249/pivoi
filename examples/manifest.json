@@ -61,7 +61,8 @@
           "originalAuditSha256": "23fe18fe569afc4684334d08b014cadbc84b6cc5344d01126d2b37fe947a86c2",
           "assets": "reports/a9d33bbc-544c-4c7f-9708-d6559a48067c/assets.json"
         }
-      }
+      },
+      "observedState": "Desktop search homepage; mobile also shows trending searches."
     },
     {
       "id": "wikipedia",
@@ -98,7 +99,8 @@
           "originalAuditSha256": "ea1ad5a9101885d81d2bbd73d5976ade8683ad7a0b07cb73f80be821a544fedd",
           "assets": "reports/202fbfb0-6fa2-4b08-ad92-a2bae1873adc/assets.json"
         }
-      }
+      },
+      "observedState": "Fundraising overlay remains visible, covering most of the mobile viewport."
     },
     {
       "id": "github",
@@ -135,7 +137,8 @@
           "originalAuditSha256": "3785f0c1beecb00acd6be81e2ed2f345294e946dfcefbcb58ff56c07270b98f3",
           "assets": "reports/02842c92-4061-4970-ba5c-10b959523c9d/assets.json"
         }
-      }
+      },
+      "observedState": "Hero, animated mascot, signup controls and changing product demo."
     },
     {
       "id": "apple",
@@ -172,7 +175,8 @@
           "originalAuditSha256": "575ad25509d6036624176550e434c778488bc7a7934d5a2fedce6928e7c3be3e",
           "assets": "reports/0f652a7e-2e4d-4ef3-9e55-4c57fbd9c428/assets.json"
         }
-      }
+      },
+      "observedState": "HomeView media hero and colorful product tiles."
     },
     {
       "id": "ebay",
@@ -209,7 +213,8 @@
           "originalAuditSha256": "7fad0f35453c6939035a3c1ce404e5a453b4a01ee9ae656512233c4cf0fa04ab",
           "assets": "reports/d27bf808-6a9a-43a4-85c0-8964812f48ba/assets.json"
         }
-      }
+      },
+      "observedState": "Changing desktop commerce carousel and live shopping cards; mobile live cards."
     },
     {
       "id": "bbc",
@@ -217,7 +222,49 @@
       "url": "https://www.bbc.com/",
       "rank": 69,
       "style": "Photo-led news columns and headlines",
-      "status": "planned"
+      "status": "complete",
+      "pairId": "c8ed1d03-3897-46a7-bfef-64da4814a87a",
+      "capturedAt": "2026-11-14T09:46:00.010Z",
+      "captureRevision": "2040c0ab0ee3ed91219f506aa3df720c9a227a5c",
+      "exportedAt": "2026-11-14T09:50:32.652Z",
+      "reportUrl": "/?pair=c8ed1d03-3897-46a7-bfef-64da4814a87a",
+      "devices": {
+        "desktop": {
+          "auditId": "60395013-dd59-43ae-9604-b99f003a2ed8",
+          "frames": 40,
+          "analyzedFrames": 13,
+          "model": "jev-1.14.0",
+          "uniqueImages": 14,
+          "imageBytes": 673442,
+          "reportBytes": 1793789,
+          "originalAuditSha256": "99555025b5bda03f57f73dfba0adc2fd6492a6288a05c48b2e19ba038b6f97ba",
+          "assets": "reports/60395013-dd59-43ae-9604-b99f003a2ed8/assets.json"
+        },
+        "mobile": {
+          "auditId": "63b9cbae-d3ef-46b2-a810-3ccab61b8119",
+          "frames": 39,
+          "analyzedFrames": 13,
+          "model": "jev-1.14.0",
+          "uniqueImages": 10,
+          "imageBytes": 517866,
+          "reportBytes": 975010,
+          "originalAuditSha256": "305ccfe60c35c8c08ffcb0ad69c8e7383d61edeba31b8e267f4c2293b071c59e",
+          "assets": "reports/63b9cbae-d3ef-46b2-a810-3ccab61b8119/assets.json"
+        }
+      },
+      "observedState": "Painted news first, followed by a Terms of Use & Privacy modal on both devices; no consent interaction."
     }
-  ]
+  ],
+  "summary": {
+    "pairs": 6,
+    "audits": 12,
+    "frames": 446,
+    "uniqueImages": 205,
+    "imageBytes": 32155342,
+    "reportBytes": 25380563,
+    "originalPngBytes": 108787127,
+    "captureRevision": "2040c0ab0ee3ed91219f506aa3df720c9a227a5c",
+    "capturedOn": "2026-11-14",
+    "model": "jev-1.14.0"
+  }
 }
