@@ -106,7 +106,36 @@
       "url": "https://github.com/",
       "rank": 39,
       "style": "Developer product storytelling and animation",
-      "status": "planned"
+      "status": "complete",
+      "pairId": "fe668cd3-640a-41cf-9bf6-00647cfbae74",
+      "capturedAt": "2026-11-14T09:44:47.086Z",
+      "captureRevision": "2040c0ab0ee3ed91219f506aa3df720c9a227a5c",
+      "exportedAt": "2026-11-14T09:48:48.888Z",
+      "reportUrl": "/?pair=fe668cd3-640a-41cf-9bf6-00647cfbae74",
+      "devices": {
+        "desktop": {
+          "auditId": "97eee6e1-38a7-4081-9832-5a24d2fee0fa",
+          "frames": 34,
+          "analyzedFrames": 10,
+          "model": "jev-1.14.0",
+          "uniqueImages": 33,
+          "imageBytes": 2144144,
+          "reportBytes": 2599011,
+          "originalAuditSha256": "20600e21ee31358c6f78232d1114c148ca53198279287f8912260a505abbfc4d",
+          "assets": "reports/97eee6e1-38a7-4081-9832-5a24d2fee0fa/assets.json"
+        },
+        "mobile": {
+          "auditId": "02842c92-4061-4970-ba5c-10b959523c9d",
+          "frames": 34,
+          "analyzedFrames": 11,
+          "model": "jev-1.14.0",
+          "uniqueImages": 32,
+          "imageBytes": 1000078,
+          "reportBytes": 1958213,
+          "originalAuditSha256": "3785f0c1beecb00acd6be81e2ed2f345294e946dfcefbcb58ff56c07270b98f3",
+          "assets": "reports/02842c92-4061-4970-ba5c-10b959523c9d/assets.json"
+        }
+      }
     },
     {
       "id": "apple",
