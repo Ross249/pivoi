@@ -155,6 +155,26 @@ describe("fresh browser capture", () => {
     expect(navigationStarted).toBe(false);
   }, 15_000);
 
+  test("local visual events do not consume the browser observer budget or collide with capture IDs", async () => {
+    const html = `<h1>Observer budget fixture</h1><script>setTimeout(async()=>{await Promise.all(Array.from({length:3005},()=>window.__vaiEvent({type:'mutation',epochMs:Date.now(),detail:'Budget fixture'})));window.appReady=true},250)</script>`;
+    const result = await capturePage({ ...config, durationMs: 4000, ready: { type: "window-flag", name: "appReady" } }, join(directory, "observer-budget"), undefined, {
+      ...routeFixture(html),
+      onFrame: (frame, capture) => {
+        if (frame.timestampMs === 0) for (let index = 0; index < 3000; index++) capture.events.push({ id: `visual-change-fixture-${index}`, type: "visual-change", timestampMs: 0 });
+      },
+    });
+    expect(result.readyReached).toBe(true);
+    expect(result.events.filter(event => event.type === "visual-change")).toHaveLength(3000);
+    const browserEvents = result.events.filter(event => !["visual-change", "ready", "timeout"].includes(event.type));
+    expect(browserEvents).toHaveLength(3000);
+    expect(browserEvents.some(event => event.type === "fcp")).toBe(true);
+    expect(browserEvents.some(event => event.detail === "Budget fixture")).toBe(true);
+    expect(result.warnings.some(warning => warning.includes("Browser event recording reached the 3,000 event limit"))).toBe(true);
+    expect(new Set(result.events.map(event => event.id)).size).toBe(result.events.length);
+    const serials = result.events.filter(event => event.type !== "visual-change").map(event => Number(event.id.slice("event-".length))).sort((a, b) => a - b);
+    expect(serials).toEqual(Array.from({ length: serials.length }, (_, index) => index + 1));
+  }, 15_000);
+
   test("captures active animation evidence separately from paused and delayed animations", async () => {
     const html = `<style>
       body{margin:0;font:24px Arial}button{display:block;margin:20px;width:220px;height:50px}

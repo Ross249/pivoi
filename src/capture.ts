@@ -62,6 +62,8 @@ export async function capturePage(config: AuditConfig, outputDir: string, onProg
   let startedAt = Infinity;
   let wake: (() => void) | undefined;
   let eventLimitReached = false;
+  let browserEventCount = 0, eventSerial = 0;
+  const nextEventId = () => `event-${++eventSerial}`;
   let navigationError: string | undefined;
   let httpStatus: number | undefined;
   const proxy = await startEgressProxy(() => warnings.add("A redirect or network connection outside the chosen network mode, to the audit server, or using an unsupported protocol was blocked."), policy,
@@ -106,8 +108,11 @@ export async function capturePage(config: AuditConfig, outputDir: string, onProg
       if (source.page !== page || source.frame !== page.mainFrame()) return;
       const event = parseCaptureEvent(input, startedAt);
       if (!event) return;
-      if (events.length >= 3000) { eventLimitReached = true; return; }
-      events.push({ ...event, id: `event-${events.length + 1}` });
+      // Local analysis appends visual events to this same live array. Neither
+      // the browser quota nor capture-owned IDs depend on its current length.
+      if (browserEventCount >= 3000) { eventLimitReached = true; return; }
+      browserEventCount++;
+      events.push({ ...event, id: nextEventId() });
       wake?.();
     });
     await context.addInitScript(installCaptureObserver, viewport);
@@ -171,7 +176,7 @@ export async function capturePage(config: AuditConfig, outputDir: string, onProg
       lastCaptureAt = Date.now();
       if (snapshot?.ready) {
         readyReached = true;
-        events.push({ id: `event-${events.length + 1}`, type: "ready", timestampMs: snapshot.epochMs - startedAt, detail: `Explicit ${config.ready.type} condition reached` });
+        events.push({ id: nextEventId(), type: "ready", timestampMs: snapshot.epochMs - startedAt, detail: `Explicit ${config.ready.type} condition reached` });
       }
       capture.finalUrl = page.url();
       capture.durationMs = Date.now() - startedAt;
@@ -201,12 +206,12 @@ export async function capturePage(config: AuditConfig, outputDir: string, onProg
     if (navigationError && (page.url() === "about:blank" || page.url().startsWith("chrome-error:"))) throw new Error(`Navigation failed: ${navigationError}`);
     if (frames.length === 1) throw new Error("No page frames could be captured within the observation window.");
     if (!readyReached) {
-      events.push({ id: `event-${events.length + 1}`, type: "timeout", timestampMs: Date.now() - startedAt,
+      events.push({ id: nextEventId(), type: "timeout", timestampMs: Date.now() - startedAt,
         detail: config.ready.type === "timeout" ? "Observation window ended" : "Ready condition was not reached within the observation window" });
       if (config.ready.type !== "timeout") warnings.add("The explicit ready condition was not reached.");
     }
     if (navigationError) warnings.add(`Navigation did not finish normally: ${navigationError.split("\n")[0]}`);
-    if (eventLimitReached) warnings.add("Event recording reached the 3,000 event limit.");
+    if (eventLimitReached) warnings.add("Browser event recording reached the 3,000 event limit.");
     if (frames.length >= maxFrames) warnings.add(`Recording reached the ${maxFrames} frame limit.`);
     let pageTitle = "";
     try {
