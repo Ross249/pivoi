@@ -1,0 +1,227 @@
+import { join } from "node:path";
+import { TemporalAttention } from "./attention";
+import { heuristicLabels, selectRegions } from "./analyzer";
+import { domSourceMatch, resolveDomSource } from "./dom-source";
+import { assessFrameWithJev } from "./frame-assessment";
+import { scoreWithJev, type JevOptions } from "./jev";
+import { trackLabels } from "./label-tracking";
+import { aggregateReport } from "./metrics";
+import type { AttentionLabel, AttentionReport, AuditConfig, CaptureEvent, CaptureResult, SampleFrame } from "./types";
+import { detectChanges, readRaster, type Raster } from "./visual-diff";
+
+type Prepared = { raster: Raster } | { error: Error };
+interface Job { frame: SampleFrame; ready: Promise<Prepared>; settle: (value: Prepared) => void }
+export interface LiveAnalyzer {
+  push(frame: SampleFrame, capture: CaptureResult): void;
+  finish(capture: CaptureResult): Promise<AttentionReport>;
+  cancel(): Promise<void>;
+}
+
+/** Local observations never wait for the provider. The model lane preserves
+ * the first sample, then has only one request workflow and one latest slot. */
+export function createLiveAnalyzer(config: AuditConfig, directory: string, onUpdate: (report: AttentionReport) => void = () => {}, options: JevOptions = {}): LiveAnalyzer {
+  if (config.analyzer === "jev" && !(options.apiKey ?? process.env.JEV_API_KEY)) throw new Error("JEV_API_KEY is required for Jev analysis.");
+  const tracker = new TemporalAttention(), controller = new AbortController();
+  const seen = new Set<string>(), processed = new Set<string>(), models = new Set<string>(), warnings = new Set<string>();
+  const visualEvents = new Map<string, CaptureEvent>();
+  let capture: CaptureResult | undefined, previousLocal: { frame: SampleFrame; raster: Raster } | undefined;
+  let measured: { frame: SampleFrame; raster: Raster } | undefined, visibleIds = new Set<string>();
+  let previousModel: { frame: SampleFrame; raster: Raster } | undefined;
+  let localTail = Promise.resolve(), running: Promise<void> | undefined, pending: Job | undefined, active: Job | undefined;
+  let firstId: string | undefined, failure: Error | undefined, closed = false, cancelled = false, finished = false;
+  const error = (value: unknown) => value instanceof Error ? value : new Error("Live attention analysis failed.");
+  const syncEvents = () => {
+    if (capture) {
+      const events = [...capture.events.filter(event => !visualEvents.has(event.id)), ...visualEvents.values()].sort((a, b) => a.timestampMs - b.timestampMs);
+      capture.events.splice(0, capture.events.length, ...events);
+    }
+  };
+  const report = (): AttentionReport => {
+    syncEvents();
+    const model = config.analyzer === "heuristic" ? "Local visual heuristic (not Jev)" : [...models].join(", ") || "Jev live analysis pending";
+    const result = aggregateReport(capture!, capture!.frames.filter(frame => frame.analysis === "analyzed"), model);
+    result.notes.push("Live analysis starts with the zero-second screenshot during capture. One model workflow runs at a time; newer pending samples replace older pending samples. The final captured sample is drained before completion, without an offline reanalysis pass.");
+    result.notes.push("Every captured frame retains local pixel changes. Unscored frames can hold only still-visible targets from an earlier completed measurement; scores and reused localization preserve their original source. Removed targets are not revived by delayed responses.");
+    result.notes.push("Sample timing separates capture timestamps from queue, processing, actual first request, and completion wall-clock times. Coalesced samples did not call the model.");
+    result.notes.push("Top N holds visible labels at full opacity until replacement or disappearance. Feature-coverage can reserve one verified positive-score color boundary; unverified boundaries require >=0.5. This does not increase the model's prominence score.");
+    result.notes.push(...warnings);
+    if (failure) result.notes.push(`Live analysis stopped: ${failure.message}`);
+    return result;
+  };
+  const emit = () => {
+    if (!capture || cancelled || finished) return;
+    try { onUpdate(report()); } catch (cause) { failure ??= error(cause); }
+  };
+  const fail = (cause: unknown, frame?: SampleFrame) => {
+    if (!cancelled) failure ??= error(cause);
+    if (frame?.liveAnalysis) { frame.liveAnalysis.state = "failed"; frame.liveAnalysis.completedAtEpochMs = Date.now(); }
+    if (pending?.frame.liveAnalysis) { pending.frame.liveAnalysis.state = "failed"; pending.frame.liveAnalysis.completedAtEpochMs = Date.now(); }
+    pending = undefined;
+    emit();
+  };
+  const enqueueLocal = (work: () => Promise<void>) => {
+    localTail = localTail.then(async () => { if (!cancelled) await work(); }).catch(cause => fail(cause));
+    return localTail;
+  };
+  const abortable = <T>(work: () => Promise<T>): Promise<T> => new Promise((resolve, reject) => {
+    const signal = controller.signal;
+    const stop = () => { signal.removeEventListener("abort", stop); reject(new Error("Live analysis cancelled.")); };
+    if (signal.aborted) { stop(); return; }
+    signal.addEventListener("abort", stop, { once: true });
+    Promise.resolve().then(() => { if (signal.aborted) throw new Error("Live analysis cancelled."); return work(); }).then(
+      value => { signal.removeEventListener("abort", stop); resolve(value); },
+      cause => { signal.removeEventListener("abort", stop); reject(cause); },
+    );
+  });
+  const modelOptions = (frame: SampleFrame): JevOptions => ({ ...options, refineLimit: options.refineLimit ?? config.topN,
+    fetch: (url, init) => abortable(async () => {
+      frame.liveAnalysis!.requestStartedAtEpochMs ??= Date.now();
+      const response = (options.fetch ?? globalThis.fetch)(url, { ...init, signal: init.signal ? AbortSignal.any([init.signal, controller.signal]) : controller.signal });
+      emit();
+      return response;
+    }),
+    sleep: ms => abortable(() => (options.sleep ?? ((delay: number) => Bun.sleep(delay)))(ms)),
+  });
+
+  const holdOn = (frame: SampleFrame, raster: Raster) => {
+    if (!measured || !visibleIds.size || frame.timestampMs <= measured.frame.timestampMs) { frame.labels = []; frame.analysis = "skipped"; return; }
+    frame.labels = trackLabels({ ...measured.frame, labels: measured.frame.labels.filter(label => visibleIds.has(label.regionId)) }, frame, measured.raster, raster).slice(0, config.topN);
+    visibleIds = new Set(frame.labels.map(label => label.regionId));
+    frame.analysis = frame.labels.length ? "tracked" : "skipped";
+  };
+  const publish = async (source: SampleFrame, raster: Raster, labels: AttentionLabel[]) => {
+    if (cancelled) return;
+    const target = capture!.frames.find(frame => frame.id === source.id)!;
+    source.labels = tracker.rank(labels, config.topN);
+    for (const region of tracker.activeRegions()) if (!source.regions.some(item => item.id === region.id)) source.regions.push(region);
+    target.labels = source.labels; target.regions = source.regions; target.analysis = "analyzed";
+    if (source.assessment) target.assessment = source.assessment;
+    measured = { frame: { ...source, labels: [...source.labels], regions: [...source.regions] }, raster };
+    visibleIds = new Set(source.labels.map(label => label.regionId));
+    // Validate through every intervening screenshot. Checking only the newest
+    // frame would resurrect an old target that disappeared and later returned.
+    for (const frame of capture!.frames) {
+      if (!processed.has(frame.id) || frame.timestampMs <= source.timestampMs) continue;
+      const current = previousLocal?.frame.id === frame.id ? previousLocal.raster
+        : visibleIds.size ? await readRaster(join(directory, frame.screenshot), frame) : undefined;
+      if (cancelled) return;
+      if (current) holdOn(frame, current);
+      else { frame.labels = []; frame.analysis = "skipped"; }
+    }
+    target.liveAnalysis!.state = "complete";
+    target.liveAnalysis!.completedAtEpochMs = Date.now();
+    emit();
+  };
+
+  const processModel = async (job: Job, raster: Raster) => {
+    const source = job.frame;
+    source.liveAnalysis!.state = "analyzing";
+    source.liveAnalysis!.startedAtEpochMs = Date.now();
+    emit();
+    const changes = previousModel ? detectChanges(previousModel.raster, raster).regions : [];
+    const sampled = { ...source, labels: [], regions: source.regions.filter(region => region.type === "dom"), changes };
+    const candidates = selectRegions(sampled, raster, tracker, capture!.events);
+    const working: SampleFrame = { ...sampled, regions: [...sampled.regions, ...candidates.filter(region => region.type === "visual-region")] };
+    let labels: AttentionLabel[];
+    if (config.analyzer === "jev" && candidates.length) {
+      const result = await scoreWithJev(working, candidates, previousModel?.frame, directory, modelOptions(source));
+      labels = result.labels; models.add(result.model); result.warnings.forEach(warning => warnings.add(warning));
+    } else if (config.analyzer === "jev") {
+      working.assessment = await assessFrameWithJev(working, directory, modelOptions(source));
+      models.add(working.assessment.model); labels = [];
+    } else labels = heuristicLabels(sampled, candidates, raster);
+    if (cancelled) return;
+    await enqueueLocal(() => publish(working, raster, labels));
+    previousModel = { frame: working, raster };
+  };
+  const pump = () => {
+    if (running || !pending || cancelled || failure) return;
+    const first = pending; pending = undefined;
+    running = (async () => {
+      let job: Job | undefined = first;
+      while (job && !cancelled && !failure) {
+        active = job;
+        const prepared = await job.ready;
+        if (cancelled) break;
+        if ("error" in prepared) { fail(prepared.error, job.frame); break; }
+        // A queued local read is not a model request yet. If newer work arrived
+        // while it was waiting, use that latest sample; never discard frame 0.
+        if (job.frame.id !== firstId && pending) {
+          job.frame.liveAnalysis!.state = "coalesced";
+          job = pending; pending = undefined;
+          continue;
+        }
+        try { await processModel(job, prepared.raster); } catch (cause) { fail(cause, job.frame); }
+        active = undefined;
+        job = pending; pending = undefined;
+      }
+      active = undefined;
+    })().catch(cause => fail(cause)).finally(() => { running = undefined; pump(); });
+  };
+
+  const push = (frame: SampleFrame, liveCapture: CaptureResult) => {
+    if (closed || cancelled || seen.has(frame.id)) return;
+    capture = liveCapture;
+    if (!capture.frames.some(item => item.id === frame.id)) capture.frames.push(frame);
+    seen.add(frame.id); firstId ??= frame.id;
+    frame.liveAnalysis = { queuedAtEpochMs: Date.now(), state: failure ? "failed" : "pending" };
+    let ready!: (value: Prepared) => void;
+    const prepared = new Promise<Prepared>(resolve => { ready = resolve; });
+    const job: Job = { frame, ready: prepared, settle: ready };
+    enqueueLocal(async () => {
+      try {
+        const raster = await readRaster(join(directory, frame.screenshot), frame);
+        if (cancelled) { ready({ raster }); return; }
+        const changes = previousLocal ? detectChanges(previousLocal.raster, raster, previousLocal.frame.changes) : { fraction: 0, regions: [] };
+        frame.visualChange = changes.fraction;
+        frame.changes = changes.regions.map(change => ({ ...change, domSource: domSourceMatch(resolveDomSource(frame, change)) }));
+        frame.diffResolution = { width: raster.width, height: raster.height };
+        frame.eventIds = frame.eventIds.filter(id => id !== `visual-change-${frame.id}`);
+        if (changes.regions.length) {
+          const id = `visual-change-${frame.id}`;
+          visualEvents.set(id, { id, type: "visual-change", timestampMs: frame.timestampMs, value: changes.fraction, regionIds: changes.regions.map(region => region.id), detail: `${changes.regions.length} local visual changes` });
+          frame.eventIds.push(id);
+        }
+        holdOn(frame, raster);
+        previousLocal = { frame, raster }; processed.add(frame.id);
+        ready({ raster }); emit();
+      } catch (cause) { const problem = error(cause); ready({ error: problem }); fail(problem, frame); }
+    });
+    if (pending?.frame.liveAnalysis) pending.frame.liveAnalysis.state = "coalesced";
+    pending = failure ? undefined : job;
+    pump();
+    emit();
+  };
+
+  return { push,
+    async finish(finalCapture) {
+      if (finished) {
+        if (cancelled) throw new Error("Live analysis cancelled.");
+        if (failure) throw failure;
+        return report();
+      }
+      if (!closed && finalCapture.frames.length) push(finalCapture.frames.at(-1)!, finalCapture);
+      capture = finalCapture; closed = true;
+      // Publishing a model result can append local tracking work, and local
+      // completion can start the pending model. Drain both lanes to stability.
+      for (;;) {
+        const local = localTail; await local;
+        if (running) await running;
+        if (local === localTail && !running && !pending) break;
+      }
+      finished = true;
+      if (cancelled) throw new Error("Live analysis cancelled.");
+      if (failure) throw failure;
+      return report();
+    },
+    async cancel() {
+      closed = true; cancelled = true; controller.abort();
+      if (pending?.frame.liveAnalysis) pending.frame.liveAnalysis.state = "failed";
+      if (active?.frame.liveAnalysis) active.frame.liveAnalysis.state = "failed";
+      const stopped = { error: new Error("Live analysis cancelled.") };
+      active?.settle(stopped); pending?.settle(stopped);
+      pending = undefined;
+      await Promise.allSettled([localTail, running]);
+    },
+  };
+}
