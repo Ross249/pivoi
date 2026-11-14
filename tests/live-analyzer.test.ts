@@ -96,8 +96,9 @@ test("initial scores reconsider an already captured cut before obsolete Box work
   const next = api.calls[2].body;
   expect(next.state.elapsedMs).toBe(latest.timestampMs - source.timestampMs);
   expect(next.state.previousScreenshot).toBeDefined();
-  const previousPixels = await sharp(Buffer.from(next.assets[next.state.previousScreenshot!].data_base64, "base64")).stats();
-  expect(previousPixels.channels[0].mean).toBeLessThan(60); // the measured dark scene, not the white zero baseline
+  const previousPixels = await sharp(Buffer.from(next.assets[next.state.previousScreenshot!].data_base64, "base64"))
+    .extract({ left: 0, top: 0, width: source.width, height: source.height }).raw().toBuffer();
+  expect(previousPixels[0]).toBeLessThan(60); // the measured dark scene, not the white zero baseline
   expect(latest.labels).toEqual([]);
   await session.cancel();
 });
