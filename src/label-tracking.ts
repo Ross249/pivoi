@@ -61,6 +61,27 @@ function sameFeature(before: Raster, after: Raster, oldBox: Box, newBox: Box, ex
     && (!foreground.length || lostForeground / foreground.length <= 0.25);
 }
 
+/** A fixed two-raster-pixel shell accommodates border rasterization and its
+ * resize-kernel spill. Only text controls qualify; the entire retained interior
+ * must still match strictly. Never search for whichever subcrop happens to fit. */
+function sameControlInterior(source: Region, target: Region, before: Raster, after: Raster): boolean {
+  if (source.kind !== "control" || !source.name.trim() || !source.text?.trim() || !source.capture?.visualSignature
+    || source.capture.visualSignature !== target.capture?.visualSignature || before.width !== after.width || before.height !== after.height) return false;
+  const a = source.bbox, b = target.bbox;
+  if (Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y), Math.abs(a.width - b.width), Math.abs(a.height - b.height)) > .25) return false;
+  const dx = 2 * before.viewportWidth / before.width, dy = 2 * before.viewportHeight / before.height;
+  if (dx > 3 || dy > 3) return false;
+  const inset = (box: Box): Box => ({ x: box.x + dx, y: box.y + dy, width: box.width - 2 * dx, height: box.height - 2 * dy });
+  const oldInterior = inset(a), currentInterior = inset(b);
+  if (oldInterior.width <= 0 || oldInterior.height <= 0 || currentInterior.width <= 0 || currentInterior.height <= 0
+    || oldInterior.width * oldInterior.height < a.width * a.height * .75 || currentInterior.width * currentInterior.height < b.width * b.height * .75) return false;
+  // sameFeature caps its grid at 128: do not use this exception for a crop
+  // large enough to skip interior pixels under that sampling budget.
+  if (Math.ceil(oldInterior.width * before.width / before.viewportWidth) > 128 || Math.ceil(oldInterior.height * before.height / before.viewportHeight) > 128
+    || Math.ceil(currentInterior.width * after.width / after.viewportWidth) > 128 || Math.ceil(currentInterior.height * after.height / after.viewportHeight) > 128) return false;
+  return hasFeature(before, oldInterior) && sameFeature(before, after, oldInterior, currentInterior, true);
+}
+
 /** A remount can change a captured node ID without changing the visible target.
  * Require one-to-one semantic, geometric and pixel agreement; a blank matching
  * background or a second plausible node is not identity evidence. */
@@ -77,6 +98,7 @@ export function remountedDom(old: Region, measured: SampleFrame, frame: SampleFr
   };
   const pixelsMatch = (source: Region, target: Region) => {
     if (hasFeature(before, source.bbox) && sameFeature(before, after, source.bbox, target.bbox, true)) return true;
+    if (sameControlInterior(source, target, before, after)) return true;
     // A captured icon can establish an icon-only control's continuity even
     // when transparent padding exposes a newly painted page background. Its
     // selector must prove descent from each control; never invent a crop from
