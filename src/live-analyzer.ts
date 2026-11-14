@@ -69,7 +69,7 @@ export function createLiveAnalyzer(config: AuditConfig, directory: string, onUpd
     result.notes.push("Every captured frame retains local pixel changes. Unscored frames can hold only still-visible targets from an earlier validated score publication; full localization may still be running. Scores and reused localization preserve their original source. Removed targets are not revived by delayed responses.");
     result.notes.push("Each measured frame retains its bounded raw scoreMeasurements batch. Up to 32 continuously validated positive-score targets survive across batches and fill compatible Top N vacancies immediately, including the measured source frame. New scores replace old scores for the same target; nonpositive scores remove it. DOM appearance follows continuously verified identity, while visual patches retain their measurement raster and all scores retain their original source.");
     result.notes.push("Sample timing separates capture timestamps from queue, processing, actual first request, and completion wall-clock times. Coalesced samples did not call the model.");
-    result.notes.push("Validated initial Jev scores publish immediately with candidate bounds while localization continues; scoresPublishedAtEpochMs records visibility, and completedAtEpochMs records full workflow completion. Refinement cannot restore a target lost after score publication. A changing sample differing in at least 65% of pixels from the active or previous model scene can interrupt obsolete work when the validated attention pool is empty and earlier scores have existed. This includes gradual transitions. Scene samples are protected from latest-sample coalescing; at most three priorities per device, at least 1500 capture milliseconds apart, and an active priority cannot be interrupted. Superseded workflows retain any already published scores but cannot publish late results.");
+    result.notes.push("Validated initial Jev scores publish immediately with candidate bounds while localization continues; scoresPublishedAtEpochMs records visibility, and completedAtEpochMs records full workflow completion. Refinement cannot restore a target lost after score publication. A changing sample differing in at least 65% of pixels from the active or previous model scene can interrupt obsolete work when the compatible attention window is below Top N and earlier scores have existed. Valid survivors remain visible. After initial scores publish, the newest prepared sample is reconsidered before refinement; an observed intervening scene change remains eligible even if the newest screenshot is locally unchanged. This includes gradual transitions. Scene samples are protected from latest-sample coalescing; at most three priorities per device, at least 1500 capture milliseconds apart, and an active priority cannot be interrupted. Superseded workflows retain any already published scores but cannot publish late results.");
     result.notes.push("Top N holds visible labels at full opacity until replacement or disappearance. Feature-coverage can reserve one verified positive-score color boundary; unverified boundaries require >=0.5. This does not increase the model's prominence score.");
     result.notes.push(...warnings);
     if (failure) result.notes.push(`Live analysis stopped: ${failure.message}`);
@@ -216,9 +216,18 @@ export function createLiveAnalyzer(config: AuditConfig, directory: string, onUpd
       const result = await scoreWithJev(working, candidates, previous?.frame, directory, { ...modelOptions(job), onScores: async scored => {
         checkJob(job);
         models.add(scored.model);
-        await enqueueLocal(() => publish(job, working, raster, scored.labels, sourceSnapshot, false));
+        await enqueueLocal(async () => {
+          await publish(job, working, raster, scored.labels, sourceSnapshot, false);
+          if (jobStopped(job)) return;
+          // Published prominence is valid comparison evidence even when the
+          // following scene priority cancels this source's optional refinement.
+          previousModel = { frame: working, raster };
+          // A cut can arrive before the first measured scores exist. Recheck
+          // the latest prepared sample now, before refining obsolete pixels.
+          if (lastPrepared && lastPrepared.job !== job)
+            prioritizeScene(lastPrepared.job, lastPrepared.raster, true);
+        });
         checkJob(job);
-        previousModel = { frame: working, raster };
       } });
       if (jobStopped(job)) return;
       labels = result.labels; models.add(result.model); result.warnings.forEach(warning => warnings.add(warning));
@@ -263,6 +272,33 @@ export function createLiveAnalyzer(config: AuditConfig, directory: string, onUpd
     })().catch(cause => fail(cause)).finally(() => { running = undefined; pump(); });
   };
 
+  const prioritizeScene = (job: Job, raster: Raster, reconsider = false): boolean => {
+    const reference = active?.raster ?? previousModel?.raster;
+    const referenceFrame = active?.frame ?? previousModel?.frame;
+    if (config.analyzer !== "jev" || !hadMeasuredAttention || job.frame.labels.length >= config.topN
+      || priority || active?.priority || active === job || !referenceFrame || job.frame.timestampMs <= referenceFrame.timestampMs
+      || emptyWhiteBaseline(raster) || (baseline && sameBaseline(baseline.raster, raster))) return false;
+    const changed = job.frame.visualChange ?? 0;
+    // Retain evidence of a real intervening cut when a later unchanged sample
+    // replaced it in the pending slot while the first score request was busy.
+    const latched = reconsider && capture!.frames.some(frame => processed.has(frame.id)
+      && frame.timestampMs > referenceFrame.timestampMs && frame.timestampMs <= job.frame.timestampMs && (frame.visualChange ?? 0) > 0);
+    if (!scenePriority.reserve(job.frame.timestampMs, changed || Number(latched), reference, raster)) return false;
+    job.priority = true; job.frame.liveAnalysis!.priority = "scene-change";
+    priority = job;
+    if (pending && pending !== job && pending.frame.liveAnalysis) pending.frame.liveAnalysis.state = "coalesced";
+    pending = undefined;
+    job.frame.liveAnalysis!.state = "pending";
+    if (active?.frame.liveAnalysis?.state === "analyzing"
+      && (active.frame.id !== firstContentId || active.frame.liveAnalysis.requestStartedAtEpochMs !== undefined)) {
+      active.frame.liveAnalysis.state = "superseded";
+      active.frame.liveAnalysis.supersededAtEpochMs = Date.now();
+      active.frame.liveAnalysis.supersededByFrameId = job.frame.id;
+      active.controller.abort();
+    }
+    pump(); return true;
+  };
+
   const schedule = (job: Job, raster: Raster) => {
     if (stopped()) return;
     if (job.frame.id === firstId && emptyWhiteBaseline(raster)) {
@@ -294,22 +330,7 @@ export function createLiveAnalyzer(config: AuditConfig, directory: string, onUpd
     if (duplicate && job.frame.id !== firstId && job.frame.id !== finalId) { job.frame.liveAnalysis!.state = "coalesced"; return; }
     if (!duplicate) firstContentId ??= job.frame.id;
     job.frame.liveAnalysis!.state = "pending";
-    const reference = active?.raster ?? previousModel?.raster;
-    if (config.analyzer === "jev" && hadMeasuredAttention && pool.size === 0 && !job.frame.labels.length && !priority && !active?.priority
-      && !duplicate && scenePriority.reserve(job.frame.timestampMs, job.frame.visualChange ?? 0, reference, raster)) {
-      job.priority = true; job.frame.liveAnalysis!.priority = "scene-change";
-      priority = job;
-      if (pending?.frame.liveAnalysis) pending.frame.liveAnalysis.state = "coalesced";
-      pending = undefined;
-      if (active?.frame.liveAnalysis?.state === "analyzing"
-        && (active.frame.id !== firstContentId || active.frame.liveAnalysis.requestStartedAtEpochMs !== undefined)) {
-        active.frame.liveAnalysis.state = "superseded";
-        active.frame.liveAnalysis.supersededAtEpochMs = Date.now();
-        active.frame.liveAnalysis.supersededByFrameId = job.frame.id;
-        active.controller.abort();
-      }
-      pump(); return;
-    }
+    if (!duplicate && prioritizeScene(job, raster)) return;
     if (pending?.frame.liveAnalysis) pending.frame.liveAnalysis.state = "coalesced";
     pending = job; pump();
   };

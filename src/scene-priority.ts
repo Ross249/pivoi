@@ -13,7 +13,7 @@ function changedFraction(before: Raster, after: Raster): number {
   return changed / (after.data.length / 3 || 1);
 }
 
-/** An empty validated attention pool is required by the caller. The budget,
+/** An underfilled validated attention window is required by the caller. The budget,
  * cooldown and protected priority workflow bound interruption under animation. */
 export class ScenePriority {
   private count = 0;
