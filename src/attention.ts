@@ -1,5 +1,5 @@
 import { validateBoundaryPixels } from "./boundary-validation";
-import { remountedDom } from "./label-tracking";
+import { remountedDom, trackedSourceId } from "./label-tracking";
 import { intersectionOverUnion, type Raster } from "./visual-diff";
 import type { AttentionEvidence, AttentionLabel, Box, CaptureEvent, Region, SampleFrame } from "./types";
 
@@ -132,6 +132,20 @@ export class TemporalAttention {
   }
 
   activeRank(id: string): number { const rank = this.activeIds.indexOf(id); return rank < 0 ? Infinity : rank; }
+
+  /** The live lane has already validated these held incumbents on this exact
+   * screenshot. Preserve a promoted reserve if this model batch omits it. */
+  retainValidatedHeld(labels: AttentionLabel[]): void {
+    for (const label of labels) {
+      const origin = label.tracking;
+      if (!origin || label.frameId !== this.previous?.frame.id || !this.observed.has(label.regionId)
+        || this.activeLabels.has(label.regionId) || label.source !== "jev" || !Number.isFinite(label.score) || label.score <= 0
+        || origin.sourceTimestampMs > this.previous.frame.timestampMs) continue;
+      this.activeLabels.set(label.regionId, { label: structuredClone(label), sourceFrameId: origin.sourceFrameId,
+        sourceTimestampMs: origin.sourceTimestampMs, sourceRegionId: trackedSourceId(label) });
+      this.activeIds.push(label.regionId);
+    }
+  }
 
   observe(frame: SampleFrame, regions: Region[], raster: Raster, events: CaptureEvent[]): void {
     const incumbents = Array.from(this.activeLabels);
