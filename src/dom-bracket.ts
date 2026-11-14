@@ -1,5 +1,5 @@
 import type { BrowserSnapshot } from "./capture-observer";
-import type { Box, DomSource, Region } from "./types";
+import type { Box, DomSource, Region, SampleFrame } from "./types";
 
 const validBox = (box: Box) => [box.x, box.y, box.width, box.height].every(Number.isFinite) && box.width > 0 && box.height > 0;
 const sameBox = (a: Box, b: Box) => validBox(a) && validBox(b) && a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
@@ -31,4 +31,26 @@ export function bracketDomSnapshot(before: BrowserSnapshot | undefined, after: B
     return points.length ? [{ ...source, points }] : [];
   });
   return { ...after, regions, domSources };
+}
+
+/** Describe missing evidence without treating it as proof that a node vanished.
+ * A valid precheck alone never supplies current DOM geometry. */
+export function describeDomObservation(input: {
+  before?: BrowserSnapshot; after?: BrowserSnapshot; bracket?: BrowserSnapshot;
+  sameDocument: boolean; contextLost: boolean; recovery: boolean; expiredPrecheck: boolean; postcheckTimeout: boolean;
+  screenshotStartedAt: number; captureStartedAt: number;
+}): NonNullable<SampleFrame["domObservation"]> {
+  const { before, after } = input;
+  if (!input.sameDocument || (before && after && before.documentTimeOrigin !== after.documentTimeOrigin)) return { status: "unavailable", reason: "document-changed" };
+  if (input.contextLost) return { status: "unavailable", reason: "context-lost" };
+  if (input.recovery) return { status: "unavailable", reason: "precheck-recovery" };
+  if (input.expiredPrecheck) return { status: "unavailable", reason: "precheck-expired" };
+  if (input.bracket) return { status: "complete", ...(Number.isFinite(input.bracket.documentTimeOrigin) ? { documentTimeOrigin: input.bracket.documentTimeOrigin } : {}) };
+  // Browser performance epochs have sub-millisecond precision; host Date.now
+  // dispatch times do not. Compare their shared millisecond, not a false future
+  // caused by truncating the host clock (observed in actual CDP traces).
+  if (input.postcheckTimeout && before && Number.isFinite(before.documentTimeOrigin) && Number.isFinite(before.epochMs)
+    && before.epochMs >= before.documentTimeOrigin! && before.epochMs >= input.captureStartedAt && Math.floor(before.epochMs) <= input.screenshotStartedAt)
+    return { status: "unavailable", reason: "postcheck-timeout", documentTimeOrigin: before.documentTimeOrigin!, beforeTimestampMs: Math.round(before.epochMs - input.captureStartedAt) };
+  return { status: "unavailable", reason: "observer-missing" };
 }

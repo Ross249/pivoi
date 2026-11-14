@@ -5,7 +5,7 @@ import { installCaptureObserver, type BrowserCaptureEvent, type BrowserSnapshot 
 import { CaptureCommands, CaptureCommandTimeout } from "./capture-command";
 import { CaptureCadence } from "./capture-cadence";
 import { AdjacentDomEndpoint } from "./adjacent-dom-endpoint";
-import { bracketDomSnapshot } from "./dom-bracket";
+import { bracketDomSnapshot, describeDomObservation } from "./dom-bracket";
 import { createHttpFallback } from "./navigation-fallback";
 import { startEgressProxy } from "./egress-proxy";
 import { assertTargetUrl, type TargetPolicy } from "./security";
@@ -202,6 +202,7 @@ export async function capturePage(config: AuditConfig, outputDir: string, onProg
       const shared = adjacentDom.take(Date.now(), config.intervalMs, immediate && !imageOnlyRecovery, generation, document);
       let beforeSnapshot: BrowserSnapshot | undefined = shared?.snapshot;
       let bracketHealthy = true;
+      let contextLost = false, expiredPrecheck = false;
       if (!imageOnlyRecovery && !beforeSnapshot) try {
         beforeSnapshot = snapshotValue(await commands.run(readSnapshot, Math.min(1500, deadline - Date.now()), lostContext))?.snapshot;
       } catch (error) {
@@ -213,12 +214,13 @@ export async function capturePage(config: AuditConfig, outputDir: string, onProg
           capture.warnings = [...warnings]; return;
         }
         if (!lostContext(error)) throw error;
+        contextLost = true;
       }
       if (generation !== navigationGeneration || recoveringNavigation || page.url().startsWith("chrome-error:")) { adjacentDom.clear(); return; }
       const before = Date.now();
       // Even a long synchronous consumer or host scheduling pause cannot make
       // an old endpoint appear freshly evaluated at this screenshot dispatch.
-      if (shared && before - shared.snapshot.epochMs > config.intervalMs) beforeSnapshot = undefined;
+      if (shared && before - shared.snapshot.epochMs > config.intervalMs) { beforeSnapshot = undefined; expiredPrecheck = true; }
       let image: { data: string };
       try {
         image = await commands.run(() => cdp.send("Page.captureScreenshot", { format: "png", captureBeyondViewport: false, optimizeForSpeed: true }, { timeout: 0 }), Math.min(3000, deadline - before), missingSurface);
@@ -253,6 +255,7 @@ export async function capturePage(config: AuditConfig, outputDir: string, onProg
           imageOnlyTimeout = true;
           warnings.add("DOM sampling timed out; affected screenshots contain image evidence only, without reused DOM geometry.");
         } else if (!lostContext(error)) throw error;
+        else contextLost = true;
       }
       // Observer failures are not navigation transients, even though their
       // error message contains the word "target".
@@ -261,12 +264,15 @@ export async function capturePage(config: AuditConfig, outputDir: string, onProg
       const afterSnapshot = value?.snapshot;
       const sameDocument = document === documentGeneration;
       const snapshot = sameDocument ? bracketDomSnapshot(beforeSnapshot, afterSnapshot) : undefined;
+      const domObservation = describeDomObservation({ before: beforeSnapshot, after: afterSnapshot, bracket: snapshot,
+        sameDocument, contextLost, recovery: imageOnlyRecovery, expiredPrecheck, postcheckTimeout: imageOnlyTimeout,
+        screenshotStartedAt: before, captureStartedAt: startedAt });
       const omitted = (afterSnapshot?.regions.length ?? 0) - (snapshot?.regions.length ?? 0);
       if (omitted) { omittedRegions += omitted; warnings.add("DOM candidates appearing or changing across a screenshot were omitted instead of pairing later geometry with earlier pixels."); }
       if (typeof value?.title === "string") capture.pageTitle = value.title.trim().slice(0, 300);
       const id = `frame-${String(frames.length).padStart(4, "0")}`;
       await Bun.write(join(outputDir, `${id}.png`), Buffer.from(image.data, "base64"));
-      const frame: SampleFrame = { id, timestampMs, capturedAtEpochMs, screenshot: `${id}.png`, ...viewport, regions: snapshot?.regions ?? [], labels: [], eventIds: [],
+      const frame: SampleFrame = { id, timestampMs, capturedAtEpochMs, screenshot: `${id}.png`, ...viewport, regions: snapshot?.regions ?? [], labels: [], eventIds: [], domObservation,
         ...(snapshot ? { domSources: snapshot.domSources, domBeforeTimestampMs: Math.round(beforeSnapshot!.epochMs - startedAt), domTimestampMs: Math.round(snapshot.epochMs - startedAt),
           ...(shared ? { domBeforeReusedFromFrameId: shared.frameId } : {}) } : {}) };
       if (bracketHealthy && snapshot && afterSnapshot)
