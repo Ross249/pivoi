@@ -559,14 +559,22 @@ test("the final drain has a deadline even when JSON parsing is stalled", async (
 });
 
 test("a whole model workflow timeout stops further provider work", async () => {
-  const api = provider(), result = capture();
-  const session = createLiveAnalyzer(config, directory, undefined, { apiKey: "test", fetch: api.fetch, workflowTimeoutMs: 20, finalDrainTimeoutMs: 1000 });
+  const api = provider(), result = capture(); let updates = 0;
+  const session = createLiveAnalyzer(config, directory, () => { updates++; }, { apiKey: "test", fetch: api.fetch, workflowTimeoutMs: 20, finalDrainTimeoutMs: 1000 });
   const zero = frame(0); session.push(zero, result);
   await until(() => zero.liveAnalysis?.state === "failed");
   await expect(session.finish(result)).rejects.toThrow("Live baseline workflow exceeded its 20 ms limit");
-  expect(api.calls).toHaveLength(1);
-  expect(api.calls[0].signal?.aborted).toBe(true);
-  api.answer(0); await session.cancel();
+  // Image encoding belongs to this deadline too, so a busy run may expire
+  // before HTTP dispatch. Any request that did start must already be aborted.
+  const requests = api.calls.length, count = updates;
+  expect(requests).toBeLessThanOrEqual(1);
+  api.calls.forEach((call, index) => { expect(call.signal?.aborted).toBe(true); api.answer(index); });
+  await Bun.sleep(20);
+  expect(api.calls).toHaveLength(requests); expect(updates).toBe(count);
+  expect(zero.assessment).toBeUndefined(); expect(zero.labels).toEqual([]);
+  await session.cancel(); session.push(frame(1), result); await Bun.sleep(10);
+  expect(api.calls).toHaveLength(requests); expect(updates).toBe(count);
+  expect(result.frames).toHaveLength(1);
 });
 
 test("an internally retained score cannot revive a target omitted from the latest model batch", async () => {
