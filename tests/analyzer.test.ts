@@ -152,6 +152,36 @@ test("a giant hero is replaced by bounded patches around real image detail", () 
   expect(candidates.some(region=>region.bbox.x<=500 && region.bbox.x+region.bbox.width>=520 && region.bbox.y<=220 && region.bbox.y+region.bbox.height>=240)).toBe(true);
 });
 
+test("shared media scan bounds preserve ordered identities, clipping and DOM evidence per frame", () => {
+  const image: Raster = { data: new Uint8Array(320 * 240 * 3).fill(255), width: 320, height: 240, viewportWidth: 800, viewportHeight: 600 };
+  for (const [px, py] of [[50, 50], [150, 120], [260, 190]]) for (let y = py; y < py + 8; y++) for (let x = px; x < px + 8; x++)
+    image.data.fill(0, (y * 320 + x) * 3, (y * 320 + x) * 3 + 3);
+  const f = frame("shared", 0);
+  f.regions = [
+    ["outer", 0, 0, 800, 600], ["same", 0, 0, 800, 600], ["overlap", 100, 100, 300, 260],
+    // These two distinct CSS rectangles normalize to the same raster bounds.
+    ["near", 100.1, 100.1, 299.8, 259.8], ["normalized", 101, 101, 298, 258],
+  ].map(([id, x, y, width, height]) => ({ id: String(id), name: String(id), type: "dom", kind: "media", tag: "canvas",
+    bbox: { x: Number(x), y: Number(y), width: Number(width), height: Number(height) } }));
+  f.domSources = [{ id: "hit", name: "Top hit", tag: "canvas", selector: "#hit", snippet: '<canvas id="hit"></canvas>',
+    bbox: { x: 0, y: 0, width: 800, height: 600 }, points: [{ x: 130, y: 130 }, { x: 380, y: 305 }, { x: 655, y: 480 }] }];
+  const before = structuredClone(f);
+  const candidates = selectRegions(f, image);
+  expect(candidates.map(({ id, parentId, bbox, domSource }) => ({ id, parentId, bbox, domSource }))).toEqual([
+    { id: "patch-outer-38-29", parentId: "outer", bbox: { x: 612.4807692307692, y: 467.75, width: 96, height: 32 }, domSource: { sourceId: "hit", evidence: "hit-test", coverage: 1 } },
+    { id: "patch-outer-21-18", parentId: "outer", bbox: { x: 330.42105263157896, y: 292.75, width: 96, height: 32 }, domSource: { sourceId: "hit", evidence: "hit-test", coverage: 1 } },
+    { id: "patch-overlap-0-1", parentId: "overlap", bbox: { x: 100, y: 117.75, width: 96, height: 32 }, domSource: { sourceId: "hit", evidence: "hit-test", coverage: 1 } },
+    { id: "patch-overlap-13-12", parentId: "overlap", bbox: { x: 304, y: 292.75, width: 96, height: 32 }, domSource: { sourceId: "hit", evidence: "hit-test", coverage: 1 } },
+    { id: "patch-viewport-6-8", parentId: undefined, bbox: { x: 91.8913043478261, y: 123.8913043478261, width: 96, height: 32 }, domSource: { sourceId: "hit", evidence: "hit-test", coverage: 1 } },
+  ]);
+  expect(f).toEqual(before);
+  const expected = structuredClone(candidates);
+  candidates[0].bbox.x = -500;
+  expect(selectRegions(f, image)).toEqual(expected);
+  image.data.fill(255);
+  expect(selectRegions({ ...f, id: "blank-next", timestampMs: 500 }, image)).toEqual([]);
+});
+
 test("every frame keeps precise changes even when its salience analysis is skipped", async () => {
   const frames:SampleFrame[]=[];
   for(let i=0;i<14;i++){

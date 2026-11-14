@@ -68,6 +68,18 @@ function contrast(box: Box, raster: Raster): number {
 
 export function selectRegions(frame: SampleFrame, raster: Raster, tracker?: TemporalAttention, events: CaptureEvent[] = []): Region[] {
   const dom: Region[] = [], patches: Region[] = [];
+  // Media can share the viewport or another parent's pixel bounds. Scan that
+  // raster area once per selection; identities and parent-relative IDs remain
+  // separate, and no evidence is reused across frames.
+  const detailScans = new Map<string, Box[]>();
+  const details = (bounds = { x: 0, y: 0, width: raster.viewportWidth, height: raster.viewportHeight }) => {
+    const sx = raster.viewportWidth / raster.width, sy = raster.viewportHeight / raster.height;
+    const key = [Math.max(0, Math.ceil(bounds.x / sx)), Math.max(0, Math.ceil(bounds.y / sy)),
+      Math.min(raster.width, Math.floor((bounds.x + bounds.width) / sx)), Math.min(raster.height, Math.floor((bounds.y + bounds.height) / sy))].join(",");
+    let boxes = detailScans.get(key);
+    if (!boxes) { boxes = detailPatches(raster, bounds); detailScans.set(key, boxes); }
+    return boxes.map(box => ({ ...box }));
+  };
   const patch = (box: Box, parent?: Region): Region => ({ id: `patch-${parent?.id ?? "viewport"}-${Math.round((box.x - (parent?.bbox.x ?? 0)) / 16)}-${Math.round((box.y - (parent?.bbox.y ?? 0)) / 16)}`, type: "visual-region", kind: "image-patch", name: parent ? `${parent.name.slice(0, 48)} detail` : "Image detail", parentId: parent?.id, bbox: box });
   for (const region of frame.regions.filter(item => item.type === "dom")) {
     const bbox = clip(region.bbox, frame); if (!bbox) continue;
@@ -79,9 +91,9 @@ export function selectRegions(frame: SampleFrame, raster: Raster, tracker?: Temp
     const maxArea = textRun ? Math.min(80_000, frame.width * frame.height * 0.1) : 40_000;
     const localized = bbox.width <= 360 && bbox.height <= (textRun ? 224 : 160) && bbox.width * bbox.height <= maxArea;
     if ((kind === "text" || kind === "control" || (kind === "media" && bbox.width <= 128 && bbox.height <= 128)) && localized) dom.push({ ...region, bbox, kind });
-    else if (kind === "media" || kind === "surface") patches.push(...detailPatches(raster, bbox).slice(0, 2).map(box => patch(box, region)));
+    else if (kind === "media" || kind === "surface") patches.push(...details(bbox).slice(0, 2).map(box => patch(box, region)));
   }
-  patches.push(...detailPatches(raster).map(box => patch(box)));
+  patches.push(...details().map(box => patch(box)));
   // A viewport edge proposal on a glyph is still text, not a second media
   // feature. Keep those pixels represented by their measured DOM text/control.
   const semantic = frame.regions.filter(region => region.type === "dom"
