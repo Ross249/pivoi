@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "description": "Real paired Jev homepage audits; planned entries are not reports.",
+  "ranking": {
+    "provider": "Similarweb",
+    "period": "2026-10",
+    "publishedAt": "2026-11-10",
+    "checkedAt": "2026-11-14",
+    "source": "https://www.similarweb.com/blog/research/market-research/most-visited-websites/"
+  },
+  "captureSettings": { "analyzer": "jev", "durationMs": 20000, "intervalMs": 500, "topN": 5, "devices": ["desktop", "mobile"] },
+  "imagePolicy": { "format": "webp", "lossless": true, "resize": false, "dropFrames": false, "deduplicate": "Identical decoded RGBA pixels within each audit share one image asset." },
+  "sites": [
+    { "id": "google", "name": "Google", "url": "https://www.google.com/", "rank": 1, "style": "Minimal search homepage", "status": "planned" },
+    { "id": "wikipedia", "name": "Wikipedia", "url": "https://www.wikipedia.org/", "rank": 11, "style": "Multilingual encyclopedia portal", "status": "planned" },
+    { "id": "amazon", "name": "Amazon", "url": "https://www.amazon.com/", "rank": 13, "style": "Dense commerce and merchandising", "status": "planned" },
+    { "id": "microsoft", "name": "Microsoft", "url": "https://www.microsoft.com/", "rank": 29, "style": "Product and service grid", "status": "planned" },
+    { "id": "github", "name": "GitHub", "url": "https://github.com/", "rank": 39, "style": "Developer product storytelling and motion", "status": "planned" },
+    { "id": "apple", "name": "Apple", "url": "https://www.apple.com/", "rank": 50, "style": "Large product photography and media hero", "status": "planned" }
+  ]
+}
