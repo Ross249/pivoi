@@ -43,12 +43,18 @@ function assertNotBlocked(url: URL, policy: TargetPolicy, addresses: string[] = 
 }
 
 /** Accept normal pasted domains without dropping SPA route fragments. */
+const hasWebsiteScheme = (text: string) => /^[a-z][a-z\d+.-]*:\/\//i.test(text) || /^(file|data|javascript|mailto|blob|about):/i.test(text);
 export function normalizeWebsiteUrl(input: string): URL {
   const text = input.trim();
   if (!text) throw new Error("Enter a website URL.");
-  const hasScheme = /^[a-z][a-z\d+.-]*:\/\//i.test(text) || /^(file|data|javascript|mailto|blob|about):/i.test(text);
-  const localHost = /^(localhost(?:\.|:|\/|$)|\[::1\]|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/i.test(text);
-  try { return new URL(hasScheme ? text : text.startsWith("//") ? `https:${text}` : `${localHost ? "http" : "https"}://${text}`); }
+  try {
+    if (hasWebsiteScheme(text)) return new URL(text);
+    const url = new URL(text.startsWith("//") ? `https:${text}` : `https://${text}`);
+    const host = url.hostname.replace(/^\[|\]$/g, "").replace(/\.$/, "");
+    // Inspect the parsed host, not prefixes such as localhost.example.com.
+    if (!text.startsWith("//") && (host === "localhost" || host.endsWith(".localhost") || isLocalAddress(host))) return new URL(`http://${text}`);
+    return url;
+  }
   catch { throw new Error("Enter a valid HTTP(S) website URL or domain."); }
 }
 
@@ -86,6 +92,15 @@ export function parseTargetUrl(input: string, policy: TargetPolicy = {}): URL {
 }
 
 export function parsePublicUrl(input: string): URL { return parseTargetUrl(input); }
+
+/** Preserve the user's implicit transport choice before URL canonicalization
+ * removes an explicitly written default port (for example example.com:443). */
+export function parseWebsiteTarget(input: string, policy: TargetPolicy = {}): { url: URL; httpFallbackUrl?: string } {
+  const url = parseTargetUrl(input, policy), text = input.trim();
+  const inferredHttps = url.protocol === "https:" && !hasWebsiteScheme(text);
+  const httpFallbackUrl = inferredHttps ? parseTargetUrl(text.startsWith("//") ? `http:${text}` : `http://${text}`, policy).href : undefined;
+  return { url, ...(httpFallbackUrl ? { httpFallbackUrl } : {}) };
+}
 
 export async function resolveTarget(input: string, policy: TargetPolicy = {}): Promise<ResolvedTarget> {
   const url = parseTargetUrl(input, policy);

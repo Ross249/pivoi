@@ -47,7 +47,8 @@ test("WebSocket proxy preserves the handshake and buffered first message while e
 });
 
 test("CONNECT and HTTP reach localhost listeners on either address family without re-resolving", async () => {
-  const proxy = await startEgressProxy(undefined, { network: "local" });
+  const failed: string[] = [];
+  const proxy = await startEgressProxy(undefined, { network: "local" }, { onConnectionFailed: origin => failed.push(origin) });
   try {
     for (const hostname of ["127.0.0.1", "::1"]) {
       const site = Bun.serve({ hostname, port: 0, fetch() { return new Response(`reached-${hostname}`); } });
@@ -68,7 +69,28 @@ test("CONNECT and HTTP reach localhost listeners on either address family withou
           });
         });
         expect(result).toContain(`reached-${hostname}`);
+        // A refused sibling address cannot authorize HTTP downgrade when the
+        // same validated DNS set contains a reachable destination.
+        expect(failed).toEqual([]);
       } finally { site.stop(true); }
     }
   } finally { await proxy.close(); }
+});
+
+test("only exhausted approved connection refusals produce target-specific fallback evidence", async () => {
+  const site = Bun.serve({hostname:"127.0.0.1",port:0,fetch:()=>new Response("temporary listener")});
+  const port = site.port!; await site.stop(true);
+  const failed: string[] = [], rejected: string[] = [];
+  const allowed = await startEgressProxy(undefined,{network:"local"},{onConnectionFailed:origin=>failed.push(origin)});
+  const blocked = await startEgressProxy(undefined,{network:"local",blockedLoopbackPorts:[port]},{onConnectionFailed:origin=>rejected.push(origin)});
+  const attempt = (proxyUrl: string) => new Promise<void>((resolve,reject)=>{
+    const socket=connect({host:"127.0.0.1",port:Number(new URL(proxyUrl).port)});
+    socket.setTimeout(3000,()=>{socket.destroy();reject(new Error("CONNECT did not terminate"));});
+    socket.on("data",()=>{}); socket.on("error",()=>{}); socket.once("close",()=>resolve());
+    socket.once("connect",()=>socket.write(`CONNECT localhost:${port} HTTP/1.1\r\nHost: localhost:${port}\r\n\r\n`));
+  });
+  try {
+    await attempt(allowed.url); expect(failed).toEqual([`https://localhost:${port}`]);
+    await attempt(blocked.url); expect(rejected).toEqual([]);
+  } finally { await Promise.all([allowed.close(),blocked.close()]); }
 });

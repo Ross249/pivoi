@@ -29,6 +29,18 @@ async function terminal(store: AuditStore,id: string) {
 }
 async function drain(store: AuditStore){for(const audit of store.list())await terminal(store,audit.id);}
 
+test("bare input is canonicalized for both devices while retaining only derived transport intent", async () => {
+  const {api,store}=await setup();
+  const response=await api(post("/api/audit-pairs",{...input,url:"8.8.8.8:443/app?q=1#route",httpFallbackUrl:"http://127.0.0.1"}));
+  expect(response.status).toBe(202);
+  const pair=await response.json() as AuditPair;
+  for(const child of Object.values(pair.audits)) {
+    expect(child.config.url).toBe("https://8.8.8.8/app?q=1#route");
+    expect(child.config.httpFallbackUrl).toBe("http://8.8.8.8:443/app?q=1#route");
+  }
+  await drain(store);
+});
+
 test("one request creates linked fresh devices and overlaps both captures", async () => {
   let release!:()=>void; const gate=new Promise<void>(resolve=>{release=resolve;});
   const devices:Device[]=[];let active=0,maximum=0;
