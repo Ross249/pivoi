@@ -26,7 +26,7 @@ async function until(predicate: () => boolean, message = "condition"): Promise<v
   while (!predicate()) { if (Date.now() > end) throw new Error(`Timed out waiting for ${message}`); await Bun.sleep(5); }
 }
 function provider() {
-  const calls: { body: { questions: Record<string, { type: string }>; state: { frameId?: string; candidates?: { name: string }[] } }; resolve: (response: Response) => void; signal?: AbortSignal | null }[] = [];
+  const calls: { body: { questions: Record<string, { type: string }>; assets: Record<string, { data_base64: string }>; state: { frameId?: string; candidates?: { name: string }[]; previousScreenshot?: string; elapsedMs?: number } }; resolve: (response: Response) => void; signal?: AbortSignal | null }[] = [];
   let inFlight = 0, peak = 0;
   const fetch = async (_url: string, init: RequestInit): Promise<Response> => {
     inFlight++; peak = Math.max(peak, inFlight);
@@ -83,15 +83,21 @@ test("a partially depleted scene interrupts obsolete work and keeps compatible m
 test("initial scores reconsider an already captured cut before obsolete Box work even when latest pixels are unchanged", async () => {
   const api = provider(), result = capture();
   const session = createLiveAnalyzer(config, directory, undefined, { apiKey: "test", fetch: api.fetch, refineLimit: 1 });
-  const source = await sceneFrame(0, "A"), cut = await sceneFrame(1, "B"), latest = await sceneFrame(2, "B");
-  session.push(source, result); await until(() => api.calls.length === 1);
+  const zero = frame(0), source = await sceneFrame(1, "A"), cut = await sceneFrame(2, "B"), latest = await sceneFrame(3, "B");
+  session.push(zero, result); await until(() => api.calls.length === 1); api.answer(0);
+  session.push(source, result); await until(() => api.calls.length === 2);
   session.push(cut, result); session.push(latest, result); await until(() => !!latest.diffResolution);
-  expect(latest.visualChange).toBe(0); expect(api.calls[0].signal?.aborted).toBe(false); expect(api.calls).toHaveLength(1);
-  api.answer(0, name => name === "Scene A" ? 3 : 0); await until(() => api.calls.length === 2);
+  expect(latest.visualChange).toBe(0); expect(api.calls[1].signal?.aborted).toBe(false); expect(api.calls).toHaveLength(2);
+  api.answer(1, name => name === "Scene A" ? 3 : 0); await until(() => api.calls.length === 3);
   expect(source.liveAnalysis?.scoresPublishedAtEpochMs).toBeDefined(); expect(source.liveAnalysis?.state).toBe("superseded");
   expect(source.liveAnalysis?.completedAtEpochMs).toBeUndefined(); expect(latest.liveAnalysis?.priority).toBe("scene-change");
-  expect(cut.liveAnalysis?.state).toBe("coalesced"); expect(api.calls[1].body.questions.score_0).toBeDefined();
-  expect(api.calls[1].body.questions.box_0).toBeUndefined(); expect(api.calls[1].body.state.candidates?.some(item => item.name === "Scene B")).toBe(true);
+  expect(cut.liveAnalysis?.state).toBe("coalesced"); expect(api.calls[2].body.questions.score_0).toBeDefined();
+  expect(api.calls[2].body.questions.box_0).toBeUndefined(); expect(api.calls[2].body.state.candidates?.some(item => item.name === "Scene B")).toBe(true);
+  const next = api.calls[2].body;
+  expect(next.state.elapsedMs).toBe(latest.timestampMs - source.timestampMs);
+  expect(next.state.previousScreenshot).toBeDefined();
+  const previousPixels = await sharp(Buffer.from(next.assets[next.state.previousScreenshot!].data_base64, "base64")).stats();
+  expect(previousPixels.channels[0].mean).toBeLessThan(60); // the measured dark scene, not the white zero baseline
   expect(latest.labels).toEqual([]);
   await session.cancel();
 });

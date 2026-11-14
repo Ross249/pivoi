@@ -218,13 +218,16 @@ export function createLiveAnalyzer(config: AuditConfig, directory: string, onUpd
         models.add(scored.model);
         await enqueueLocal(async () => {
           await publish(job, working, raster, scored.labels, sourceSnapshot, false);
+          if (jobStopped(job)) return;
+          // Published prominence is valid comparison evidence even when the
+          // following scene priority cancels this source's optional refinement.
+          previousModel = { frame: working, raster };
           // A cut can arrive before the first measured scores exist. Recheck
           // the latest prepared sample now, before refining obsolete pixels.
-          if (!jobStopped(job) && lastPrepared && lastPrepared.job !== job)
+          if (lastPrepared && lastPrepared.job !== job)
             prioritizeScene(lastPrepared.job, lastPrepared.raster, true);
         });
         checkJob(job);
-        previousModel = { frame: working, raster };
       } });
       if (jobStopped(job)) return;
       labels = result.labels; models.add(result.model); result.warnings.forEach(warning => warnings.add(warning));
