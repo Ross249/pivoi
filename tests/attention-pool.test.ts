@@ -152,3 +152,68 @@ test("pool capacity is bounded, incumbents remain stable, and every compatible T
     expect(new Set(window.map(label => label.regionId)).size).toBe(topN);
   }
 });
+
+const overlapGroup = (suffix: string, y: number): Region[] => [50, 34, 66].map((x, index) => ({ ...region(`${suffix}-${index}`),
+  bbox: { x, y, width: 100, height: 24 } }));
+
+test("a blocking winner yields to two compatible measured reserves without changing their evidence", () => {
+  const items = overlapGroup("a", 20), source = frame(0, items), pixels = raster();
+  const measured = items.map((item, index) => score(item, source, 3 - index / 2)), before = structuredClone(measured);
+  const pool = new AttentionPool().withBatch(source, pixels, measured, [measured[0]], []);
+  const current = frame(1, items); pool.observe(current, pixels);
+  const selected = pool.window(current, [measured[0]], 2);
+  expect(selected.map(label => label.regionId)).toEqual(["a-1", "a-2"]);
+  expect(selected.map(label => label.score)).toEqual([2.5, 2]);
+  expect(selected.every(label => label.tracking?.sourceFrameId === source.id && label.frameId === current.id)).toBe(true);
+  expect(selected.map(label => label.bbox)).toEqual(items.slice(1).map(item => item.bbox));
+  expect(measured).toEqual(before);
+  for (let index = 0; index < 4; index++) expect(pool.window(current, selected, 2)).toEqual(selected);
+});
+
+test("filling a vacancy removes the fewest preferred identities and preserves verified feature coverage", () => {
+  const items = [...overlapGroup("plain", 20), ...overlapGroup("feature", 80)], source = frame(0, items);
+  const measured = items.map((item, index) => score(item, source, 4 - index / 10));
+  const feature: AttentionLabel = { ...measured[3], localization: "jev-tile",
+    attention: { score: measured[3].score, decay: 1, unchangedMs: 0, evidence: [], selection: "feature-coverage" },
+    boundaryVerification: { method: "jev-tile", model: "jev-test", presence: .9, contrast: 30 } };
+  const pool = new AttentionPool().withBatch(source, raster(), measured, [measured[0], feature], []);
+  const selected = pool.window(source, [measured[0], feature], 3);
+  expect(selected.map(label => label.regionId)).toEqual(["feature-0", "plain-1", "plain-2"]);
+  expect(selected.filter(label => ["plain-0", "feature-0"].includes(label.regionId))).toHaveLength(1);
+  expect(selected[0]).toEqual(feature);
+});
+
+test("several blocking preferences can be replaced together through the configured Top N limit", () => {
+  const items = Array.from({ length: 5 }, (_, index) => overlapGroup(String(index), 20 + index * 50)).flat();
+  const source = frame(0, items), measured = items.map((item, index) => score(item, source, 4 - index / 10));
+  const preferred = measured.filter((_, index) => index % 3 === 0);
+  const pool = new AttentionPool().withBatch(source, raster(), measured, preferred, []);
+  const selected = pool.window(source, preferred, 10);
+  expect(selected).toHaveLength(10);
+  expect(selected.map(label => label.regionId).sort()).toEqual(items.filter((_, index) => index % 3 !== 0).map(item => item.id).sort());
+  expect(pool.window(source, selected, 10)).toEqual(selected);
+});
+
+test("an overlapping chain fills four slots while retaining the compatible incumbent", () => {
+  const items = Array.from({ length: 7 }, (_, index) => ({ ...region(String(index)), bbox: { x: 20 + index * 16, y: 20, width: 100, height: 24 } }));
+  const source = frame(0, items), measured = items.map(item => score(item, source));
+  const pool = new AttentionPool().withBatch(source, raster(), measured, [measured[1], measured[4]], []);
+  const selected = pool.window(source, [measured[1], measured[4]], 4);
+  expect(selected.map(label => label.regionId).sort()).toEqual(["0", "2", "4", "6"]);
+  expect(selected.find(label => label.regionId === "4")).toEqual(measured[4]);
+});
+
+test("an underfilled pool cannot invent a reserve from nonpositive scores or incompatible duplicates", () => {
+  const item = region("preferred"), duplicate = { ...item, id: "duplicate" }, zero = region("zero", 1), negative = region("negative", 2);
+  const source = frame(0, [item, duplicate, zero, negative]);
+  const measured = [score(item, source, .1), score(duplicate, source, 4), score(zero, source, 0), score(negative, source, -1)];
+  const pool = new AttentionPool().withBatch(source, raster(), measured, [measured[0]], []);
+  expect(pool.window(source, [measured[0]], 5)).toEqual([measured[0]]);
+});
+
+test("a full compatible window retains its existing preferences despite higher-scoring alternatives", () => {
+  const items = [...overlapGroup("a", 20), region("separate", 7)], source = frame(0, items);
+  const measured = items.map((item, index) => score(item, source, index === 0 ? .1 : 4));
+  const preferred = [measured[0], measured[3]], pool = new AttentionPool().withBatch(source, raster(), measured, preferred, []);
+  expect(pool.window(source, preferred, 2)).toEqual(preferred);
+});
