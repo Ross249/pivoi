@@ -138,7 +138,7 @@ export async function capturePage(config: AuditConfig, outputDir: string, onProg
     const cdp = await context.newCDPSession(page);
     await cdp.send("Network.enable");
     await cdp.send("Network.setCacheDisabled", { cacheDisabled: true });
-    const blank = await cdp.send("Page.captureScreenshot", { format: "png", captureBeyondViewport: false }, { timeout: 5_000 });
+    const blank = await cdp.send("Page.captureScreenshot", { format: "png", captureBeyondViewport: false, optimizeForSpeed: true }, { timeout: 5_000 });
     await Bun.write(join(outputDir, "frame-0000.png"), Buffer.from(blank.data, "base64"));
     startedAt = Date.now();
     capture.startedAtEpochMs = startedAt;
@@ -204,7 +204,7 @@ export async function capturePage(config: AuditConfig, outputDir: string, onProg
       const before = Date.now();
       let image: { data: string };
       try {
-        image = await commands.run(() => cdp.send("Page.captureScreenshot", { format: "png", captureBeyondViewport: false }, { timeout: 0 }), Math.min(3000, deadline - before), missingSurface);
+        image = await commands.run(() => cdp.send("Page.captureScreenshot", { format: "png", captureBeyondViewport: false, optimizeForSpeed: true }, { timeout: 0 }), Math.min(3000, deadline - before), missingSurface);
       } catch (error) {
         if (error instanceof CaptureCommandTimeout) {
           screenshotTimeouts++;
