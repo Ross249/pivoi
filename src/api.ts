@@ -2,12 +2,8 @@ import { basename, join } from "node:path";
 import { defaultConfig, parseConfig } from "./config";
 import { assertTargetUrl } from "./security";
 import { AuditStore } from "./store";
-import type { Annotation, Audit, AuditConfig, AuditPair, AttentionReport, CaptureResult, ProgressCallback } from "./types";
-
-interface Pipeline {
-  capture(config: AuditConfig, directory: string, progress: ProgressCallback): Promise<CaptureResult>;
-  analyze(capture: CaptureResult, config: AuditConfig, directory: string, progress: ProgressCallback): Promise<AttentionReport>;
-}
+import { runAudit, type AuditPipeline } from "./audit-runner";
+import type { Annotation, Audit, AuditPair } from "./types";
 
 function json(data: unknown, status = 200): Response {
   return Response.json(data, { status, headers: { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" } });
@@ -34,7 +30,7 @@ async function body(request: Request): Promise<unknown> {
   return JSON.parse(content + decoder.decode());
 }
 
-export function createApi(store: AuditStore, pipeline: Pipeline, options: { blockedLoopbackPorts?: readonly number[] } = {}) {
+export function createApi(store: AuditStore, pipeline: AuditPipeline, options: { blockedLoopbackPorts?: readonly number[] } = {}) {
   const queue: Audit[] = [];
   let running = 0;
   let admissions = 0;
@@ -48,30 +44,7 @@ export function createApi(store: AuditStore, pipeline: Pipeline, options: { bloc
   const listeners = new Map<string, Set<(audit: Audit) => void>>();
   const notify = (audit: Audit) => { for (const fn of listeners.get(audit.id) ?? []) fn(audit); };
 
-  async function run(audit: Audit) {
-    const progress = (message: string) => { audit.progress = message; notify(audit); };
-    try {
-      audit.status = "recording";
-      progress("Opening a fresh browser session…");
-      await store.save(audit);
-      audit.capture = await pipeline.capture(audit.config, store.path(audit.id), progress);
-      if (audit.capture.pageAccess === "challenge") throw new Error("The website presented an access challenge. Visual analysis was skipped.");
-      if (audit.capture.pageAccess === "http-error" || (audit.capture.httpStatus ?? 200) >= 400) throw new Error(`The website returned an HTTP error${audit.capture.httpStatus ? ` (${audit.capture.httpStatus})` : ""}. Visual analysis was skipped.`);
-      audit.status = "analyzing";
-      progress(audit.config.analyzer === "jev" ? "Scoring visual regions with Jev…" : "Computing heuristic preview…");
-      await store.save(audit);
-      audit.report = await pipeline.analyze(audit.capture, audit.config, store.path(audit.id), progress);
-      audit.status = "complete";
-      audit.progress = "Analysis complete";
-    } catch (error) {
-      audit.status = "failed";
-      audit.progress = "Analysis failed";
-      audit.error = error instanceof Error ? error.message : "Unexpected analysis error";
-      if (process.env.JEV_API_KEY) audit.error = audit.error.split(process.env.JEV_API_KEY).join("[redacted]");
-    }
-    try { await store.save(audit); } catch { audit.status = "failed"; audit.error = "Could not save the report. Check disk access and free space."; }
-    notify(audit);
-  }
+  const run = (audit: Audit) => runAudit(audit, store, pipeline, notify);
   function drain() {
     while (running < 2 && queue.length) {
       // A linked pair waits for both worker slots, rather than recording one
@@ -159,30 +132,42 @@ export function createApi(store: AuditStore, pipeline: Pipeline, options: { bloc
       if (parts[3] === "events" && request.method === "GET") {
         const encoder = new TextEncoder();
         let cleanup = () => {};
+        let pump = () => {};
         const stream = new ReadableStream<Uint8Array>({
           start(controller) {
             let closed = false;
+            let pending: Audit | undefined;
             let heartbeat: ReturnType<typeof setInterval> | undefined;
             const finish = () => {
               if (closed) return;
               closed = true;
+              pending = undefined;
               clearInterval(heartbeat);
               listeners.get(audit.id)?.delete(send);
               request.signal.removeEventListener("abort", finish);
               try { controller.close(); } catch { /* Already canceled. */ }
             };
-            const send = (current: Audit) => {
-              if (closed) return;
+            pump = () => {
+              if (closed || !pending || (controller.desiredSize ?? 0) <= 0) return;
+              const current = pending;
+              pending = undefined;
               try { controller.enqueue(encoder.encode(`data: ${JSON.stringify(current)}\n\n`)); } catch { finish(); return; }
               if (["complete", "failed"].includes(current.status)) finish();
             };
+            // A slow viewer needs the latest snapshot, not an unbounded queue
+            // of increasingly large historical copies of the same capture.
+            const send = (current: Audit) => { if (!closed) { pending = current; pump(); } };
             cleanup = finish;
             if (!listeners.has(audit.id)) listeners.set(audit.id, new Set());
             listeners.get(audit.id)!.add(send);
             request.signal.addEventListener("abort", finish, { once: true });
-            heartbeat = setInterval(() => { if (!closed) controller.enqueue(encoder.encode(": heartbeat\n\n")); }, 10000);
+            heartbeat = setInterval(() => {
+              if (closed || pending || (controller.desiredSize ?? 0) <= 0) return;
+              try { controller.enqueue(encoder.encode(": heartbeat\n\n")); } catch { finish(); }
+            }, 10000);
             send(audit);
           },
+          pull() { pump(); },
           cancel() { cleanup(); },
         });
         return new Response(stream, { headers: { "Content-Type": "text/event-stream", "Cache-Control": "no-cache", "X-Accel-Buffering": "no" } });

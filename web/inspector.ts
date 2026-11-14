@@ -36,6 +36,7 @@ export function createInspector(root: HTMLElement, device: Device, toast: (messa
   let playTimer: ReturnType<typeof setTimeout> | undefined;
   let annotating = false;
   let active = true;
+  let followLive = true;
   let cancelAnnotationDrag = () => {};
   const carousel = createCarousel($("filmstrip"), $<HTMLButtonElement>("filmstrip-back"), $<HTMLButtonElement>("filmstrip-forward"));
   root.dataset.device = device;
@@ -77,6 +78,7 @@ export function createInspector(root: HTMLElement, device: Device, toast: (messa
 
   function reset(message = "Not captured", loading = false): void {
     current = undefined;
+    followLive = true;
     frameIndex = 0;
     delete root.dataset.frameIndex;
     selectedRegion = undefined;
@@ -94,14 +96,15 @@ export function createInspector(root: HTMLElement, device: Device, toast: (messa
     if (current?.id === audit.id && current.status === "complete" && audit.status === "complete") return;
     const changed = current?.id !== audit.id;
     const completed = current?.status !== "complete" && audit.status === "complete";
-    if (changed) { stopPlayback(); toggleAnnotation(false); selectedRegion = undefined; selectedChange = undefined; }
+    if (changed) { stopPlayback(); toggleAnnotation(false); selectedRegion = undefined; selectedChange = undefined; followLive = true; }
     current = audit;
     $("export").setAttribute("aria-disabled", String(!audit.report));
     if (audit.report) $<HTMLAnchorElement>("export").href = `/api/audits/${encodeURIComponent(audit.id)}/report`;
     else $("export").removeAttribute("href");
     const running = !["complete", "failed"].includes(audit.status);
     $<HTMLButtonElement>("annotate").disabled = audit.status !== "complete";
-    if (running) { showState(audit.progress || audit.status, true); return; }
+    $<HTMLButtonElement>("play").disabled = running;
+    if (running && !audit.capture?.frames.length) { showState(audit.progress || audit.status, true); return; }
     if (audit.status === "failed") { showState(audit.error || "Analysis failed"); return; }
     const access = audit.capture?.pageAccess;
     if (access === "challenge" || access === "http-error") {
@@ -109,10 +112,15 @@ export function createInspector(root: HTMLElement, device: Device, toast: (messa
       return;
     }
     if (!audit.capture?.frames.length) { showState("No captured frames"); return; }
-    if (changed || completed) frameIndex = audit.capture.frames.length - 1;
-    root.setAttribute("aria-busy", "false");
+    if (changed || (followLive && (running || completed))) frameIndex = audit.capture.frames.length - 1;
+    frameIndex = Math.min(frameIndex, audit.capture.frames.length - 1);
+    root.setAttribute("aria-busy", String(running));
     $("panel-state").hidden = true;
     $("report-content").hidden = false;
+    $("live-status").hidden = !running;
+    $("live-message").textContent = `${audit.status === "recording" ? "Live · recording and analyzing" : "Capture complete · finishing latest sample"} · ${audit.report?.analyzedFrames ?? 0} analyzed samples`;
+    $<HTMLButtonElement>("follow-live").disabled = followLive;
+    $("follow-live").textContent = followLive ? "Following latest" : "Follow latest";
     renderReport(audit);
   }
 
@@ -138,8 +146,12 @@ export function createInspector(root: HTMLElement, device: Device, toast: (messa
       metric("FCP", seconds(report?.fcpMs), `First contentful paint; LCP ${seconds(report?.lcpMs)}`),
     );
     const filmstrip = $("filmstrip");
-    filmstrip.replaceChildren();
-    capture.frames.forEach((frame, index) => {
+    if (filmstrip.dataset.auditId !== audit.id || filmstrip.childElementCount > capture.frames.length) {
+      carousel.cancel(); filmstrip.replaceChildren(); filmstrip.dataset.auditId = audit.id;
+    }
+    const firstNewFrame = filmstrip.childElementCount;
+    capture.frames.slice(firstNewFrame).forEach((frame, offset) => {
+      const index = firstNewFrame + offset;
       const button = element("button", "film-frame");
       button.type = "button";
       button.setAttribute("aria-label", `Frame ${index + 1}, ${seconds(frame.timestampMs)}`);
@@ -150,7 +162,7 @@ export function createInspector(root: HTMLElement, device: Device, toast: (messa
       img.loading = "lazy";
       img.draggable = false;
       button.append(img, element("span", "", seconds(frame.timestampMs)));
-      button.addEventListener("click", () => { stopPlayback(); selectFrame(index); });
+      button.addEventListener("click", () => { inspectFrame(index); });
       filmstrip.append(button);
     });
     renderTimelines(audit);
@@ -169,6 +181,14 @@ export function createInspector(root: HTMLElement, device: Device, toast: (messa
     selectFrame(frameIndex);
   }
 
+  function inspectFrame(index: number): void {
+    stopPlayback();
+    followLive = index >= (current?.capture?.frames.length ?? 1) - 1;
+    $<HTMLButtonElement>("follow-live").disabled = followLive;
+    $("follow-live").textContent = followLive ? "Following latest" : "Follow latest";
+    selectFrame(index);
+  }
+
   function selectFrame(index: number): void {
     const frames = current?.capture?.frames;
     if (!current || !frames?.length) return;
@@ -179,6 +199,18 @@ export function createInspector(root: HTMLElement, device: Device, toast: (messa
     $("frame-position").textContent = `${frameIndex + 1} / ${frames.length}`;
     $("frame-position").setAttribute("aria-label", `Frame ${frameIndex + 1} of ${frames.length} at ${seconds(frame.timestampMs)}`);
     $("frame-time").textContent = seconds(frame.timestampMs);
+    const live = frame.liveAnalysis, epoch = current.capture?.startedAtEpochMs;
+    $("sample-status").hidden = !live;
+    if (live) {
+      const request = live.requestStartedAtEpochMs !== undefined && epoch !== undefined ? `Jev sent at +${seconds(live.requestStartedAtEpochMs - epoch)}` : "";
+      const completed = live.completedAtEpochMs !== undefined && epoch !== undefined ? `result at +${seconds(live.completedAtEpochMs - epoch)}` : "complete";
+      $("sample-status").textContent = live.state === "complete" ? [request || "Local analysis", completed].join(" · ")
+        : live.state === "coalesced" ? "Not model-scored · a newer sample was selected"
+        : live.state === "failed" ? "This sample's analysis failed"
+        : live.state === "analyzing" ? [request, "Analyzing · visible earlier focus retained"].filter(Boolean).join(" · ")
+        : "Waiting for analysis · visible earlier focus retained";
+      $("sample-status").title = "Request and result times are elapsed wall-clock time since recording began, separate from the screenshot timestamp.";
+    }
     $("frame-pixel-change").textContent = frame.visualChange === undefined ? "" : `Δ ${(frame.visualChange * 100).toFixed(frame.visualChange > 0 && frame.visualChange < 0.001 ? 3 : 1)}%`;
     $("frame-pixel-change").title = "Pixel change from the previous captured frame";
     $("change-count").textContent = String(frame.changes?.length ?? 0);
@@ -261,9 +293,12 @@ export function createInspector(root: HTMLElement, device: Device, toast: (messa
     }
     if (!frame.labels.length) {
       const assessment = frame.assessment;
+      const awaiting = frame.liveAnalysis?.state === "pending" || frame.liveAnalysis?.state === "analyzing";
       const message = assessment ? `${assessment.state === "blank" ? "Jev assessed a blank screen" : assessment.state === "content" ? "Jev sees content; no localized focus target" : "Jev is uncertain whether this screen is blank"} · ${Math.round(assessment.blankConfidence * 100)}% blank confidence`
+        : awaiting ? "Waiting for this sample's analysis · visible earlier labels are retained when available"
         : frame.analysis === "skipped" ? "No earlier visible focus target to track" : "No focus regions";
       const empty = emptyState(message);
+      if (awaiting) empty.textContent = message;
       if (assessment) { empty.textContent = message; empty.dataset.assessment = assessment.state; empty.title = `${assessment.model} · screenshot assessed at ${seconds(frame.timestampMs)}`; }
       labels.append(empty);
     }
@@ -378,7 +413,7 @@ export function createInspector(root: HTMLElement, device: Device, toast: (messa
     let nearest = 0;
     for (let index = 1; index < frames.length; index++) if (Math.abs(frames[index].timestampMs - timestampMs) < Math.abs(frames[nearest].timestampMs - timestampMs)) nearest = index;
     stopPlayback();
-    selectFrame(nearest);
+    inspectFrame(nearest);
   }
 
   function renderTimelines(audit: Audit): void {
@@ -524,6 +559,7 @@ export function createInspector(root: HTMLElement, device: Device, toast: (messa
     $("play").title = "Pause frames";
     playNext();
   });
+  $("follow-live").addEventListener("click", () => { inspectFrame((current?.capture?.frames.length ?? 1) - 1); });
   for (const id of ["show-labels", "show-human"]) $(id).addEventListener("change", () => { if (current?.capture?.frames[frameIndex]) renderOverlay(current.capture.frames[frameIndex]); });
   $("annotate").addEventListener("click", () => { toggleAnnotation(!annotating); });
   root.addEventListener("keydown", event => {
@@ -532,7 +568,7 @@ export function createInspector(root: HTMLElement, device: Device, toast: (messa
     if (event.target instanceof HTMLElement && (event.target.closest("input, select, textarea, button, a, summary") || event.target.isContentEditable)) return;
     if (!current?.capture || $("report-content").hidden) return;
     if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
-      event.preventDefault(); stopPlayback(); selectFrame(frameIndex + (event.key === "ArrowRight" ? 1 : -1));
+      event.preventDefault(); inspectFrame(frameIndex + (event.key === "ArrowRight" ? 1 : -1));
     }
   });
 
