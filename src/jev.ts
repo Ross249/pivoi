@@ -22,6 +22,9 @@ export interface JevOptions {
   fetch?: (url: string, init: RequestInit) => Promise<Response>;
   sleep?: (milliseconds: number) => Promise<void>;
   refineLimit?: number;
+  /** Validated prominence scores at candidate bounds, before optional localization.
+   * Receives a detached snapshot; later refinement cannot mutate published data. */
+  onScores?: (result: { labels: AttentionLabel[]; model: string }) => void | Promise<void>;
 }
 
 export async function prepareImage(path: string): Promise<string> {
@@ -123,22 +126,22 @@ export async function scoreWithJev(frame: SampleFrame, regions: Region[], previo
     state.previousScreenshot = previousId;
     state.elapsedMs = frame.timestampMs - previous.timestampMs;
   }
-  const detailImages: Record<string, unknown>[] = [];
   // Keep a chromatic transition visible to the model even when several tiny
-  // changes precede it in the bounded candidate list.
-  const detailCandidates = [...regions.entries()].sort((a, b) => Number(b[1].kind === "color-boundary") - Number(a[1].kind === "color-boundary"));
-  for (const [index, region] of detailCandidates) {
-    if (!["pixel-change", "image-patch", "media", "color-boundary"].includes(region.kind ?? "") || detailImages.length >= 3) continue;
+  // changes precede it in the bounded candidate list. Prepare at most three
+  // independent crop pairs concurrently, preserving their candidate order.
+  const detailCandidates = [...regions.entries()].sort((a, b) => Number(b[1].kind === "color-boundary") - Number(a[1].kind === "color-boundary"))
+    .filter(([, region]) => ["pixel-change", "image-patch", "media", "color-boundary"].includes(region.kind ?? "")).slice(0, 3);
+  const detailImages = await Promise.all(detailCandidates.map(async ([index, region]) => {
     const width = Math.min(frame.width, Math.max(64, region.bbox.width + 16));
     const height = Math.min(frame.height, Math.max(64, region.bbox.height + 16));
     const bounds = { x: Math.max(0, Math.min(frame.width - width, region.bbox.x + region.bbox.width / 2 - width / 2)), y: Math.max(0, Math.min(frame.height - height, region.bbox.y + region.bbox.height / 2 - height / 2)), width, height };
     const image = await prepareRegionImage(join(directory, frame.screenshot), bounds, frame);
     const id = crypto.randomUUID();
     assets[id] = { type: "image", format: "png", data_base64: image.data };
-    detailImages.push({ candidateIndex: index, bounds, current: id,
+    return { candidateIndex: index, bounds, current: id,
       contentSize: { width: image.contentWidth, height: image.contentHeight }, imageSize: { width: image.width, height: image.height },
-      ...await previousCropAsset(assets, region, bounds, frame, previous, directory) });
-  }
+      ...await previousCropAsset(assets, region, bounds, frame, previous, directory) };
+  }));
   if (detailImages.length) state.detailImages = detailImages;
   const questions: Record<string, unknown> = {};
   for (let i = 0; i < regions.length; i++) {
@@ -154,6 +157,7 @@ export async function scoreWithJev(frame: SampleFrame, regions: Region[], previo
     };
   }
   const result = parseJevLabels(await requestJev({ model: JEV_MODEL, state, assets, questions }, options), frame, regions);
+  await options.onScores?.(structuredClone(result));
   const warnings = await refineWithJev(result.labels, regions, frame, previous, directory, options);
   return { ...result, warnings };
 }

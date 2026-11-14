@@ -136,6 +136,49 @@ test("Box wire contract includes presence gate and refines the displayed label",
   expect(result.warnings).toEqual([]);
 });
 
+test("validated candidate scores publish before delayed refinement without later mutation", async () => {
+  let release!: (response: Response) => void, entered!: () => void;
+  const refining = new Promise<void>(resolve => { entered = resolve; });
+  const late = new Promise<Response>(resolve => { release = resolve; });
+  const snapshots: { labels: import("../src/types").AttentionLabel[]; model: string }[] = [];
+  const run = scoreWithJev(frame, [region], undefined, directory, {
+    apiKey: "test", onScores: scores => { snapshots.push(scores); }, fetch: async (_url, init) => {
+      const body = JSON.parse(String(init.body));
+      if (body.questions.score_0) return Response.json(response());
+      entered(); return late;
+    },
+  });
+  await refining;
+  expect(snapshots).toHaveLength(1);
+  expect(snapshots[0].labels[0]).toMatchObject({ score: 3.2, localization: "candidate", bbox: region.bbox });
+  expect(snapshots[0].labels[0].boundaryVerification).toBeUndefined();
+  release(Response.json({ model: "jev-1.14.0", answers: {
+    box_0: { type: "box", box: { left: .1, right: .6, top: .1, bottom: .6 }, confidence: .91 }, visible_0: { type: "noul", noul: .94 },
+  } }));
+  const refined = await run;
+  expect(refined.labels[0].localization).toBe("jev-box");
+  expect(refined.labels[0].bbox).not.toEqual(region.bbox);
+  expect(snapshots[0].labels[0]).toMatchObject({ score: 3.2, localization: "candidate", bbox: region.bbox });
+  snapshots[0].labels[0].score = 99;
+  expect(refined.labels[0].score).toBe(3.2);
+});
+
+test("invalid or rejected early score publication cannot proceed to refinement", async () => {
+  let published = 0, calls = 0;
+  let failure: unknown;
+  try { await scoreWithJev(frame, [region], undefined, directory, { apiKey: "test",
+    onScores: () => { published++; }, fetch: async () => { calls++; return Response.json({ model: "jev", answers: {} }); },
+  }); } catch (error) { failure = error; }
+  expect(failure).toBeInstanceOf(Error);
+  expect(published).toBe(0); expect(calls).toBe(1);
+  calls = 0; failure = undefined;
+  try { await scoreWithJev(frame, [region], undefined, directory, { apiKey: "test",
+    onScores: () => { published++; throw new Error("Publication cancelled"); }, fetch: async () => { calls++; return Response.json(response()); },
+  }); } catch (error) { failure = error; }
+  expect((failure as Error).message).toBe("Publication cancelled");
+  expect(published).toBe(1); expect(calls).toBe(1);
+});
+
 test("unavailable Box retains honest localized candidates without replacing real Jev scores", async () => {
   let calls=0;
   const result=await scoreWithJev(frame,[region],undefined,directory,{apiKey:"test",sleep:async()=>{},fetch:async(_url,init)=>{
