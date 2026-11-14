@@ -2,7 +2,7 @@ import type { Raster } from "./visual-diff";
 
 export const MAX_SCENE_PRIORITIES = 3;
 const MIN_SCENE_INTERVAL_MS = 1500;
-const LARGE_SCENE_CHANGE = .65;
+export const LARGE_SCENE_CHANGE = .65;
 
 /** Same RGB threshold as local differences, without building change regions. */
 function changedFraction(before: Raster, after: Raster): number {
@@ -18,10 +18,16 @@ function changedFraction(before: Raster, after: Raster): number {
 export class ScenePriority {
   private count = 0;
   private lastTimestamp = -Infinity;
-  reserve(timestampMs: number, localChange: number, reference: Raster | undefined, current: Raster): boolean {
-    if (!reference || this.count >= MAX_SCENE_PRIORITIES || timestampMs - this.lastTimestamp < MIN_SCENE_INTERVAL_MS
+  private emergencyUsed = false;
+  reserve(timestampMs: number, localChange: number, reference: Raster | undefined, current: Raster,
+    options: { emptyWindow: boolean; protectedFirstScore: boolean } = { emptyWindow: false, protectedFirstScore: false }): boolean | "empty-window-emergency" {
+    if (!reference || this.count >= MAX_SCENE_PRIORITIES || timestampMs <= this.lastTimestamp
       || localChange <= 0 || changedFraction(reference, current) < LARGE_SCENE_CHANGE) return false;
+    const blocked = timestampMs - this.lastTimestamp < MIN_SCENE_INTERVAL_MS || options.protectedFirstScore;
+    if (blocked && (!options.emptyWindow || localChange < LARGE_SCENE_CHANGE || this.emergencyUsed)) return false;
     this.count++; this.lastTimestamp = timestampMs;
-    return true;
+    if (!blocked) return true;
+    this.emergencyUsed = true;
+    return "empty-window-emergency";
   }
 }
