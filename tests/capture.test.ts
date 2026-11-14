@@ -1,11 +1,12 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import sharp from "sharp";
 import { capturePage, parseCaptureEvent, type CaptureOptions } from "../src/capture";
 import { scoreWithJev } from "../src/jev";
-import type { AuditConfig } from "../src/types";
+import type { AuditConfig, CaptureResult, SampleFrame } from "../src/types";
 
 let directory: string;
 beforeAll(async () => {
@@ -71,6 +72,87 @@ describe("fresh browser capture", () => {
     expect(dimensions.width).toBe(result.viewport.width);
     expect(dimensions.height).toBe(result.viewport.height);
     expect(await Bun.file(join(path, result.frames[0].screenshot)).arrayBuffer()).not.toEqual(await Bun.file(join(path, last.screenshot)).arrayBuffer());
+  }, 15_000);
+
+  test("emits the saved zero frame before navigation and keeps one live capture object", async () => {
+    const output = join(directory, "live-samples");
+    let navigationStarted = false, navigationFinished = false, closedAt = 0;
+    const snapshots: { capture: CaptureResult; frame: SampleFrame; count: number; title?: string; status?: number }[] = [];
+    const result = await capturePage({ ...config, durationMs: 1000, intervalMs: 100 }, output, undefined, {
+      setupContext: async context => {
+        context.on("close", () => { closedAt = Date.now(); });
+        await context.route("https://93.184.216.34/**", async route => {
+          navigationStarted = true;
+          await Bun.sleep(300);
+          await route.fulfill({ contentType: "text/html", body: "<title>Live capture fixture</title><h1>Visible content</h1>" });
+          navigationFinished = true;
+        });
+      },
+      onFrame: (frame, capture) => {
+        expect(statSync(join(output, frame.screenshot)).size).toBeGreaterThan(0);
+        expect(capture.frames.at(-1)).toBe(frame);
+        expect(frame.capturedAtEpochMs).toBeGreaterThanOrEqual(capture.startedAtEpochMs!);
+        expect(frame.capturedAtEpochMs).toBeLessThanOrEqual(Date.now());
+        expect(capture.completedAtEpochMs).toBeUndefined();
+        if (!snapshots.length) {
+          expect(frame.timestampMs).toBe(0);
+          expect(capture.startedAtEpochMs).toBe(frame.capturedAtEpochMs);
+          expect(capture.finalUrl).toBe("about:blank");
+          expect(navigationStarted).toBe(false);
+          expect(navigationFinished).toBe(false);
+        }
+        snapshots.push({ capture, frame, count: capture.frames.length, title: capture.pageTitle, status: capture.httpStatus });
+      },
+    });
+    expect(snapshots.length).toBe(result.frames.length);
+    expect(snapshots.length).toBeGreaterThan(2);
+    expect(snapshots.every((snapshot, index) => snapshot.capture === result && snapshot.capture.frames === result.frames && snapshot.capture.events === result.events && snapshot.frame === result.frames[index] && snapshot.count === index + 1)).toBe(true);
+    expect(snapshots.some(snapshot => snapshot.title === "Live capture fixture" && snapshot.status === 200)).toBe(true);
+    expect(result.finalUrl).toBe(config.url);
+    expect(result.completedAtEpochMs).toBeGreaterThanOrEqual(result.frames.at(-1)!.capturedAtEpochMs!);
+    expect(result.completedAtEpochMs).toBeLessThanOrEqual(closedAt);
+    expect(result.durationMs).toBe(result.completedAtEpochMs! - result.startedAtEpochMs!);
+  }, 15_000);
+
+  test("recording progresses while the frame consumer's model promise is pending", async () => {
+    let resolveModel!: () => void;
+    let modelFinished = false, callbacks = 0;
+    const model = new Promise<void>(resolve => { resolveModel = resolve; }).then(() => { modelFinished = true; });
+    const pending = capturePage({ ...config, durationMs: 650, intervalMs: 100 }, join(directory, "nonblocking-consumer"), undefined, {
+      ...routeFixture("<title>Streaming fixture</title><h1>Record without waiting</h1>"),
+      onFrame: () => { callbacks++; expect(modelFinished).toBe(false); return model; },
+    });
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const result = await Promise.race([pending, new Promise<never>((_resolve, reject) => { timer = setTimeout(() => reject(new Error("Capture waited for its model consumer")), 4000); })]);
+      expect(callbacks).toBe(result.frames.length);
+      expect(callbacks).toBeGreaterThan(2);
+      expect(modelFinished).toBe(false);
+      expect(result.completedAtEpochMs).toBeDefined();
+    } finally {
+      clearTimeout(timer);
+      resolveModel();
+      await pending.catch(() => {});
+      await model;
+    }
+  }, 15_000);
+
+  test("a synchronous frame callback failure propagates after browser cleanup", async () => {
+    let contextClosed = false, navigationStarted = false;
+    let failure: unknown;
+    try {
+      await capturePage(config, join(directory, "consumer-failure"), undefined, {
+        setupContext: async context => {
+          context.on("close", () => { contextClosed = true; });
+          await context.route("https://93.184.216.34/**", route => { navigationStarted = true; return route.fulfill({ body: "Unreachable" }); });
+        },
+        onFrame: () => { throw new Error("Consumer failed synchronously"); },
+      });
+    } catch (error) { failure = error; }
+    expect(failure).toBeInstanceOf(Error);
+    expect((failure as Error).message).toBe("Consumer failed synchronously");
+    expect(contextClosed).toBe(true);
+    expect(navigationStarted).toBe(false);
   }, 15_000);
 
   test("captures active animation evidence separately from paused and delayed animations", async () => {
