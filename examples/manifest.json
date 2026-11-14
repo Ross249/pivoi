@@ -69,7 +69,36 @@
       "url": "https://www.wikipedia.org/",
       "rank": 11,
       "style": "Encyclopedia portal with observed fundraising overlay",
-      "status": "planned"
+      "status": "complete",
+      "pairId": "a7eab585-ecc8-44ab-b582-77b786b5662c",
+      "capturedAt": "2026-11-14T09:44:22.257Z",
+      "captureRevision": "2040c0ab0ee3ed91219f506aa3df720c9a227a5c",
+      "exportedAt": "2026-11-14T09:48:23.802Z",
+      "reportUrl": "/?pair=a7eab585-ecc8-44ab-b582-77b786b5662c",
+      "devices": {
+        "desktop": {
+          "auditId": "3002111a-43e8-4b14-af70-50d2131d27d2",
+          "frames": 40,
+          "analyzedFrames": 12,
+          "model": "jev-1.14.0",
+          "uniqueImages": 3,
+          "imageBytes": 190916,
+          "reportBytes": 3093353,
+          "originalAuditSha256": "f407e4e19b1f90def7ff85cccb19673eb03d958d11065d1f8c15015c46357ad6",
+          "assets": "reports/3002111a-43e8-4b14-af70-50d2131d27d2/assets.json"
+        },
+        "mobile": {
+          "auditId": "202fbfb0-6fa2-4b08-ad92-a2bae1873adc",
+          "frames": 36,
+          "analyzedFrames": 13,
+          "model": "jev-1.14.0",
+          "uniqueImages": 5,
+          "imageBytes": 106224,
+          "reportBytes": 2367198,
+          "originalAuditSha256": "ea1ad5a9101885d81d2bbd73d5976ade8683ad7a0b07cb73f80be821a544fedd",
+          "assets": "reports/202fbfb0-6fa2-4b08-ad92-a2bae1873adc/assets.json"
+        }
+      }
     },
     {
       "id": "github",
