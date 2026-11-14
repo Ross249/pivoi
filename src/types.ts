@@ -69,7 +69,9 @@ export interface AttentionLabel {
   localizationConfidence?: number;
   boundaryVerification?: { method: "jev-box" | "jev-tile"; model: string; presence: number; contrast: number; choiceConfidence?: number; choiceProbability?: number; choiceRank?: number; sourceFrameId?: string; sourceTimestampMs?: number };
   candidateBbox?: Box;
-  tracking?: { mode: "held"; sourceFrameId: string; sourceTimestampMs: number; sourceRegionId?: string };
+  tracking?: { mode: "held"; sourceFrameId: string; sourceTimestampMs: number; sourceRegionId?: string;
+    /** Only fixed image evidence is available; this does not identify a current DOM node. */
+    domEvidence?: "unavailable"; pixelReferenceFrameId?: string };
   attention?: { score: number; decay: number; unchangedMs: number; evidence: AttentionEvidence[]; selection?: "feature-coverage" };
 }
 export interface VisualChangeRegion {

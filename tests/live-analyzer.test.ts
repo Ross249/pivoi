@@ -5,6 +5,8 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import sharp from "sharp";
 import { createLiveAnalyzer } from "../src/live-analyzer";
+import { selectRegions } from "../src/analyzer";
+import { readRaster } from "../src/visual-diff";
 import type { AttentionReport, AuditConfig, CaptureResult, Region, SampleFrame } from "../src/types";
 
 const config: AuditConfig = { url: "https://example.com", device: "desktop", durationMs: 3000, intervalMs: 100, topN: 1, analyzer: "jev", ready: { type: "timeout" } };
@@ -491,6 +493,39 @@ test("all-frame tracking holds visible labels at full opacity while latest-pendi
   await until(() => api.calls.length === 3); api.answer(2, 2.8); await finished;
   expect(api.peak()).toBe(1);
   expect(result.frames.every(item => item.labels.length <= config.topN)).toBe(true);
+});
+
+test("an image-only tail holds published pixels through pending refinement and a new viewport zero supersedes them", async () => {
+  const api = provider(), result = capture(), reports: AttentionReport[] = [];
+  const source = frame(0, true), tail = { ...frame(1), screenshot: source.screenshot };
+  const raster = await readRaster(join(directory, source.screenshot), source);
+  const proposal = selectRegions({ ...tail, regions: [] }, raster).find(region => region.kind === "image-patch")!;
+  expect(proposal).toBeDefined();
+  source.regions = [{ id: "measured-control", name: "Measured crop", type: "dom", kind: "control", tag: "button", bbox: { ...proposal.bbox } }];
+  source.domObservation = { status: "complete", documentTimeOrigin: 1000 };
+  tail.domObservation = { status: "unavailable", reason: "postcheck-timeout", documentTimeOrigin: 1000, beforeTimestampMs: 95 };
+  const session = createLiveAnalyzer(config, directory, report => reports.push(report), { apiKey: "test", fetch: api.fetch, refineLimit: 1 });
+  session.push(source, result); await until(() => api.calls.length === 1);
+  api.answer(0, name => name === "Measured crop" ? 3 : 0); await until(() => api.calls.length === 2);
+  expect(source.liveAnalysis?.scoresPublishedAtEpochMs).toBeDefined(); expect(source.liveAnalysis?.completedAtEpochMs).toBeUndefined();
+  session.push(tail, result); await until(() => !!tail.diffResolution);
+  const held = structuredClone(tail.labels[0]);
+  expect(tail.labels).toHaveLength(1); expect(held.score).toBe(3); expect(held.type).toBe("visual-region");
+  expect(held.tracking).toEqual({ mode: "held", sourceFrameId: "f0", sourceTimestampMs: 0, sourceRegionId: "measured-control", domEvidence: "unavailable", pixelReferenceFrameId: "f0" });
+  expect(tail.regions.find(region => region.id === held.regionId)?.domSource).toBeUndefined();
+  expect(tail.regions.some(region => region.type === "dom")).toBe(false);
+  api.calls[1].resolve(Response.json({ model: "jev-1.14.0", answers: {} }));
+  await until(() => api.calls.length === 3);
+  // The latest model has rebuilt sampled.regions from viewport pixels while
+  // the already published held label remains tied to its original score.
+  expect(tail.labels).toHaveLength(1); expect(tail.labels[0].tracking).toEqual(held.tracking); expect(tail.labels[0].score).toBe(3);
+  expect(api.calls[2].body.state.candidates?.some(region => region.name === "Image detail")).toBe(true);
+  api.answer(2, 0); await until(() => !!tail.liveAnalysis?.scoresPublishedAtEpochMs);
+  expect(tail.labels).toEqual([]); expect(tail.scoreMeasurements?.every(label => label.score === 0)).toBe(true);
+  await until(() => api.calls.length === 4);
+  const finished = session.finish(result); api.calls[3].resolve(Response.json({ model: "jev-1.14.0", answers: {} })); await finished;
+  expect(tail.labels).toEqual([]); expect(source.labels[0].score).toBe(3);
+  expect(reports.at(-1)?.analyzedFrames).toBe(2); expect(api.calls).toHaveLength(4);
 });
 
 test("failures publish immediately, stop the next capture sample, and never become heuristic results", async () => {

@@ -127,14 +127,80 @@ export function remountedDom(old: Region, measured: SampleFrame, frame: SampleFr
 /** Origin of the score, independent of the current DOM node after a remount. */
 export const trackedSourceId = (label: AttentionLabel): string => label.tracking?.sourceRegionId ?? label.regionId;
 
+const sameBox = (a: Box, b: Box) => a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
+
+/** Check every raster pixel, including a fixed neighboring shell. Large crops
+ * are rejected instead of subsampled: a changed glyph must not hide between
+ * probes. The feature must belong to the target, not just its surroundings. */
+function fixedPixels(before: Raster, after: Raster, box: Box, frame: SampleFrame): boolean {
+  const context = pixelContext(box, frame);
+  const sx = before.width / before.viewportWidth, sy = before.height / before.viewportHeight;
+  const left = Math.max(0, Math.floor(context.x * sx)), top = Math.max(0, Math.floor(context.y * sy));
+  const right = Math.min(before.width, Math.ceil((context.x + context.width) * sx));
+  const bottom = Math.min(before.height, Math.ceil((context.y + context.height) * sy));
+  if (right - left > 128 || bottom - top > 128 || right <= left || bottom <= top) return false;
+  const low = [255, 255, 255], high = [0, 0, 0];
+  let targetPixels = 0;
+  for (let y = top; y < bottom; y++) for (let x = left; x < right; x++) {
+    const inTarget = (x + .5) / sx >= box.x && (x + .5) / sx < box.x + box.width
+      && (y + .5) / sy >= box.y && (y + .5) / sy < box.y + box.height;
+    if (inTarget) targetPixels++;
+    for (let c = 0; c < 3; c++) {
+      const i = (y * before.width + x) * 3 + c, value = before.data[i];
+      if (Math.abs(value - after.data[i]) >= 12) return false;
+      if (inTarget) { low[c] = Math.min(low[c], value); high[c] = Math.max(high[c], value); }
+    }
+  }
+  return targetPixels >= 4 && high.some((value, channel) => value - low[channel] >= 16);
+}
+
+/** A timeout is missing evidence, not evidence of disappearance. Preserve only
+ * the previously displayed location proven by a frozen, complete-DOM raster.
+ * The synthetic visual region deliberately contains no current DOM claims. */
+export function trackImageOnlyLabel(label: AttentionLabel, previous: AttentionLabel, measured: SampleFrame, frame: SampleFrame, before: Raster, after: Raster): AttentionLabel | undefined {
+  const observation = frame.domObservation, reference = measured.domObservation;
+  if (observation?.status !== "unavailable" || observation.reason !== "postcheck-timeout" || reference?.status !== "complete"
+    || !Number.isFinite(reference.documentTimeOrigin) || reference.documentTimeOrigin !== observation.documentTimeOrigin
+    || !Number.isFinite(observation.beforeTimestampMs) || frame.timestampMs <= measured.timestampMs
+    || !Number.isFinite(label.score) || label.score <= 0 || !Number.isFinite(previous.score) || previous.score <= 0 || label.tracking?.domEvidence
+    || trackedSourceId(label) !== trackedSourceId(previous) || !sameBox(label.bbox, previous.bbox)
+    || !sameBox(label.candidateBbox ?? label.bbox, previous.candidateBbox ?? previous.bbox)
+    || measured.width !== frame.width || measured.height !== frame.height
+    || before.viewportWidth !== after.viewportWidth || before.viewportHeight !== after.viewportHeight
+    || before.width !== after.width || before.height !== after.height || before.data.length !== before.width * before.height * 3
+    || after.data.length !== before.data.length) return;
+  const old = measured.regions.find(region => region.id === label.regionId);
+  if (!old || !(old.type === "dom" || measured.regions.some(region => region.id === old.parentId && region.type === "dom")) || !inside(label.bbox, frame)
+    || !inside(label.candidateBbox ?? old.bbox, frame)
+    || !fixedPixels(before, after, label.bbox, frame)
+    || (!sameBox(label.bbox, label.candidateBbox ?? old.bbox) && !fixedPixels(before, after, label.candidateBbox ?? old.bbox, frame))) return;
+  const id = `held-pixels-${label.tracking?.sourceFrameId ?? measured.id}-${trackedSourceId(label)}`;
+  const region: Region = { id, type: "visual-region", name: label.name, kind: old.kind, bbox: { ...(label.candidateBbox ?? old.bbox) } };
+  const existing = frame.regions.find(item => item.id === id);
+  if (existing && (existing.type !== "visual-region" || !sameBox(existing.bbox, region.bbox)
+    || existing.name !== region.name || existing.kind !== region.kind || existing.parentId || existing.selector || existing.tag || existing.text
+    || existing.snippet || existing.domSource || existing.capture)) return;
+  if (!existing) frame.regions.push(region);
+  return { ...label, frameId: frame.id, regionId: id, type: "visual-region", bbox: { ...label.bbox },
+    candidateBbox: { ...(label.candidateBbox ?? old.bbox) },
+    tracking: { ...(label.tracking ?? { mode: "held", sourceFrameId: measured.id, sourceTimestampMs: measured.timestampMs }),
+      sourceRegionId: trackedSourceId(label), domEvidence: "unavailable", pixelReferenceFrameId: measured.id },
+    attention: { score: label.score, decay: 1, unchangedMs: (label.attention?.unchangedMs ?? 0) + frame.timestampMs - measured.timestampMs,
+      evidence: [], ...(label.attention?.selection ? { selection: label.attention.selection } : {}) } };
+}
+
 /** Carry a measured label only onto a currently visible, geometrically located
  * target. This function does not score candidates or infer change evidence. */
 export function trackLabels(measured: SampleFrame, frame: SampleFrame, before: Raster, after: Raster): AttentionLabel[] {
   if (frame.timestampMs <= measured.timestampMs || before.viewportWidth !== after.viewportWidth || before.viewportHeight !== after.viewportHeight) return [];
   const labels: AttentionLabel[] = [];
   for (const label of measured.labels) {
+    // Pixel-only outputs cannot become a new tracking anchor. AttentionPool
+    // retains their last complete reference separately, avoiding gradual drift.
+    if (label.tracking?.domEvidence === "unavailable") continue;
     const old = measured.regions.find(region => region.id === label.regionId);
     if (!old || !inside(old.bbox, measured)) continue;
+    if (frame.domObservation?.status === "unavailable" && (old.type === "dom" || old.parentId)) continue;
     let current: Region | undefined;
     if (old.type === "dom") {
       current = frame.regions.find(region => region.type === "dom" && region.id === old.id) ?? remountedDom(old, measured, frame, before, after);

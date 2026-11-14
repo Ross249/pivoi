@@ -1,4 +1,4 @@
-import { trackLabels, trackedSourceId } from "./label-tracking";
+import { trackImageOnlyLabel, trackLabels, trackedSourceId } from "./label-tracking";
 import type { AttentionLabel, Region, SampleFrame } from "./types";
 import { intersectionOverUnion, type Raster } from "./visual-diff";
 
@@ -12,6 +12,7 @@ const compatible = (a: AttentionLabel, b: AttentionLabel) => a.regionId !== b.re
 const anchor = (frame: SampleFrame, raster: Raster): Anchor => ({ raster, frame: {
   id: frame.id, timestampMs: frame.timestampMs, width: frame.width, height: frame.height, screenshot: frame.screenshot,
   regions: structuredClone(frame.regions), labels: [], eventIds: [],
+  ...(frame.domObservation ? { domObservation: structuredClone(frame.domObservation) } : {}),
 } });
 
 /** A retained winner can block two mutually compatible reserves. Repair only
@@ -81,7 +82,8 @@ export class AttentionPool {
     for (const entry of this.entries) {
       const { frame: source, raster: pixels } = entry.anchor;
       const held = frame.timestampMs === source.timestampMs && frame.id === source.id ? structuredClone(entry.label)
-        : trackLabels({ ...source, labels: [entry.label] }, frame, pixels, raster)[0];
+        : trackLabels({ ...source, labels: [entry.label] }, frame, pixels, raster)[0]
+          ?? trackImageOnlyLabel(entry.label, entry.current, source, frame, pixels, raster);
       if (!held) { removed.push(trackedSourceId(entry.label)); continue; }
       const region = frame.regions.find(region => region.id === held.regionId);
       // The complete DOM snapshot preserves reverse ambiguity checks. A
@@ -103,7 +105,14 @@ export class AttentionPool {
     const alive = new Set(this.entries.map(entry => entry.key));
     const sameTarget = (old: Entry, fresh: AttentionLabel) => {
       if (old.current.regionId === fresh.regionId) return true;
-      const a = old.region, b = frame.regions.find(region => region.id === fresh.regionId);
+      const pixelsOnly = old.current.tracking?.domEvidence === "unavailable";
+      if (pixelsOnly && old.label.regionId === fresh.regionId) return true;
+      // Without DOM evidence, a new viewport proposal can name the same
+      // visible crop differently. Its score (including zero) supersedes the
+      // held score by current candidate geometry, not stale DOM kind/parent.
+      if (pixelsOnly && intersectionOverUnion(old.current.candidateBbox ?? old.current.bbox, fresh.candidateBbox ?? fresh.bbox) > .7) return true;
+      const a = pixelsOnly ? old.anchor.frame.regions.find(region => region.id === old.label.regionId) : old.region;
+      const b = frame.regions.find(region => region.id === fresh.regionId);
       return a?.type === "visual-region" && b?.type === "visual-region" && a.kind === b.kind && a.parentId === b.parentId
         && intersectionOverUnion(old.current.candidateBbox ?? old.current.bbox, fresh.candidateBbox ?? fresh.bbox) > .7;
     };
