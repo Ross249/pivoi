@@ -201,6 +201,7 @@ export async function capturePage(config: AuditConfig, outputDir: string, onProg
       if (generation !== navigationGeneration || recoveringNavigation || page.url().startsWith("chrome-error:")) { lastCaptureAt = capturedAtEpochMs; return; }
       const timestampMs = Math.max(1, Math.round((before + capturedAtEpochMs) / 2 - startedAt));
       let snapshot: BrowserSnapshot | undefined;
+      let imageOnlyTimeout = false;
       let snapshotResult: Awaited<ReturnType<typeof readSnapshot>> | undefined;
       const readSnapshot = () => cdp.send("Runtime.evaluate", {
         expression: `({ snapshot: window.__vaiSnapshot?.(${JSON.stringify(config.ready)}), title: document.title })`, returnByValue: true,
@@ -212,7 +213,7 @@ export async function capturePage(config: AuditConfig, outputDir: string, onProg
         snapshotResult = await commands.run(readSnapshot, Math.min(1500, deadline - Date.now()), lostContext);
       } catch (error) {
         if (error instanceof CaptureCommandTimeout) {
-          domTimeouts++;
+          imageOnlyTimeout = true;
           warnings.add("DOM sampling timed out; affected screenshots contain image evidence only, without reused DOM geometry.");
         } else if (!lostContext(error)) throw error;
       }
@@ -228,6 +229,7 @@ export async function capturePage(config: AuditConfig, outputDir: string, onProg
       const frame: SampleFrame = { id, timestampMs, capturedAtEpochMs, screenshot: `${id}.png`, ...viewport, regions: snapshot?.regions ?? [], labels: [], eventIds: [],
         ...(snapshot ? { domSources: snapshot.domSources, domTimestampMs: Math.round(snapshot.epochMs - startedAt) } : {}) };
       frames.push(frame);
+      if (imageOnlyTimeout) domTimeouts++;
       lastCaptureAt = Date.now();
       if (snapshot?.ready) {
         readyReached = true;
@@ -258,6 +260,7 @@ export async function capturePage(config: AuditConfig, outputDir: string, onProg
     }
     // Settle the navigation promise before disposing the browser.
     await navigation;
+    if (page.isClosed() || targetCrashed) throw new Error("The capture target closed or crashed during observation.");
     if (navigationError && (page.url() === "about:blank" || page.url().startsWith("chrome-error:"))) throw new Error(`Navigation failed: ${navigationError}`);
     if (frames.length === 1) throw new Error("No page frames could be captured within the observation window.");
     if (!readyReached) {
