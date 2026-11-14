@@ -127,10 +127,10 @@ describe("fresh browser capture", () => {
     }
   }, 15_000);
 
-  test("frequent browser events keep at least 100ms between fast sample starts", async () => {
+  test("frequent browser events do not flood samples between periodic ticks", async () => {
     const starts: number[] = [];
     let snapshots = 0;
-    await capturePage({ ...config, durationMs: 850, intervalMs: 500 }, join(directory, "event-cadence"), undefined, {
+    await capturePage({ ...config, durationMs: 1850, intervalMs: 500 }, join(directory, "event-cadence"), undefined, {
       setupContext: async context => {
         await routeFixture('<button>Stable</button><script>setInterval(()=>window.__vaiEvent({type:"mutation",epochMs:Date.now()}),10)</script>').setupContext!(context);
         const create = context.newCDPSession.bind(context);
@@ -147,7 +147,8 @@ describe("fresh browser capture", () => {
         };
       },
     });
-    expect(starts.length).toBeGreaterThanOrEqual(4);
+    expect(starts.length).toBeGreaterThanOrEqual(2);
+    expect(starts.length).toBeLessThanOrEqual(4);
     expect(starts.slice(1).every((start, i) => start - starts[i] >= 99)).toBe(true);
   }, 15_000);
 
