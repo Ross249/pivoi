@@ -155,7 +155,7 @@ function updateAudit(audit: Audit): void {
   } else if (legacy?.id === audit.id) legacy = audit;
   else return;
   inspectors[audit.config.device].update(audit);
-  setTabStatus(audit.config.device, audit.status === "failed" ? "Failed" : audit.status === "complete" ? "Complete" : audit.status === "queued" ? "Queued" : audit.status === "recording" ? "Recording" : "Analyzing");
+  setTabStatus(audit.config.device, audit.status === "failed" ? "Failed" : audit.status === "complete" ? "Complete" : audit.status === "queued" ? "Queued" : audit.status === "recording" ? "Recording + analyzing live" : "Finishing analysis");
   if (!running(audit)) { streams.get(audit.config.device)?.close(); streams.delete(audit.config.device); }
   setBusy(pair ? devices.some(device => running(pair!.audits[device])) : Boolean(legacy && running(legacy)));
   if (!busy) stopWatching();

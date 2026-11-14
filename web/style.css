@@ -1029,3 +1029,6 @@ select, .advanced select {
 .source-status { display: block; margin-top: var(--shell-space-3); }
 .source-coordinates { margin-top: var(--shell-space-2); }
 .source-coordinates > summary { cursor: pointer; color: var(--shell-muted); font-size: var(--shell-text-small); font-weight: 600; }
+.live-status { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--shell-space-2); padding-block: var(--shell-space-3); font-size: var(--shell-text-small); color: var(--shell-muted); }
+.live-status [data-role="live-message"] { flex: 1; min-width: 12rem; }
+.sample-status { margin: 0; padding-block: var(--shell-space-2); color: var(--shell-muted); font-size: var(--shell-text-small); overflow-wrap: anywhere; }

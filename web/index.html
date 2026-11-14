@@ -48,6 +48,7 @@
         <div data-role="panel-state" class="panel-state" role="status"><div class="skeleton" aria-hidden="true"><span></span><span></span><span></span></div><p data-role="state-message">Not captured</p></div>
         <div data-role="report-content" hidden>
         <div data-role="metrics" class="metrics"></div>
+        <div data-role="live-status" class="live-status" hidden><span data-role="live-message" role="status"></span><button data-role="follow-live" type="button">Follow latest</button></div>
         <section class="inspector card" aria-label="Frame inspector">
           <div class="panel-heading">
             <h3 data-role="inspector-heading">Frames</h3>
@@ -63,6 +64,7 @@
           <div class="inspector-grid">
             <div class="frame-column">
               <div class="frame-toolbar"><span data-role="frame-position"></span><div class="frame-actions"><span data-role="frame-pixel-change"></span><span data-role="frame-time"></span><button data-role="play" class="square-button" type="button" aria-label="Play frames" title="Play frames">▶</button><a data-role="export" class="square-button" title="Export JSON" aria-label="Export JSON" download>↓</a></div></div>
+              <p data-role="sample-status" class="sample-status" hidden></p>
               <div data-role="frame-well" class="frame-well"><div data-role="frame-stage" class="frame-stage"><img data-role="frame-image" alt="Captured page frame" draggable="false" /><div data-role="overlay" class="overlay"></div></div></div>
               <p data-role="annotation-help" class="annotation-help" hidden>Drag to mark · Esc to exit</p>
               <div class="filmstrip-carousel"><button data-role="filmstrip-back" class="carousel-control" type="button" aria-label="Scroll earlier frames" title="Scroll earlier frames">‹</button><div data-role="filmstrip" class="filmstrip" role="group" aria-label="Captured frames"></div><button data-role="filmstrip-forward" class="carousel-control" type="button" aria-label="Scroll later frames" title="Scroll later frames">›</button></div>

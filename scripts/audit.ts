@@ -3,6 +3,8 @@ import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { capturePage } from "../src/capture";
 import { analyzeCapture } from "../src/analyzer";
+import { createLiveAnalyzer } from "../src/live-analyzer";
+import { runAudit } from "../src/audit-runner";
 import { parseConfig } from "../src/config";
 import { AuditStore } from "../src/store";
 import { acquireOwnership } from "../src/ownership";
@@ -27,25 +29,16 @@ function errorMessage(error: unknown): string {
   return message;
 }
 async function run(audit: Audit): Promise<void> {
-  const progress = (message: string) => { audit.progress = message; console.log(`${audit.config.device}: ${message}`); };
-  try {
-    audit.status = "recording";
-    await store.save(audit);
-    const directory = store.path(audit.id);
-    audit.capture = await capturePage(audit.config, directory, progress);
-    if (audit.capture.pageAccess === "challenge") throw new Error("Access challenge");
-    if (audit.capture.pageAccess === "http-error" || (audit.capture.httpStatus ?? 200) >= 400) throw new Error(`HTTP ${audit.capture.httpStatus ?? "error"}`);
-    audit.status = "analyzing";
-    await store.save(audit);
-    audit.report = await analyzeCapture(audit.capture, audit.config, directory, progress);
-    audit.status = "complete";
-    audit.progress = "Analysis complete";
-    await store.save(audit);
-  } catch (error) {
-    audit.status = "failed"; audit.error = errorMessage(error); audit.progress = "Analysis failed";
-    try { await store.save(audit); } catch { console.error(`${audit.config.device}: Could not save the failed report.`); }
-    console.error(`${audit.config.device}: ${audit.error}`);
-  }
+  let previous = "";
+  await runAudit(audit, store, {
+    capture: (config, directory, progress, onFrame) => capturePage(config, directory, progress, { onFrame }),
+    analyze: analyzeCapture,
+    beginLive: createLiveAnalyzer,
+  }, current => {
+    if (current.progress !== previous) console.log(`${current.config.device}: ${current.progress}`);
+    previous = current.progress;
+  });
+  if (audit.error) console.error(`${audit.config.device}: ${audit.error}`);
 }
 try {
   if (values.selector !== undefined && values["window-flag"] !== undefined) throw new Error("Choose one ready condition.");
