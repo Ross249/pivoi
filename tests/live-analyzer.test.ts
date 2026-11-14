@@ -51,6 +51,64 @@ async function sceneFrame(index: number, scene: "A" | "B" | "C" | "D", visible =
   return {...frame(index),timestampMs:index*2000,screenshot,regions:visible?[{id:`scene-${scene}`,name:`Scene ${scene}`,type:"dom",kind:"control",tag:"button",bbox:{x:10,y:10,width:50,height:30}}]:[]};
 }
 
+test("a partially depleted scene interrupts obsolete work and keeps compatible measured reserves", async () => {
+  const api = provider(), result = capture();
+  const session = createLiveAnalyzer({ ...config, topN: 3 }, directory, undefined, { apiKey: "test", fetch: api.fetch, refineLimit: 0 });
+  const source = await sceneFrame(0, "A"), old = await sceneFrame(1, "A"), cut = await sceneFrame(2, "B");
+  const shared: Region[] = [10, 45, 80, 115].map((x, index) => ({ id: `shared-${index}`, name: `Shared ${index}`, type: "dom", kind: "control", tag: "button", bbox: { x, y: 10, width: 25, height: 30 } }));
+  source.regions = structuredClone(shared); old.regions = structuredClone(shared);
+  cut.regions = [structuredClone(shared[0]), structuredClone(shared[3]), { id: "new-scene", name: "New scene", type: "dom", kind: "control", tag: "button", bbox: { x: 50, y: 65, width: 60, height: 30 } }];
+  for (const current of [source, old, cut]) {
+    const pixels = new Uint8Array(160 * 120 * 3).fill(current === cut ? 90 : 30);
+    for (const { bbox: b } of current.regions) for (let y = b.y; y < b.y + b.height; y++) pixels.fill(250, (y * 160 + b.x) * 3, (y * 160 + b.x + b.width) * 3);
+    await sharp(pixels, { raw: { width: 160, height: 120, channels: 3 } }).png().toFile(join(directory, current.screenshot));
+  }
+  session.push(source, result); await until(() => api.calls.length === 1);
+  api.answer(0, name => name.startsWith("Shared ") ? 4 - Number(name.at(-1)) : 0);
+  await until(() => source.liveAnalysis?.state === "complete");
+  expect(source.labels.map(label => label.name)).not.toContain("Shared 3");
+  expect(source.scoreMeasurements?.find(label => label.name === "Shared 3")?.score).toBe(1);
+  session.push(old, result); await until(() => api.calls.length === 2);
+  session.push(cut, result); await until(() => api.calls.length === 3);
+  expect(cut.labels.map(label => label.name)).toEqual(["Shared 0", "Shared 3"]);
+  expect(cut.labels.every(label => label.tracking?.sourceFrameId === source.id)).toBe(true);
+  expect(cut.liveAnalysis?.priority).toBe("scene-change"); expect(old.liveAnalysis?.state).toBe("superseded");
+  expect(api.calls[1].signal?.aborted).toBe(true);
+  const finished = session.finish(result);
+  api.answer(2, name => name === "New scene" ? 3 : name.startsWith("Shared ") ? 4 - Number(name.at(-1)) : 0);
+  await finished;
+  expect(cut.labels).toHaveLength(3); expect(cut.labels.some(label => label.name === "New scene")).toBe(true);
+});
+
+test("initial scores reconsider an already captured cut before obsolete Box work even when latest pixels are unchanged", async () => {
+  const api = provider(), result = capture();
+  const session = createLiveAnalyzer(config, directory, undefined, { apiKey: "test", fetch: api.fetch, refineLimit: 1 });
+  const source = await sceneFrame(0, "A"), cut = await sceneFrame(1, "B"), latest = await sceneFrame(2, "B");
+  session.push(source, result); await until(() => api.calls.length === 1);
+  session.push(cut, result); session.push(latest, result); await until(() => !!latest.diffResolution);
+  expect(latest.visualChange).toBe(0); expect(api.calls[0].signal?.aborted).toBe(false); expect(api.calls).toHaveLength(1);
+  api.answer(0, name => name === "Scene A" ? 3 : 0); await until(() => api.calls.length === 2);
+  expect(source.liveAnalysis?.scoresPublishedAtEpochMs).toBeDefined(); expect(source.liveAnalysis?.state).toBe("superseded");
+  expect(source.liveAnalysis?.completedAtEpochMs).toBeUndefined(); expect(latest.liveAnalysis?.priority).toBe("scene-change");
+  expect(cut.liveAnalysis?.state).toBe("coalesced"); expect(api.calls[1].body.questions.score_0).toBeDefined();
+  expect(api.calls[1].body.questions.box_0).toBeUndefined(); expect(api.calls[1].body.state.candidates?.some(item => item.name === "Scene B")).toBe(true);
+  expect(latest.labels).toEqual([]);
+  await session.cancel();
+});
+
+for (const scenario of ["unmeasured", "unchanged", "white"] as const) test(`progressive score reevaluation does not prioritize ${scenario} evidence`, async () => {
+  const api = provider(), result = capture();
+  const session = createLiveAnalyzer({ ...config, topN: 3 }, directory, undefined, { apiKey: "test", fetch: api.fetch, refineLimit: 1 });
+  const source = await sceneFrame(0, "A"), latest = scenario === "white" ? frame(1) : await sceneFrame(1, scenario === "unchanged" ? "A" : "B");
+  session.push(source, result); await until(() => api.calls.length === 1);
+  session.push(latest, result); await until(() => !!latest.diffResolution);
+  api.answer(0, name => scenario !== "unmeasured" && name === "Scene A" ? 3 : 0); await until(() => api.calls.length === 2);
+  expect(source.liveAnalysis?.state).toBe("analyzing"); expect(source.liveAnalysis?.supersededAtEpochMs).toBeUndefined();
+  expect(latest.liveAnalysis?.priority).toBeUndefined(); expect(api.calls[1].body.questions.box_0).toBeDefined();
+  expect(api.calls[0].signal?.aborted).toBe(false);
+  await session.cancel();
+});
+
 test("a scene cut interrupts obsolete work before it settles, protects its first sample, and drains the latest", async () => {
   const api=provider(),result=capture();
   const session=createLiveAnalyzer(config,directory,undefined,{apiKey:"test",fetch:api.fetch,refineLimit:0});
