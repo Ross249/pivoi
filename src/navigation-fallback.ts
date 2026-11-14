@@ -21,7 +21,7 @@ export function createHttpFallback(config: Pick<AuditConfig, "url" | "httpFallba
     if (initial.protocol !== "https:" || failure.attemptedUrl !== initial.href) return;
     const message = failure.error instanceof Error ? failure.error.message : String(failure.error);
     // Match a browser error token, not arbitrary words in the URL or call log.
-    const code = /^(?:page\.goto:\s*)?net::(ERR_[A-Z_]+)(?:\s|$)/.exec(message)?.[1];
+    const code = /^(?:(?:page\.)?goto:\s*)?net::(ERR_[A-Z_]+)(?:\s|$)/.exec(message)?.[1];
     const eligible = ["ERR_SSL_PROTOCOL_ERROR", "ERR_SSL_VERSION_OR_CIPHER_MISMATCH", "ERR_CONNECTION_REFUSED", "ERR_CONNECTION_RESET"].includes(code ?? "")
       || code === "ERR_TUNNEL_CONNECTION_FAILED" && failure.failedTunnelOrigin === initial.origin;
     if (!eligible) return;

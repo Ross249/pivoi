@@ -20,7 +20,8 @@ let selectionVersion = 0;
 let pollTimer: ReturnType<typeof setTimeout> | undefined;
 let toastTimer: ReturnType<typeof setTimeout> | undefined;
 let canonicalUrlInput: { raw: string; displayed: string } | undefined;
-field("url").addEventListener("input", () => { canonicalUrlInput = undefined; });
+let urlInputVersion = 0;
+field("url").addEventListener("input", () => { canonicalUrlInput = undefined; urlInputVersion++; });
 
 function displayCanonicalUrl(config: AuditConfig, raw?: string): void {
   field("url").value = config.url;
@@ -272,10 +273,10 @@ $("audit-form").addEventListener("submit", event => {
   $("advanced-toggle").setAttribute("aria-expanded", "false");
   void (async () => {
     try {
-      const input = readConfig(), displayed = field("url").value.trim();
+      const input = readConfig(), displayed = field("url").value.trim(), inputVersion = urlInputVersion;
       const value = await api<AuditPair>("/api/audit-pairs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input) });
       if (version !== selectionVersion) return;
-      if (field("url").value.trim() === displayed) displayCanonicalUrl(value.audits.desktop.config, input.url);
+      if (inputVersion === urlInputVersion && field("url").value.trim() === displayed) displayCanonicalUrl(value.audits.desktop.config, input.url);
       history.replaceState(null, "", `?pair=${encodeURIComponent(value.id)}&device=${activeDevice}`);
       showPair(value);
       if (busy) watch(version);
@@ -299,7 +300,7 @@ $("advanced-toggle").addEventListener("click", () => {
   $("advanced").hidden = !expanded;
   $("advanced-toggle").setAttribute("aria-expanded", String(expanded));
 });
-for (const button of document.querySelectorAll<HTMLButtonElement>("[data-example]")) button.addEventListener("click", () => { canonicalUrlInput = undefined; field("url").value = button.dataset.example!; field("url").focus(); });
+for (const button of document.querySelectorAll<HTMLButtonElement>("[data-example]")) button.addEventListener("click", () => { canonicalUrlInput = undefined; urlInputVersion++; field("url").value = button.dataset.example!; field("url").focus(); });
 field("ready-type").addEventListener("change", updateReadyField);
 field("analyzer").addEventListener("change", updateMethodNote);
 window.addEventListener("beforeunload", () => { stopWatching(); for (const inspector of Object.values(inspectors)) inspector.destroy(); });

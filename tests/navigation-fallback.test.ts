@@ -32,9 +32,9 @@ test("HTTP responses, redirects, explicit schemes and policy rejections cannot d
 
 test("only actual narrow browser transport failures permit fallback", async () => {
   for (const code of ["ERR_SSL_PROTOCOL_ERROR", "ERR_SSL_VERSION_OR_CIPHER_MISMATCH", "ERR_CONNECTION_REFUSED", "ERR_CONNECTION_RESET"]) {
-    expect((await createHttpFallback(config())(failure({error:new Error(`page.goto: net::${code} at https://8.8.8.8`)})))?.protocol).toBe("http:");
+    for (const prefix of ["goto: ", "page.goto: ", ""]) expect((await createHttpFallback(config())(failure({error:new Error(`${prefix}net::${code} at https://8.8.8.8`)})))?.protocol).toBe("http:");
   }
-  for (const prefix of ["page.goto: Timeout 1000ms exceeded.", "page.goto: net::ERR_CERT_AUTHORITY_INVALID at", "page.goto: net::ERR_NAME_NOT_RESOLVED at", "page.goto: net::ERR_TIMED_OUT at", "page.goto: Target page, context or browser has been closed", "page.goto: net::ERR_BLOCKED_BY_CLIENT at", "HTTP 503 Service Unavailable", "Capture screenshot timeout"]) {
+  for (const prefix of ["goto: Timeout 1000ms exceeded.", "page.goto: Timeout 1000ms exceeded.", "page.goto: net::ERR_CERT_AUTHORITY_INVALID at", "page.goto: net::ERR_NAME_NOT_RESOLVED at", "page.goto: net::ERR_TIMED_OUT at", "page.goto: Target page, context or browser has been closed", "page.goto: net::ERR_BLOCKED_BY_CLIENT at", "HTTP 503 Service Unavailable", "Capture screenshot timeout"]) {
     const error = new Error(`${prefix} https://8.8.8.8/?fake=net::ERR_CONNECTION_RESET\nCall log: net::ERR_SSL_PROTOCOL_ERROR`);
     expect(await createHttpFallback(config())(failure({error}))).toBeUndefined();
   }
