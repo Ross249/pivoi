@@ -43,6 +43,175 @@ function provider() {
   return { calls, fetch, answer, peak: () => peak };
 }
 
+async function sceneFrame(index: number, scene: "A" | "B" | "C" | "D", visible = true): Promise<SampleFrame> {
+  const pixels = new Uint8Array(160 * 120 * 3).fill({A:30,B:90,C:150,D:210}[scene]);
+  if (visible) for(let y=10;y<40;y++)for(let x=10;x<60;x++) pixels.fill(250,(y*160+x)*3,(y*160+x)*3+3);
+  const screenshot=`scene-${index}-${scene}-${visible}.png`;
+  await sharp(pixels,{raw:{width:160,height:120,channels:3}}).png().toFile(join(directory,screenshot));
+  return {...frame(index),timestampMs:index*2000,screenshot,regions:visible?[{id:`scene-${scene}`,name:`Scene ${scene}`,type:"dom",kind:"control",tag:"button",bbox:{x:10,y:10,width:50,height:30}}]:[]};
+}
+
+test("a scene cut interrupts obsolete work before it settles, protects its first sample, and drains the latest", async () => {
+  const api=provider(),result=capture();
+  const session=createLiveAnalyzer(config,directory,undefined,{apiKey:"test",fetch:api.fetch,refineLimit:0});
+  const source=await sceneFrame(0,"A"),old=await sceneFrame(1,"A"),cut=await sceneFrame(2,"B"),middle=await sceneFrame(3,"C"),latest=await sceneFrame(4,"D");
+  session.push(source,result);await until(()=>api.calls.length===1);api.answer(0,name=>name==="Scene A"?3:0);
+  await until(()=>source.liveAnalysis?.state==="complete");
+  session.push(old,result);await until(()=>api.calls.length===2);
+  session.push(cut,result);session.push(middle,result);session.push(latest,result);
+  await until(()=>api.calls.length===3,"new scene starts without obsolete fetch completion");
+  expect(old.liveAnalysis?.state).toBe("superseded");expect(old.liveAnalysis?.supersededByFrameId).toBe(cut.id);
+  expect(old.liveAnalysis?.completedAtEpochMs).toBeUndefined();expect(api.calls[1].signal?.aborted).toBe(true);
+  expect(cut.liveAnalysis?.priority).toBe("scene-change");
+  expect(api.calls[2].body.state.candidates?.some(item=>item.name==="Scene B")).toBe(true);
+  await until(()=>!!latest.diffResolution);
+  expect(api.calls[2].signal?.aborted).toBe(false); // more cuts cannot starve this priority
+  api.answer(1,4);await Bun.sleep(15);
+  expect(old.scoreMeasurements).toBeUndefined();expect(old.liveAnalysis?.state).toBe("superseded");expect(latest.labels).toEqual([]);
+  api.answer(2,name=>name==="Scene B"?3:0);
+  await until(()=>api.calls.length===4);
+  expect(middle.liveAnalysis?.state).toBe("coalesced");
+  expect(api.calls[3].body.state.candidates?.some(item=>item.name==="Scene D")).toBe(true);
+  const finished=session.finish(result);api.answer(3,name=>name==="Scene D"?2.8:0);const report=await finished;
+  expect(report.analyzedFrames).toBe(3);expect(latest.labels[0].name).toBe("Scene D");
+  expect(latest.labels[0].tracking).toBeUndefined();expect(api.calls).toHaveLength(4);
+});
+
+test("scene cancellation detaches an already accepted body and rejects its late score publication", async () => {
+  const api=provider(),result=capture();
+  const session=createLiveAnalyzer(config,directory,undefined,{apiKey:"test",fetch:api.fetch,refineLimit:0});
+  const source=await sceneFrame(0,"A"),old=await sceneFrame(1,"A"),cut=await sceneFrame(2,"B");
+  session.push(source,result);await until(()=>api.calls.length===1);api.answer(0,name=>name==="Scene A"?3:0);
+  await until(()=>source.liveAnalysis?.state==="complete");
+  session.push(old,result);await until(()=>api.calls.length===2);
+  let body!: ReadableStreamDefaultController<Uint8Array>;
+  api.calls[1].resolve(new Response(new ReadableStream<Uint8Array>({start(controller){body=controller;}}),{headers:{"content-type":"application/json"}}));
+  session.push(cut,result);await until(()=>api.calls.length===3);
+  const answers=Object.fromEntries(Object.entries(api.calls[1].body.questions).map(([key,q])=>[key,q.type==="score"?{type:"score",score:4}:{type:"choice",choice:"contrast"}]));
+  body.enqueue(new TextEncoder().encode(JSON.stringify({model:"jev-1.14.0",answers})));body.close();await Bun.sleep(15);
+  expect(old.scoreMeasurements).toBeUndefined();expect(old.liveAnalysis?.state).toBe("superseded");expect(cut.labels).toEqual([]);
+  const finished=session.finish(result);api.answer(2,name=>name==="Scene B"?2.8:0);await finished;
+  expect(cut.labels[0].name).toBe("Scene B");expect(api.calls).toHaveLength(3);
+});
+
+test("a gradual transition prioritizes a stale active scene after attention is already empty", async () => {
+  const api = provider(), result = capture();
+  const session = createLiveAnalyzer(config, directory, undefined, { apiKey: "test", fetch: api.fetch, refineLimit: 0 });
+  const source = await sceneFrame(0, "A"), old = await sceneFrame(1, "A"), partial = await sceneFrame(2, "A", false), cut = await sceneFrame(3, "B");
+  const pixels = new Uint8Array(160 * 120 * 3).fill(30);
+  for (let y = 0; y < 120; y++) pixels.fill(90, y * 160 * 3, (y * 160 + 80) * 3);
+  partial.screenshot = "partial-transition.png";
+  await sharp(pixels, { raw: { width: 160, height: 120, channels: 3 } }).png().toFile(join(directory, partial.screenshot));
+  session.push(source, result); await until(() => api.calls.length === 1); api.answer(0, name => name === "Scene A" ? 3 : 0);
+  await until(() => source.liveAnalysis?.state === "complete");
+  session.push(old, result); await until(() => api.calls.length === 2);
+  session.push(partial, result); await until(() => !!partial.diffResolution);
+  expect(partial.labels).toEqual([]); expect(partial.visualChange!).toBeLessThan(.65); expect(api.calls[1].signal?.aborted).toBe(false);
+  session.push(cut, result); await until(() => api.calls.length === 3);
+  expect(cut.visualChange!).toBeLessThan(.65); expect(cut.liveAnalysis?.priority).toBe("scene-change");
+  expect(api.calls[1].signal?.aborted).toBe(true); expect(old.liveAnalysis?.state).toBe("superseded");
+  await session.cancel();
+});
+
+test("a dispatched first-content refinement can be superseded without losing its published scores", async () => {
+  const api = provider(), result = capture();
+  const session = createLiveAnalyzer(config, directory, undefined, { apiKey: "test", fetch: api.fetch, refineLimit: 1 });
+  const source = await sceneFrame(0, "A"), cut = await sceneFrame(1, "B");
+  session.push(source, result); await until(() => api.calls.length === 1); api.answer(0, name => name === "Scene A" ? 3 : 0);
+  await until(() => api.calls.length === 2);
+  const publishedAt = source.liveAnalysis?.scoresPublishedAtEpochMs;
+  expect(source.labels[0].localization).toBe("candidate");
+  session.push(cut, result); await until(() => api.calls.length === 3);
+  expect(source.liveAnalysis?.state).toBe("superseded"); expect(api.calls[1].signal?.aborted).toBe(true);
+  expect(source.liveAnalysis?.scoresPublishedAtEpochMs).toBe(publishedAt); expect(source.scoreMeasurements?.[0].score).toBe(3);
+  api.answer(2, name => name === "Scene B" ? 2.8 : 0); await until(() => api.calls.length === 4);
+  api.calls[3].resolve(Response.json({ model: "jev-1.14.0", answers: {} }));
+  const report = await session.finish(result);
+  const current = structuredClone(cut.labels);
+  api.calls[1].resolve(Response.json({ model: "jev-1.14.0", answers: {
+    box_0: { type: "box", box: { left: .1, top: .1, right: .5, bottom: .5 }, confidence: .99 }, visible_0: { type: "noul", noul: .99 },
+  } }));
+  await Bun.sleep(15);
+  expect(cut.labels).toEqual(current); expect(source.labels[0].localization).toBe("candidate");
+  expect(source.liveAnalysis?.completedAtEpochMs).toBeUndefined(); expect(report.analyzedFrames).toBe(2);
+  expect(api.calls).toHaveLength(4);
+});
+
+for (const historical of [false, true]) test(`refinement reranks overlapping winners and fills reserves with historical source=${historical}`, async () => {
+  const api = provider(), result = capture();
+  const session = createLiveAnalyzer({ ...config, topN: 2 }, directory, undefined, { apiKey: "test", fetch: api.fetch, refineLimit: 2 });
+  const source = await sceneFrame(0, "A");
+  source.regions = [10, 40, 110].map((x, index) => ({ id: `control-${index}`, name: `Control ${index}`, type: "dom", kind: "control", tag: "button",
+    bbox: { x, y: 10, width: index === 2 ? 40 : 60, height: 40 } }));
+  session.push(source, result); await until(() => api.calls.length === 1);
+  api.answer(0, name => name.startsWith("Control ") ? 3 - Number(name.at(-1)) * .1 : 0);
+  await until(() => api.calls.length === 2);
+  expect(source.labels.map(label => label.name)).toEqual(["Control 0", "Control 1"]);
+  const latest = historical ? { ...structuredClone(source), id: "f1", timestampMs: 100 } : source;
+  if (historical) { session.push(latest, result); await until(() => !!latest.labels[0]?.tracking); }
+  api.calls[1].resolve(Response.json({ model: "jev-1.14.0", answers: {
+    box_0: { type: "box", box: { left: .5, top: .1, right: .9, bottom: .9 }, confidence: .99 }, visible_0: { type: "noul", noul: .99 },
+    box_1: { type: "box", box: { left: 0, top: .1, right: .4, bottom: .9 }, confidence: .99 }, visible_1: { type: "noul", noul: .99 },
+  } }));
+  await until(() => source.liveAnalysis?.state === "complete");
+  expect(latest.labels.map(label => label.name)).toEqual(["Control 0", "Control 2"]);
+  expect(latest.labels[0].localization).toBe("jev-box"); expect(latest.labels[1].score).toBe(2.8);
+  if (historical) {
+    expect(source.labels.map(label => label.name)).toEqual(["Control 0", "Control 1"]);
+    expect(source.labels.every(label => label.localization === "candidate")).toBe(true);
+    expect(source.scoreMeasurements?.filter(label => label.localization === "jev-box")).toHaveLength(2);
+    await session.cancel();
+  } else { await session.finish(result); expect(api.calls).toHaveLength(2); }
+});
+
+test("scores publish before refinement and final refinement cannot revive a removed then returned target", async () => {
+  const api=provider(),result=capture(),reports:AttentionReport[]=[];
+  const session=createLiveAnalyzer(config,directory,report=>reports.push(report),{apiKey:"test",fetch:api.fetch,refineLimit:1});
+  const source=await sceneFrame(0,"A"),visible=await sceneFrame(1,"A"),removed=await sceneFrame(2,"A",false),returned=await sceneFrame(3,"A");
+  session.push(source,result);await until(()=>api.calls.length===1);api.answer(0,name=>name==="Scene A"?3:0);
+  await until(()=>api.calls.length===2,"refinement request after visible raw scores");
+  expect(source.labels[0].localization).toBe("candidate");expect(source.labels[0].score).toBe(3);
+  expect(source.liveAnalysis?.state).toBe("analyzing");expect(source.liveAnalysis?.scoresPublishedAtEpochMs).toBeDefined();
+  expect(source.liveAnalysis?.completedAtEpochMs).toBeUndefined();expect(reports.at(-1)?.analyzedFrames).toBe(1);
+  session.push(visible,result);session.push(removed,result);session.push(returned,result);await until(()=>!!returned.diffResolution);
+  expect(visible.labels[0].score).toBe(3);expect(removed.labels).toEqual([]);expect(returned.labels).toEqual([]);
+  api.calls[1].resolve(Response.json({model:"jev-1.14.0",answers:{box_0:{type:"box",box:{left:.1,top:.1,right:.5,bottom:.5},confidence:.99},visible_0:{type:"noul",noul:.99}}}));
+  await until(()=>source.liveAnalysis?.state==="complete");await until(()=>api.calls.length===3);
+  expect(source.labels[0].localization).toBe("jev-box");expect(source.labels[0].score).toBe(3);
+  expect(visible.labels[0].score).toBe(3);expect(visible.labels[0].localization).toBe("candidate");
+  expect(visible.labels[0].tracking?.sourceFrameId).toBe(source.id);expect(removed.labels).toEqual([]);
+  expect(returned.labels).toEqual([]);expect(reports.at(-1)?.analyzedFrames).toBe(1);
+  await session.cancel();
+});
+
+test("the final drain deadline preserves published scores and rejects late refinement", async () => {
+  const api = provider(), result = capture(); let updates = 0;
+  const session = createLiveAnalyzer(config, directory, () => { updates++; }, { apiKey: "test", fetch: api.fetch, refineLimit: 1, finalDrainTimeoutMs: 40 });
+  const source = await sceneFrame(0, "A");
+  session.push(source, result); await until(() => api.calls.length === 1); api.answer(0, name => name === "Scene A" ? 3 : 0);
+  await until(() => api.calls.length === 2);
+  const visible = structuredClone(source.labels);
+  await expect(session.finish(result)).rejects.toThrow("Live final drain exceeded");
+  const count = updates;
+  expect(source.labels).toEqual(visible); expect(source.analysis).toBe("analyzed"); expect(api.calls[1].signal?.aborted).toBe(true);
+  api.calls[1].resolve(Response.json({ model: "jev-1.14.0", answers: {
+    box_0: { type: "box", box: { left: .1, top: .1, right: .5, bottom: .5 }, confidence: .99 }, visible_0: { type: "noul", noul: .99 },
+  } }));
+  await Bun.sleep(15);
+  expect(source.labels).toEqual(visible); expect(source.scoreMeasurements?.[0].localization).toBe("candidate"); expect(updates).toBe(count);
+});
+
+test("cancelling a protected scene aborts both active and latest work without later updates", async () => {
+  const api=provider(),result=capture();let updates=0;
+  const session=createLiveAnalyzer(config,directory,()=>{updates++;},{apiKey:"test",fetch:api.fetch,refineLimit:0});
+  const source=await sceneFrame(0,"A"),old=await sceneFrame(1,"A"),cut=await sceneFrame(2,"B"),latest=await sceneFrame(3,"B");
+  session.push(source,result);await until(()=>api.calls.length===1);api.answer(0,name=>name==="Scene A"?3:0);await until(()=>source.liveAnalysis?.state==="complete");
+  session.push(old,result);await until(()=>api.calls.length===2);session.push(cut,result);session.push(latest,result);await until(()=>api.calls.length===3);
+  await session.cancel();const count=updates;
+  expect(api.calls[2].signal?.aborted).toBe(true);expect(latest.liveAnalysis?.state).toBe("failed");
+  api.answer(1);api.answer(2);await Bun.sleep(15);expect(updates).toBe(count);expect(api.calls).toHaveLength(3);
+});
+
 test("slow zero runs independently while first content is protected and final content drains", async () => {
   const api = provider(), result = capture(), updates: AttentionReport[] = [];
   const session = createLiveAnalyzer(config, directory, report => updates.push(report), { apiKey: "test", fetch: api.fetch, refineLimit: 0 });

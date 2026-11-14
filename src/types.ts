@@ -96,8 +96,13 @@ export interface SampleFrame {
     queuedAtEpochMs: number;
     startedAtEpochMs?: number;
     requestStartedAtEpochMs?: number;
+    /** Raw validated Jev scores are visible while localization may still run. */
+    scoresPublishedAtEpochMs?: number;
     completedAtEpochMs?: number;
-    state: "pending" | "analyzing" | "complete" | "coalesced" | "failed";
+    supersededAtEpochMs?: number;
+    supersededByFrameId?: string;
+    priority?: "scene-change";
+    state: "pending" | "analyzing" | "complete" | "coalesced" | "superseded" | "failed";
   };
   /** Explicit Jev judgment when candidate extraction found no localized target. */
   assessment?: { source: "jev"; model: string; state: "blank" | "content" | "uncertain"; blankConfidence: number };

@@ -213,13 +213,15 @@ export function createInspector(root: HTMLElement, device: Device, toast: (messa
     if (live) {
       const request = live.requestStartedAtEpochMs !== undefined && epoch !== undefined ? `Jev sent at +${seconds(live.requestStartedAtEpochMs - epoch)}` : "";
       const completed = live.completedAtEpochMs !== undefined && epoch !== undefined ? `result at +${seconds(live.completedAtEpochMs - epoch)}` : "complete";
+      const scored = live.scoresPublishedAtEpochMs !== undefined && epoch !== undefined ? `Scores visible at +${seconds(live.scoresPublishedAtEpochMs - epoch)}` : "";
       $("sample-status").textContent = !frame.diffResolution ? "Preparing this sample · checking visible focus"
         : live.state === "complete" ? [request || "Local analysis", completed].join(" · ")
         : live.state === "coalesced" ? "Not model-scored · a newer sample was selected"
+        : live.state === "superseded" ? [request, scored, `Superseded by scene ${live.supersededByFrameId ?? "change"}`].filter(Boolean).join(" · ")
         : live.state === "failed" ? "This sample's analysis failed"
-        : live.state === "analyzing" ? [request, "Analyzing · visible earlier focus retained"].filter(Boolean).join(" · ")
-        : "Waiting for analysis · visible earlier focus retained";
-      $("sample-status").title = "Request and result times are elapsed wall-clock time since recording began, separate from the screenshot timestamp.";
+        : live.state === "analyzing" ? [request, scored, scored ? "Refining scored candidates" : frame.labels.length ? "Analyzing · visible earlier focus retained" : "Analyzing new sample"].filter(Boolean).join(" · ")
+        : frame.labels.length ? "Waiting for analysis · visible earlier focus retained" : "Waiting for analysis";
+      $("sample-status").title = "Request, validated score publication, and full localization completion are separate elapsed wall-clock times since recording began, independent of the screenshot timestamp.";
     }
     $("frame-pixel-change").textContent = frame.visualChange === undefined ? "" : `Δ ${(frame.visualChange * 100).toFixed(frame.visualChange > 0 && frame.visualChange < 0.001 ? 3 : 1)}%`;
     $("frame-pixel-change").title = "Pixel change from the previous captured frame";
