@@ -180,7 +180,36 @@
       "url": "https://www.ebay.com/",
       "rank": 52,
       "style": "Commerce carousel and live shopping cards",
-      "status": "planned"
+      "status": "complete",
+      "pairId": "e4e65ce4-09a0-40f0-b90c-43c1853bd6de",
+      "capturedAt": "2026-11-14T09:45:35.194Z",
+      "captureRevision": "2040c0ab0ee3ed91219f506aa3df720c9a227a5c",
+      "exportedAt": "2026-11-14T09:49:44.227Z",
+      "reportUrl": "/?pair=e4e65ce4-09a0-40f0-b90c-43c1853bd6de",
+      "devices": {
+        "desktop": {
+          "auditId": "9c1d3df6-72d8-4b3e-ab5b-bb7c0c397bd2",
+          "frames": 34,
+          "analyzedFrames": 10,
+          "model": "jev-1.14.0",
+          "uniqueImages": 33,
+          "imageBytes": 16297872,
+          "reportBytes": 2653965,
+          "originalAuditSha256": "f84817a18d9abfafb5f0d43b9cce3c6e68e89567cb79c638114a2d58be83b0fa",
+          "assets": "reports/9c1d3df6-72d8-4b3e-ab5b-bb7c0c397bd2/assets.json"
+        },
+        "mobile": {
+          "auditId": "d27bf808-6a9a-43a4-85c0-8964812f48ba",
+          "frames": 33,
+          "analyzedFrames": 12,
+          "model": "jev-1.14.0",
+          "uniqueImages": 33,
+          "imageBytes": 5125832,
+          "reportBytes": 2191449,
+          "originalAuditSha256": "7fad0f35453c6939035a3c1ce404e5a453b4a01ee9ae656512233c4cf0fa04ab",
+          "assets": "reports/d27bf808-6a9a-43a4-85c0-8964812f48ba/assets.json"
+        }
+      }
     },
     {
       "id": "bbc",
