@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import { TemporalAttention } from "./attention";
 import { scoreWithJev, type JevOptions } from "./jev";
+import { assessFrameWithJev } from "./frame-assessment";
 import { aggregateReport } from "./metrics";
 import { domSourceMatch, resolveDomSource } from "./dom-source";
 import { colorBoundaryPatches, detectChanges, detailPatches, intersectionOverUnion, readRaster, type ColorBoundaryPatch, type Raster } from "./visual-diff";
@@ -191,6 +192,7 @@ export async function analyzeCapture(capture: CaptureResult, config: AuditConfig
   capture.events = capture.events.filter(event => event.type !== "visual-change");
   for (const frame of capture.frames) {
     frame.labels = []; frame.analysis = "skipped";
+    delete frame.assessment;
     frame.regions = frame.regions.filter(region => region.type === "dom");
     frame.eventIds = frame.eventIds.filter(id => !id.startsWith("visual-change-"));
     const raster = await readRaster(join(outputDir, frame.screenshot), frame);
@@ -224,6 +226,10 @@ export async function analyzeCapture(capture: CaptureResult, config: AuditConfig
     if (config.analyzer === "jev" && candidates.length) {
       const result = await scoreWithJev(frame, candidates, previous, outputDir, { ...options, refineLimit: options.refineLimit ?? config.topN });
       labels = result.labels; models.add(result.model); result.warnings.forEach(warning => warnings.add(warning));
+    } else if (config.analyzer === "jev") {
+      frame.assessment = await assessFrameWithJev(frame, outputDir, options);
+      models.add(frame.assessment.model);
+      labels = [];
     } else labels = config.analyzer === "heuristic" ? heuristicLabels(sampledFrame, candidates, raster) : [];
     frame.labels = tracker.rank(labels, config.topN);
     for (const region of tracker.activeRegions()) if (!frame.regions.some(item => item.id === region.id)) frame.regions.push(region);
@@ -249,9 +255,10 @@ export async function analyzeCapture(capture: CaptureResult, config: AuditConfig
     }
   }
   capture.events.sort((a, b) => a.timestampMs - b.timestampMs);
-  const model = config.analyzer === "heuristic" ? "Local visual heuristic (not Jev)" : [...models].join(", ") || "Jev not called: no visible candidates";
+  const model = config.analyzer === "heuristic" ? "Local visual heuristic (not Jev)" : [...models].join(", ") || "Jev not called: no sampled frames";
   const report = aggregateReport(capture, selected, model);
   report.notes.push("Every recorded frame retains local RGB changes measured at up to 1024 pixels per side (12/255 channel threshold), even when not selected for Jev. Dense changes are grouped into bounded local regions.");
+  if (config.analyzer === "jev") report.notes.push(`${selected.filter(frame => frame.assessment).length} selected frames without localized candidates received an explicit full-screenshot Jev assessment. Blank/content judgments preserve the model's blank confidence; uncertain or contradictory answers stay uncertain. These assessments do not create focus boxes.`);
   report.notes.push("Prominence scores describe candidateBbox in the original viewport. Jev Box localizes a feature within it; that feature is not independently rescored. Jev Box uses zoomed crops and a presence/confidence gate of 0.5; this application threshold is experimental. Candidate bounds are retained when refinement is unavailable or unsupported.");
   report.notes.push("Top N is a sliding attention window: visible incumbents stay at full visibility until a measured challenger replaces them or their target disappears. Age affects replacement priority, not display opacity. Tracked labels retain their original score source and do not constitute new Jev measurements. Pixel and geometry evidence compares consecutive analyzed samples; running animation alone does not imply visible motion. Candidate history is bounded to 256 regions.");
   report.notes.push("Top N of at least three reserves at most one color-boundary candidate with Jev prominence >=0.5 when ordinary ranking omits all color features; raw scores stay unchanged and selection is marked feature-coverage. Text fragments from the same DOM element share coverage.");
