@@ -7,6 +7,7 @@ import { CaptureCadence } from "./capture-cadence";
 import { AdjacentDomEndpoint } from "./adjacent-dom-endpoint";
 import { bracketDomSnapshot, describeDomObservation } from "./dom-bracket";
 import { createHttpFallback } from "./navigation-fallback";
+import { commitNavigationReset } from "./navigation-reset";
 import { startEgressProxy } from "./egress-proxy";
 import { assertTargetUrl, type TargetPolicy } from "./security";
 import type { AuditConfig, CaptureEvent, CaptureResult, ProgressCallback, SampleFrame } from "./types";
@@ -75,8 +76,11 @@ export async function capturePage(config: AuditConfig, outputDir: string, onProg
   let initialAttemptActive = false, navigationGeneration = 0;
   let failedTunnelOrigin: string | undefined;
   const fallback = createHttpFallback(config, policy);
-  const proxy = await startEgressProxy(() => {
-    policyBlocked = true;
+  const proxy = await startEgressProxy(blockedUrl => {
+    // Browser-owned probes also use this proxy. They remain blocked, but a
+    // denial for another origin is not a failure of the initial navigation.
+    try { if (new URL(blockedUrl).origin === target.origin) policyBlocked = true; }
+    catch { policyBlocked = true; }
     warnings.add("A redirect or network connection outside the chosen network mode, to the audit server, or using an unsupported protocol was blocked.");
   }, policy, { idleTimeoutMs: Math.max(20_000, config.durationMs + 5000),
     onConnectionFailed: origin => { if (initialAttemptActive && origin === target.origin) failedTunnelOrigin = origin; } });
@@ -189,6 +193,12 @@ export async function capturePage(config: AuditConfig, outputDir: string, onProg
         try {
           const retry = Date.now() < deadline ? await fallback({ attemptedUrl: target.href, error, responseReceived, policyBlocked, failedTunnelOrigin }) : undefined;
           if (!retry || Date.now() >= deadline) throw error;
+          // A failed goto can reject before Chromium commits its error page.
+          // Supersede the old navigation with a committed non-network replacement
+          // before the single HTTP retry, without publishing recovery frames.
+          if (!await commands.idleUntil(deadline)) throw error;
+          await commitNavigationReset(page, deadline);
+          if (responseReceived || policyBlocked || Date.now() >= deadline) throw error;
           warnings.add(`HTTPS was unavailable for the domain entered without a scheme. Retrying once using HTTP: ${retry.href}`);
           failedTunnelOrigin = undefined;
           await navigate(retry.href);

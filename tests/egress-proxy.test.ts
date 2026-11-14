@@ -94,3 +94,37 @@ test("only exhausted approved connection refusals produce target-specific fallba
     await attempt(blocked.url); expect(rejected).toEqual([]);
   } finally { await Promise.all([allowed.close(),blocked.close()]); }
 });
+
+test("blocked requests retain target attribution without permitting probes, CONNECT, or WebSocket upstream traffic", async () => {
+  let upstreamRequests = 0;
+  const site = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch() { upstreamRequests++; return new Response("must not reach upstream"); } });
+  const blocked: string[] = [], failed: string[] = [];
+  const proxy = await startEgressProxy(url => blocked.push(url), { network: "local", blockedLoopbackPorts: [site.port!] },
+    { onConnectionFailed: origin => failed.push(origin) });
+  const exchange = (request: string) => new Promise<string>((resolve, reject) => {
+    const socket = connect({ host: "127.0.0.1", port: Number(new URL(proxy.url).port) });
+    let response = "";
+    socket.setTimeout(3000, () => { socket.destroy(); reject(new Error("Blocked proxy request did not terminate.")); });
+    socket.on("error", reject);
+    socket.on("data", data => { response += data.toString("utf8"); });
+    socket.once("end", () => { socket.destroy(); resolve(response); });
+    socket.once("connect", () => socket.write(request));
+  });
+  try {
+    // Reserved probe addresses remain forbidden even in local mode. This uses
+    // no external DNS/network and cannot be mistaken for the initial origin.
+    const probe = `http://198.18.0.1:${site.port}/generate_204`;
+    expect(await exchange(`GET ${probe} HTTP/1.1\r\nHost: 198.18.0.1:${site.port}\r\nConnection: close\r\n\r\n`)).toStartWith("HTTP/1.1 403");
+    expect(blocked).toEqual([probe]);
+    const initial = `https://localhost:${site.port}`;
+    expect(new URL(blocked[0]).origin).not.toBe(new URL(initial).origin);
+    expect(await exchange(`CONNECT localhost:${site.port} HTTP/1.1\r\nHost: localhost:${site.port}\r\n\r\n`)).toStartWith("HTTP/1.1 403");
+    const socketUrl = `http://127.0.0.1:${site.port}/blocked-socket`;
+    expect(await handshake(proxy.url, socketUrl, "403 Forbidden")).toContain("403 Forbidden");
+    expect(blocked).toEqual([probe, initial, socketUrl]);
+    expect(new URL(blocked[1]).origin).toBe(new URL(initial).origin);
+    expect(upstreamRequests).toBe(0);
+    // Policy denial is never evidence of a refused approved target connection.
+    expect(failed).toEqual([]);
+  } finally { await proxy.close(); site.stop(true); }
+});
