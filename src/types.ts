@@ -4,6 +4,8 @@ export type NetworkMode = "public" | "local";
 export type ReadyCondition = { type: "timeout" } | { type: "selector"; selector: string } | { type: "window-flag"; name: string };
 export interface AuditConfig {
   url: string;
+  /** Derived from scheme-less input by parseConfig; never trusted from request fields. */
+  httpFallbackUrl?: string;
   device: Device;
   durationMs: number;
   intervalMs: number;

@@ -3,9 +3,17 @@ import { connect, type Socket } from "node:net";
 import type { Duplex } from "node:stream";
 import { resolveTarget, type TargetPolicy } from "./security";
 
+class ProxyConnectError extends Error {
+  constructor(readonly refusedOrReset: boolean) { super("No approved destination address could be reached."); }
+}
+
 /** Browser-level routing skips redirect hops. This proxy validates and pins each
  * network destination while preserving HTTP streams and encrypted TLS tunnels. */
-export async function startEgressProxy(onBlocked: () => void = () => {}, policy: TargetPolicy = {}, options: { idleTimeoutMs?: number } = {}) {
+export async function startEgressProxy(onBlocked: () => void = () => {}, policy: TargetPolicy = {}, options: {
+  idleTimeoutMs?: number;
+  /** Initial-navigation evidence only; all approved IPs explicitly refused/reset TCP. */
+  onConnectionFailed?: (origin: string) => void;
+} = {}) {
   const idleTimeoutMs = options.idleTimeoutMs ?? 20_000;
   const sockets = new Set<Duplex>();
   let closed = false;
@@ -17,7 +25,7 @@ export async function startEgressProxy(onBlocked: () => void = () => {}, policy:
   };
   const connectPinned = (addresses: readonly string[], port: number, client: Duplex): Promise<Socket> => new Promise((resolve, reject) => {
     const attempts = new Set<Socket>();
-    let index = 0, settled = false;
+    let index = 0, settled = false, refusedOrReset = true;
     let next: ReturnType<typeof setTimeout> | undefined;
     const deadline = setTimeout(() => finish(), 5000);
     const cancel = () => finish();
@@ -28,7 +36,7 @@ export async function startEgressProxy(onBlocked: () => void = () => {}, policy:
       client.off("close", cancel);
       for (const socket of attempts) if (socket !== winner) socket.destroy();
       if (winner) resolve(winner);
-      else reject(new Error("No approved destination address could be reached."));
+      else reject(new ProxyConnectError(refusedOrReset && index > 0 && index === addresses.length && attempts.size === 0 && !closed && !client.destroyed));
     }
     function attempt() {
       clearTimeout(next);
@@ -39,16 +47,18 @@ export async function startEgressProxy(onBlocked: () => void = () => {}, policy:
       // resolve the hostname again when falling back to another family/address.
       const socket = track(connect({ host: addresses[index++], port }));
       attempts.add(socket);
-      const failed = () => {
+      const failed = (error?: Error & { code?: string }) => {
         if (!attempts.delete(socket) || settled) return;
+        if (!error || !["ECONNREFUSED", "ECONNRESET"].includes(error.code ?? "")) refusedOrReset = false;
         socket.destroy();
         attempt();
       };
+      const closedBeforeConnect = () => failed();
       socket.once("error", failed);
-      socket.once("close", failed);
+      socket.once("close", closedBeforeConnect);
       socket.once("connect", () => {
         if (settled) { socket.destroy(); return; }
-        socket.off("error", failed); socket.off("close", failed);
+        socket.off("error", failed); socket.off("close", closedBeforeConnect);
         finish(socket);
       });
       if (index < addresses.length) next = setTimeout(attempt, 250);
@@ -95,7 +105,12 @@ export async function startEgressProxy(onBlocked: () => void = () => {}, policy:
     try { target = await resolveTarget(`https://${incoming.url ?? ""}`, policy); }
     catch { onBlocked(); client.end("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n"); return; }
     if (client.destroyed) return;
-    const remote = await connectPinned(target.addresses, Number(target.url.port) || 443, client);
+    let remote: Socket;
+    try { remote = await connectPinned(target.addresses, Number(target.url.port) || 443, client); }
+    catch (error) {
+      if (error instanceof ProxyConnectError && error.refusedOrReset) options.onConnectionFailed?.(target.url.origin);
+      throw error;
+    }
     if (client.destroyed) { remote.destroy(); return; }
     remote.setTimeout(idleTimeoutMs, () => remote.destroy());
     client.write("HTTP/1.1 200 Connection Established\r\n\r\n");

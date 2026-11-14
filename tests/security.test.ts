@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { isPublicAddress, isLocalAddress, parsePublicUrl, parseTargetUrl, resolveTarget } from "../src/security";
+import { isPublicAddress, isLocalAddress, parsePublicUrl, parseTargetUrl, parseWebsiteTarget, resolveTarget } from "../src/security";
 import { parseConfig } from "../src/config";
 
 describe("public website boundary", () => {
@@ -17,6 +17,27 @@ describe("public website boundary", () => {
     expect(isPublicAddress("2606:4700:4700::1111")).toBe(true);
     expect(isPublicAddress("2001:4860:4860::8888")).toBe(true);
   });
+});
+
+test("scheme-less input retains a bounded HTTP option without losing explicit ports or routes", () => {
+  for (const [input, https, http] of [
+    [" www.jimmieluo.com ", "https://www.jimmieluo.com/", "http://www.jimmieluo.com/"],
+    ["example.org:8443/app?mode=1#/route", "https://example.org:8443/app?mode=1#/route", "http://example.org:8443/app?mode=1#/route"],
+    ["example.org:443/app", "https://example.org/app", "http://example.org:443/app"],
+    ["//example.org:443/#app", "https://example.org/#app", "http://example.org:443/#app"],
+    ["[2606:4700:4700::1111]:8443/app", "https://[2606:4700:4700::1111]:8443/app", "http://[2606:4700:4700::1111]:8443/app"],
+  ]) {
+    const target = parseWebsiteTarget(input);
+    expect(target.url.href).toBe(https); expect(target.httpFallbackUrl).toBe(http);
+  }
+  for (const url of ["https://example.org", "HTTPS://example.org:443/#app", "http://example.org:443/app"]) {
+    expect(parseWebsiteTarget(url).httpFallbackUrl).toBeUndefined();
+    expect(parseConfig({ url, analyzer: "heuristic", httpFallbackUrl: "http://attacker.example" }).httpFallbackUrl).toBeUndefined();
+  }
+  expect(parsePublicUrl("localhost.example.org/app").protocol).toBe("https:");
+  expect(parsePublicUrl("127.example.org/app").protocol).toBe("https:");
+  expect(parseWebsiteTarget("localhost:5173/#app", { network: "local" })).toEqual({ url: new URL("http://localhost:5173/#app") });
+  for (const input of ["127.0.0.1:443", "//169.254.169.254/path", "example.com:65536", "user:pass@example.org"]) expect(() => parseWebsiteTarget(input)).toThrow();
 });
 
 test("local network is opt-in, excludes metadata, and blocks the API even through loopback aliases", async () => {

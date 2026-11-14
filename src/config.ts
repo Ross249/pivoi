@@ -1,5 +1,5 @@
 import type { AuditConfig } from "./types";
-import { parseTargetUrl } from "./security";
+import { parseWebsiteTarget } from "./security";
 
 export function defaultConfig(): AuditConfig {
   return { url: "", device: "desktop", durationMs: 5000, intervalMs: 500, topN: 3,
@@ -11,7 +11,8 @@ export function parseConfig(input: unknown): AuditConfig {
   const value = { ...defaultConfig(), ...input } as AuditConfig;
   if (typeof value.url !== "string" || value.url.length > 2048) throw new Error("A website URL is required (maximum 2048 characters).");
   if (!["public", "local"].includes(value.network ?? "public")) throw new Error("Network mode must be public or local.");
-  value.url = parseTargetUrl(value.url, { network: value.network }).href;
+  const target = parseWebsiteTarget(value.url, { network: value.network });
+  value.url = target.url.href;
   if (!["desktop", "mobile"].includes(value.device)) throw new Error("Device must be desktop or mobile.");
   if (!["jev", "heuristic"].includes(value.analyzer)) throw new Error("Analyzer must be jev or heuristic.");
   if (value.analyzer === "jev" && !process.env.JEV_API_KEY) throw new Error("Set JEV_API_KEY in .env to use Jev, or select heuristic preview.");
@@ -31,5 +32,6 @@ export function parseConfig(input: unknown): AuditConfig {
   }
   // Construct only validated fields; never persist untrusted extra properties.
   return { url: value.url, device: value.device, analyzer: value.analyzer, durationMs: value.durationMs,
-    intervalMs: value.intervalMs, topN: value.topN, ready: value.ready, network: value.network ?? "public" };
+    intervalMs: value.intervalMs, topN: value.topN, ready: value.ready, network: value.network ?? "public",
+    ...(target.httpFallbackUrl ? { httpFallbackUrl: target.httpFallbackUrl } : {}) };
 }

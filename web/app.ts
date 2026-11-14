@@ -19,6 +19,15 @@ let jevConfigured = false;
 let selectionVersion = 0;
 let pollTimer: ReturnType<typeof setTimeout> | undefined;
 let toastTimer: ReturnType<typeof setTimeout> | undefined;
+let canonicalUrlInput: { raw: string; displayed: string } | undefined;
+field("url").addEventListener("input", () => { canonicalUrlInput = undefined; });
+
+function displayCanonicalUrl(config: AuditConfig, raw?: string): void {
+  field("url").value = config.url;
+  // Retain the input intent across repeated runs and reopened reports. The API
+  // derives fallback permission again from this URL, never from a client flag.
+  canonicalUrlInput = config.httpFallbackUrl ? { raw: raw ?? config.httpFallbackUrl.replace(/^http:/, ""), displayed: config.url } : undefined;
+}
 
 function toast(message: string): void {
   $("toast").textContent = message;
@@ -124,8 +133,9 @@ function fillConfig(config: AuditConfig): void {
 function readConfig(): Omit<AuditConfig, "device" | "network"> {
   const readyType = field("ready-type").value;
   const value = field("ready-value").value.trim();
+  const displayed = field("url").value.trim();
   return {
-    url: field("url").value.trim(),
+    url: canonicalUrlInput?.displayed === displayed ? canonicalUrlInput.raw : displayed,
     durationMs: Number(field("duration").value),
     intervalMs: Number(field("interval").value),
     topN: Number(field("top-n").value),
@@ -227,7 +237,7 @@ async function openReport(id: string, isPair: boolean): Promise<void> {
       config = legacy.config;
       selectDevice(requestedDevice ?? config.device);
     }
-    field("url").value = config.url;
+    displayCanonicalUrl(config);
     fillConfig(config);
     if (busy) watch(version);
   } catch (error) {
@@ -262,8 +272,10 @@ $("audit-form").addEventListener("submit", event => {
   $("advanced-toggle").setAttribute("aria-expanded", "false");
   void (async () => {
     try {
-      const value = await api<AuditPair>("/api/audit-pairs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(readConfig()) });
+      const input = readConfig(), displayed = field("url").value.trim();
+      const value = await api<AuditPair>("/api/audit-pairs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input) });
       if (version !== selectionVersion) return;
+      if (field("url").value.trim() === displayed) displayCanonicalUrl(value.audits.desktop.config, input.url);
       history.replaceState(null, "", `?pair=${encodeURIComponent(value.id)}&device=${activeDevice}`);
       showPair(value);
       if (busy) watch(version);
@@ -287,7 +299,7 @@ $("advanced-toggle").addEventListener("click", () => {
   $("advanced").hidden = !expanded;
   $("advanced-toggle").setAttribute("aria-expanded", String(expanded));
 });
-for (const button of document.querySelectorAll<HTMLButtonElement>("[data-example]")) button.addEventListener("click", () => { field("url").value = button.dataset.example!; field("url").focus(); });
+for (const button of document.querySelectorAll<HTMLButtonElement>("[data-example]")) button.addEventListener("click", () => { canonicalUrlInput = undefined; field("url").value = button.dataset.example!; field("url").focus(); });
 field("ready-type").addEventListener("change", updateReadyField);
 field("analyzer").addEventListener("change", updateMethodNote);
 window.addEventListener("beforeunload", () => { stopWatching(); for (const inspector of Object.values(inspectors)) inspector.destroy(); });
