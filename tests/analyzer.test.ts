@@ -330,3 +330,56 @@ test("text-parent coverage chooses a large visible run before smaller or clipped
   expect(candidates.find(region => region.id === "visible-large-word")?.bbox).toEqual({ x: 220, y: 200, width: 280, height: 170 });
   expect(candidates.some(region => region.id === "whole-heading")).toBe(false);
 });
+
+test("the first Jev request assesses the zero-second white screenshot before later candidates", async () => {
+  const zero = frame("a", 0), loaded = frame("b", 500);
+  loaded.regions = [{ id: "button", name: "Start", type: "dom", kind: "control", bbox: { x: 100, y: 100, width: 100, height: 50 } }];
+  const requests: { state: Record<string, unknown>; questions: Record<string, { type: string }> }[] = [];
+  const report = await analyzeCapture(capture([zero, loaded]), { ...config, analyzer: "jev" }, directory, undefined, {
+    apiKey: "test", refineLimit: 0, fetch: async (_url, init) => {
+      const request = JSON.parse(String(init.body)); requests.push(request);
+      if (request.questions.frame_state) return Response.json({ model: "jev-1.14.0", answers: { frame_state: { type: "choice", choice: "blank" }, blank_confidence: { type: "noul", noul: 0.99 } } });
+      return Response.json({ model: "jev-1.14.0", answers: Object.fromEntries(Object.entries(request.questions).map(([key, question]) => [key,
+        (question as { type: string }).type === "score" ? { type: "score", score: 3 } : { type: "choice", choice: "contrast" }])) });
+    },
+  });
+  expect(requests).toHaveLength(2);
+  expect(requests[0].state.timestampMs).toBe(0);
+  expect(requests[0].state.frameId).toBe("a");
+  expect(requests[0].questions.frame_state.type).toBe("choice");
+  expect(requests[1].questions.score_0.type).toBe("score");
+  expect(zero.analysis).toBe("analyzed");
+  expect(zero.assessment).toEqual({ source: "jev", model: "jev-1.14.0", state: "blank", blankConfidence: 0.99 });
+  expect(zero.labels).toEqual([]);
+  expect(loaded.labels.length).toBeGreaterThan(0);
+  expect(loaded.assessment).toBeUndefined();
+  expect(report.model).toBe("jev-1.14.0");
+  expect(report.analyzedFrames).toBe(2);
+});
+
+test("blank-only Jev audits use the bounded sample budget and never invent focus boxes", async () => {
+  const frames = Array.from({ length: 12 }, (_, index) => ({ ...frame(`blank-${index}`, index * 500), screenshot: "a.png" }));
+  const result = capture(frames);
+  let calls = 0;
+  const options = { apiKey: "test", fetch: async () => { calls++; return Response.json({ model: "jev-1.14.0", answers: {
+    frame_state: { type: "choice", choice: "blank" }, blank_confidence: { type: "noul", noul: 0.97 },
+  } }); } };
+  const report = await analyzeCapture(result, { ...config, analyzer: "jev" }, directory, undefined, options);
+  expect(calls).toBe(8);
+  expect(report.analyzedFrames).toBe(8);
+  expect(report.model).toBe("jev-1.14.0");
+  expect(frames.filter(item => item.assessment?.state === "blank")).toHaveLength(8);
+  expect(frames.every(item => item.labels.length === 0)).toBe(true);
+  const heuristic = await analyzeCapture(result, config, directory, undefined, options);
+  expect(calls).toBe(8);
+  expect(heuristic.model).toContain("not Jev");
+  expect(frames.every(item => item.assessment === undefined)).toBe(true);
+});
+
+test("an empty recording says Jev was not called instead of claiming a model result", async () => {
+  let calls = 0;
+  const report = await analyzeCapture(capture([]), { ...config, analyzer: "jev" }, directory, undefined, { apiKey: "test", fetch: async () => { calls++; throw new Error("Should not be called"); } });
+  expect(calls).toBe(0);
+  expect(report.analyzedFrames).toBe(0);
+  expect(report.model).toBe("Jev not called: no sampled frames");
+});

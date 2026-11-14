@@ -85,6 +85,8 @@ export interface SampleFrame {
   eventIds: string[];
   visualChange?: number;
   analysis?: "analyzed" | "tracked" | "skipped";
+  /** Explicit Jev judgment when candidate extraction found no localized target. */
+  assessment?: { source: "jev"; model: string; state: "blank" | "content" | "uncertain"; blankConfidence: number };
   changes?: VisualChangeRegion[];
   diffResolution?: { width: number; height: number };
 }
