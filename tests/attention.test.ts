@@ -100,6 +100,26 @@ test("a remounted text run adopts its actual new parent without fabricating anot
   expect(tracker.activeRegions()[0].parentId).toBe("new-parent");
 });
 
+test("a validated reserve promoted between model samples remains an honestly held incumbent", () => {
+  const tracker = new TemporalAttention(), a = region("a"), b = region("b", 35);
+  tracker.observe(frame(0, [a, b]), [a, b], raster(), []);
+  tracker.rank([label(a, 4), label(b, 2)], 1);
+  const current = frame(500, [b]);
+  tracker.observe(current, [b], raster(), []);
+  const held: AttentionLabel = { ...label(b, 2), frameId: current.id,
+    tracking: { mode: "held", sourceFrameId: "0", sourceTimestampMs: 0 } };
+  tracker.retainValidatedHeld([{ ...held, frameId: "other" }, { ...held, tracking: undefined }]);
+  expect(tracker.rank([], 1)).toEqual([]);
+  tracker.retainValidatedHeld([held]);
+  const retained = tracker.rank([], 1)[0];
+  expect(retained.regionId).toBe("b");
+  expect(retained.score).toBe(2);
+  expect(retained.tracking).toEqual(held.tracking);
+  const changed = region("new", 2);
+  tracker.observe(frame(1000, [b, changed]), [b, changed], raster(), []);
+  expect(tracker.rank([label(changed, 3)], 1)[0].regionId).toBe("new");
+});
+
 test("layout evidence only associates targeted shifted elements, not unrelated mutation events", () => {
   const tracker = new TemporalAttention();
   sample(tracker, 0, [region()]);

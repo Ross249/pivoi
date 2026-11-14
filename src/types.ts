@@ -84,6 +84,8 @@ export interface SampleFrame {
   domSources?: DomSource[];
   domTimestampMs?: number;
   labels: AttentionLabel[];
+  /** Actual bounded model batch, including scored candidates outside Top N. */
+  scoreMeasurements?: AttentionLabel[];
   eventIds: string[];
   visualChange?: number;
   analysis?: "analyzed" | "tracked" | "skipped";

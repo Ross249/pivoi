@@ -287,3 +287,81 @@ test("late responses hold two consecutive remounts but cannot restore their scor
   expect(frames[4].labels.some(label => label.name === "c")).toBe(false);
   expect(frames.every(frame => frame.labels.length <= 3 && new Set(frame.labels.map(label => label.regionId)).size === frame.labels.length)).toBe(true);
 });
+
+async function reserveFrame(index: number, ids: string[]): Promise<SampleFrame> {
+  const regions: Region[] = ids.map(id => ({ id, name: id, type: "dom", kind: "control", tag: "button",
+    bbox: { x: 10 + "abcde".indexOf(id) * 85, y: 20, width: 60, height: 40 } }));
+  const pixels = new Uint8Array(480 * 120 * 3).fill(255);
+  for (const region of regions) for (let y = 20; y < 60; y++) for (let x = region.bbox.x; x < region.bbox.x + 60; x++) {
+    pixels.fill(x > region.bbox.x + 15 && x < region.bbox.x + 25 && y > 30 && y < 50 ? 255 : 0, (y * 480 + x) * 3, (y * 480 + x) * 3 + 3);
+  }
+  const screenshot = `reserve-${index}-${ids.join("")}.png`;
+  await sharp(pixels, { raw: { width: 480, height: 120, channels: 3 } }).png().toFile(join(directory, screenshot));
+  return { ...frame(index), screenshot, width: 480, height: 120, regions };
+}
+
+test("still-visible measured reserves fill vacancies without displacing survivors or reviving a lost tail", async () => {
+  const api = provider(), result = { ...capture(), viewport: { width: 480, height: 120 } };
+  const session = createLiveAnalyzer({ ...config, topN: 2 }, directory, undefined, { apiKey: "test", fetch: api.fetch, refineLimit: 0 });
+  const source = await reserveFrame(0, ["a", "b", "c", "d"]);
+  session.push(source, result); await until(() => api.calls.length === 1);
+  api.answer(0, name => ({ a: 4, b: 3, c: 2, d: 1 }[name] ?? 0));
+  await until(() => source.liveAnalysis?.state === "complete");
+  expect(source.labels.map(label => label.regionId)).toEqual(["a", "b"]);
+  expect(source.scoreMeasurements?.find(label => label.regionId === "d")?.score).toBe(1);
+  expect(source.scoreMeasurements!.length).toBeLessThanOrEqual(8);
+  expect(source.scoreMeasurements!.every(label => !label.tracking)).toBe(true);
+  const lostTail = await reserveFrame(1, ["a", "b", "d"]);
+  session.push(lostTail, result); await until(() => api.calls.length === 2);
+  expect(lostTail.labels.map(label => label.regionId)).toEqual(["a", "b"]);
+  const vacancy = await reserveFrame(2, ["b", "c", "d", "e"]);
+  session.push(vacancy, result); await until(() => !!vacancy.diffResolution);
+  expect(vacancy.labels.map(label => label.regionId)).toEqual(["b", "d"]);
+  expect(vacancy.labels[1].tracking).toEqual({ mode: "held", sourceFrameId: source.id, sourceTimestampMs: 0 });
+  expect(vacancy.labels[1].score).toBe(1);
+  expect(vacancy.labels[1].attention?.evidence).toEqual([]);
+  expect(vacancy.labels[1].attention?.decay).toBe(1);
+  const steady = await reserveFrame(3, ["b", "c", "d", "e"]);
+  session.push(steady, result); await until(() => !!steady.diffResolution);
+  expect(steady.labels.map(label => label.regionId)).toEqual(["b", "d"]);
+  expect(steady.scoreMeasurements).toBeUndefined();
+  await session.cancel();
+});
+
+test("zero-score or never-measured candidates cannot fill an empty attention window", async () => {
+  const api = provider(), result = { ...capture(), viewport: { width: 480, height: 120 } };
+  const session = createLiveAnalyzer(config, directory, undefined, { apiKey: "test", fetch: api.fetch, refineLimit: 0 });
+  const source = await reserveFrame(0, ["a", "b"]);
+  session.push(source, result); await until(() => api.calls.length === 1); api.answer(0, name => name === "a" ? 3 : 0);
+  await until(() => source.liveAnalysis?.state === "complete");
+  const gone = await reserveFrame(1, ["b", "e"]);
+  session.push(gone, result); await until(() => !!gone.diffResolution);
+  expect(source.scoreMeasurements?.find(label => label.regionId === "b")?.score).toBe(0);
+  expect(gone.labels).toEqual([]);
+  await session.cancel();
+});
+
+test("a promoted reserve survives a later model batch that does not remeasure it", async () => {
+  const api = provider(), result = { ...capture(), viewport: { width: 480, height: 120 } };
+  const session = createLiveAnalyzer(config, directory, undefined, { apiKey: "test", fetch: api.fetch, refineLimit: 0 });
+  const source = await reserveFrame(0, ["a", "b"]);
+  session.push(source, result); await until(() => api.calls.length === 1); api.answer(0, name => name === "a" ? 4 : name === "b" ? 3 : 0);
+  await until(() => source.liveAnalysis?.state === "complete");
+  const current = await reserveFrame(1, ["b"]);
+  current.regions.push(...Array.from({ length: 12 }, (_, index): Region => ({ id: `extra-${index}`, name: `Extra ${index}`, type: "dom", kind: "control", tag: "button",
+    bbox: { x: index * 38, y: 70, width: 36, height: 50 } })));
+  const pixels = await sharp(join(directory, current.screenshot)).raw().toBuffer();
+  for (const region of current.regions.slice(1)) for (let y = 70; y < 120; y++) for (let x = region.bbox.x; x < region.bbox.x + 36; x++) {
+    pixels.fill(x > region.bbox.x + 10 && x < region.bbox.x + 18 && y > 80 && y < 110 ? 255 : 0, (y * 480 + x) * 3, (y * 480 + x) * 3 + 3);
+  }
+  await sharp(pixels, { raw: { width: 480, height: 120, channels: 3 } }).png().toFile(join(directory, current.screenshot));
+  session.push(current, result); await until(() => api.calls.length === 2);
+  expect(current.labels[0].regionId).toBe("b");
+  expect(api.calls[1].body.state.candidates?.some(item => item.name === "b")).toBe(false);
+  api.answer(1, 0); await until(() => current.liveAnalysis?.state === "complete");
+  expect(current.scoreMeasurements?.some(label => label.regionId === "b")).toBe(false);
+  expect(current.labels[0].regionId).toBe("b");
+  expect(current.labels[0].score).toBe(3);
+  expect(current.labels[0].tracking).toEqual({ mode: "held", sourceFrameId: source.id, sourceTimestampMs: 0 });
+  await session.finish(result);
+});
