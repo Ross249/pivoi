@@ -9,7 +9,7 @@ class ProxyConnectError extends Error {
 
 /** Browser-level routing skips redirect hops. This proxy validates and pins each
  * network destination while preserving HTTP streams and encrypted TLS tunnels. */
-export async function startEgressProxy(onBlocked: () => void = () => {}, policy: TargetPolicy = {}, options: {
+export async function startEgressProxy(onBlocked: (blockedUrl: string) => void = () => {}, policy: TargetPolicy = {}, options: {
   idleTimeoutMs?: number;
   /** Initial-navigation evidence only; all approved IPs explicitly refused/reset TCP. */
   onConnectionFailed?: (origin: string) => void;
@@ -72,7 +72,7 @@ export async function startEgressProxy(onBlocked: () => void = () => {}, policy:
       target = await resolveTarget(incoming.url ?? "", policy);
       if (target.url.protocol !== "http:") throw new Error("HTTP proxy requests require HTTP URLs.");
     } catch {
-      onBlocked();
+      onBlocked(incoming.url ?? "");
       response.writeHead(403).end("Destination blocked");
       return;
     }
@@ -103,7 +103,7 @@ export async function startEgressProxy(onBlocked: () => void = () => {}, policy:
   const tunnel = async (incoming: IncomingMessage, client: Duplex, head: Buffer) => {
     let target: Awaited<ReturnType<typeof resolveTarget>>;
     try { target = await resolveTarget(`https://${incoming.url ?? ""}`, policy); }
-    catch { onBlocked(); client.end("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n"); return; }
+    catch { onBlocked(`https://${incoming.url ?? ""}`); client.end("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n"); return; }
     if (client.destroyed) return;
     let remote: Socket;
     try { remote = await connectPinned(target.addresses, Number(target.url.port) || 443, client); }
@@ -127,7 +127,7 @@ export async function startEgressProxy(onBlocked: () => void = () => {}, policy:
       if (incoming.method !== "GET" || incoming.headers.upgrade?.toLowerCase() !== "websocket") throw new Error("Only WebSocket upgrades are supported.");
       target = await resolveTarget((incoming.url ?? "").replace(/^ws:/, "http:"), policy);
       if (target.url.protocol !== "http:") throw new Error("Encrypted sockets must use CONNECT.");
-    } catch { onBlocked(); client.end("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n"); return; }
+    } catch { onBlocked(incoming.url ?? ""); client.end("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n"); return; }
     if (client.destroyed) return;
     const socket = await connectPinned(target.addresses, Number(target.url.port) || 80, client);
     if (client.destroyed) { socket.destroy(); return; }
