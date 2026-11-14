@@ -146,6 +146,7 @@ export interface CaptureResult {
   readyReached: boolean;
   warnings: string[];
   deviceProfile?: { name: string; userAgent: string; isMobile: boolean; hasTouch: boolean; deviceScaleFactor: number };
+  browser?: { channel: "chromium"; headless: true; version: string };
   httpStatus?: number;
   pageTitle?: string;
   pageAccess?: "ok" | "http-error" | "challenge";
