@@ -5,6 +5,7 @@ import { createApi } from "./api";
 import { AuditStore } from "./store";
 import { capturePage } from "./capture";
 import { analyzeCapture } from "./analyzer";
+import { createLiveAnalyzer } from "./live-analyzer";
 import { acquireOwnership } from "./ownership";
 
 const store = new AuditStore(resolve(process.env.DATA_DIR ?? `${homedir()}/Downloads/lighthouse-vai/audits`));
@@ -13,8 +14,9 @@ try {
   await store.init();
   const blockedLoopbackPorts: number[] = [];
   const api = createApi(store, {
-    capture: (config, directory, progress) => capturePage(config, directory, progress, { blockedLoopbackPorts }),
+    capture: (config, directory, progress, onFrame) => capturePage(config, directory, progress, { blockedLoopbackPorts, onFrame }),
     analyze: analyzeCapture,
+    beginLive: createLiveAnalyzer,
   }, { blockedLoopbackPorts });
   const server = Bun.serve({
   hostname: "127.0.0.1",
