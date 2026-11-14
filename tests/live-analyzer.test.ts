@@ -43,7 +43,7 @@ function provider() {
   return { calls, fetch, answer, peak: () => peak };
 }
 
-test("zero starts during capture, serial model work coalesces pending samples and drains the final frame", async () => {
+test("slow zero runs independently while first content is protected and final content drains", async () => {
   const api = provider(), result = capture(), updates: AttentionReport[] = [];
   const session = createLiveAnalyzer(config, directory, report => updates.push(report), { apiKey: "test", fetch: api.fetch, refineLimit: 0 });
   const zero = frame(0), one = frame(1, true), two = frame(2), last = frame(3, true);
@@ -57,23 +57,29 @@ test("zero starts during capture, serial model work coalesces pending samples an
   result.events.push({ id: "native-mutation", type: "mutation", timestampMs: 50 });
   session.push(one, result); session.push(two, result); session.push(last, result);
   await until(() => !!last.diffResolution, "all-frame local differences");
-  expect(one.liveAnalysis?.state).toBe("coalesced");
+  await until(() => api.calls.length === 2, "first content request before baseline resolves");
+  expect(one.liveAnalysis?.state).toBe("analyzing");
+  expect(api.calls[1].body.state.candidates?.some(item => item.name.startsWith("Target f1"))).toBe(true);
   expect(one.eventIds).toContain("native-mutation");
   expect(two.liveAnalysis?.state).toBe("coalesced");
   expect([one, two, last].every(item => (item.changes?.length ?? 0) > 0)).toBe(true);
-  expect(api.calls).toHaveLength(1);
+  expect(zero.liveAnalysis?.completedAtEpochMs).toBeUndefined();
   result.completedAtEpochMs = Date.now();
   const finished = session.finish(result);
-  api.answer(0);
-  await until(() => api.calls.length === 2, "latest request");
-  expect(api.calls[1].body.state.candidates?.some(item => item.name.startsWith("Target f3"))).toBe(true);
   api.answer(1);
+  await until(() => api.calls.length === 3, "latest request");
+  expect(api.calls[2].body.state.candidates?.some(item => item.name.startsWith("Target f3"))).toBe(true);
+  api.answer(2);
+  await until(() => last.liveAnalysis?.state === "complete");
+  const visible = structuredClone(last.labels);
+  api.answer(0);
   const report = await finished;
-  expect(api.peak()).toBe(1);
-  expect(report.analyzedFrames).toBe(2);
+  expect(api.peak()).toBe(2);
+  expect(report.analyzedFrames).toBe(3);
+  expect(last.labels).toEqual(visible);
   expect(result.frames).toHaveLength(4);
   expect(result.events).toBe(eventArray);
-  expect(one.liveAnalysis?.requestStartedAtEpochMs).toBeUndefined();
+  expect(one.liveAnalysis!.requestStartedAtEpochMs!).toBeLessThan(zero.liveAnalysis!.completedAtEpochMs!);
   expect(two.liveAnalysis?.startedAtEpochMs).toBeUndefined();
   expect(zero.assessment?.state).toBe("blank");
   expect(last.liveAnalysis?.state).toBe("complete");
@@ -95,14 +101,120 @@ test("rapid pushes before image reads cannot coalesce away frame zero", async ()
   for (let index = 1; index < 9; index++) session.push(frame(index), result);
   session.push(last, result);
   const finished = session.finish(result);
-  await until(() => api.calls.length === 1);
-  expect(api.calls[0].body.state.frameId).toBe(zero.id);
-  api.answer(0);
   await until(() => api.calls.length === 2);
+  expect(api.calls[0].body.state.frameId).toBe(zero.id);
   expect(api.calls[1].body.state.candidates?.some(item => item.name.startsWith("Target f9"))).toBe(true);
-  api.answer(1); await finished;
+  api.answer(1); api.answer(0); await finished;
   expect(api.calls).toHaveLength(2);
   expect(result.frames.filter(item => item.liveAnalysis?.state === "coalesced")).toHaveLength(8);
+});
+
+test("rapid first content is protected while metadata-only and repeated white samples are not reassessed", async () => {
+  const api = provider(), result = capture();
+  const session = createLiveAnalyzer(config, directory, undefined, { apiKey: "test", fetch: api.fetch, refineLimit: 0 });
+  const zero = frame(0), unpainted = { ...frame(1, true), screenshot: "blank.png" }, first = frame(2, true), superseded = frame(3, true), last = frame(4, true);
+  for (const current of [zero, unpainted, first, superseded, last]) session.push(current, result);
+  const finished = session.finish(result);
+  await until(() => api.calls.length === 2);
+  expect(api.calls[0].body.state.frameId).toBe(zero.id);
+  expect(api.calls[1].body.state.candidates?.some(item => item.name.startsWith("Target f2"))).toBe(true);
+  expect(first.liveAnalysis?.state).toBe("analyzing");
+  expect(unpainted.liveAnalysis?.state).toBe("coalesced");
+  expect(unpainted.liveAnalysis?.requestStartedAtEpochMs).toBeUndefined();
+  expect(unpainted.assessment).toBeUndefined();
+  expect(superseded.liveAnalysis?.state).toBe("coalesced");
+  api.answer(1); await until(() => api.calls.length === 3);
+  expect(last.liveAnalysis?.state).toBe("analyzing");
+  expect(last.liveAnalysis?.requestStartedAtEpochMs).toBeDefined();
+  expect(superseded.liveAnalysis?.requestStartedAtEpochMs).toBeUndefined();
+  api.answer(2); api.answer(0); await finished;
+  expect(api.peak()).toBe(2);
+});
+
+test("uniform nonwhite screens and tiny painted features trigger content even without DOM candidates", async () => {
+  for (const [name, color, tiny] of [["black", 0, false], ["purple", 120, false], ["tiny", 255, true]] as const) {
+    const pixels = new Uint8Array(160 * 120 * 3).fill(color);
+    if (name === "purple") for (let i = 0; i < pixels.length; i += 3) { pixels[i + 1] = 30; pixels[i + 2] = 180; }
+    if (tiny) pixels.set([0, 0, 0], (10 * 160 + 10) * 3);
+    const screenshot = `${name}.png`;
+    await sharp(pixels, { raw: { width: 160, height: 120, channels: 3 } }).png().toFile(join(directory, screenshot));
+    const api = provider(), result = capture();
+    const session = createLiveAnalyzer(config, directory, undefined, { apiKey: "test", fetch: api.fetch, refineLimit: 0 });
+    const zero = frame(0), painted = { ...frame(1), screenshot };
+    session.push(zero, result); session.push(painted, result);
+    await until(() => api.calls.length === 2);
+    expect(painted.liveAnalysis?.requestStartedAtEpochMs).toBeDefined();
+    expect(zero.liveAnalysis?.completedAtEpochMs).toBeUndefined();
+    expect(painted.liveAnalysis?.state).toBe("analyzing");
+    await session.cancel();
+    expect(api.calls.every(call => call.signal?.aborted)).toBe(true);
+  }
+});
+
+test("an approximately white background is deduplicated but the final blank still receives an assessment", async () => {
+  await sharp(new Uint8Array(160 * 120 * 3).fill(254), { raw: { width: 160, height: 120, channels: 3 } }).png().toFile(join(directory, "almost-white.png"));
+  const api = provider(), result = capture();
+  const session = createLiveAnalyzer(config, directory, undefined, { apiKey: "test", fetch: api.fetch, refineLimit: 0 });
+  const zero = frame(0), duplicate = { ...frame(1), screenshot: "almost-white.png" }, first = frame(2, true), last = frame(3);
+  for (const current of [zero, duplicate, first, last]) session.push(current, result);
+  await until(() => api.calls.length === 2 && !!last.diffResolution);
+  expect(duplicate.liveAnalysis?.requestStartedAtEpochMs).toBeUndefined();
+  expect(last.liveAnalysis?.state).toBe("coalesced");
+  const finished = session.finish(result); api.answer(1);
+  await until(() => api.calls.length === 3);
+  expect(api.calls[2].body.state.frameId).toBe(last.id);
+  api.answer(2); api.answer(0); await finished;
+  expect(last.assessment?.state).toBe("blank");
+  expect(last.labels).toEqual([]);
+  expect(api.peak()).toBe(2);
+});
+
+test("cancelling both lanes settles stalled bodies and prevents late publication", async () => {
+  const bodies: ReadableStreamDefaultController<Uint8Array>[] = [], signals: (AbortSignal | null | undefined)[] = [];
+  const result = capture(); let updates = 0;
+  const session = createLiveAnalyzer(config, directory, () => { updates++; }, { apiKey: "test", refineLimit: 0, fetch: async (_url, init) => {
+    signals.push(init.signal);
+    return new Response(new ReadableStream<Uint8Array>({ start(controller) { bodies.push(controller); } }), { headers: { "content-type": "application/json" } });
+  } });
+  session.push(frame(0), result); session.push(frame(1, true), result);
+  await until(() => bodies.length === 2);
+  const count = updates;
+  await Promise.race([session.cancel(), Bun.sleep(250).then(() => { throw new Error("both-lane cancel did not settle"); })]);
+  bodies.forEach(body => body.close()); await Bun.sleep(15);
+  expect(signals.every(signal => signal?.aborted)).toBe(true);
+  expect(updates).toBe(count);
+  expect(result.frames.every(frame => frame.labels.length === 0 && !frame.assessment)).toBe(true);
+});
+
+test("late baseline failure stops the audit without clearing completed content labels", async () => {
+  const api = provider(), result = capture();
+  const session = createLiveAnalyzer(config, directory, undefined, { apiKey: "test", fetch: api.fetch, refineLimit: 0 });
+  const zero = frame(0), first = frame(1, true);
+  session.push(zero, result); session.push(first, result); await until(() => api.calls.length === 2);
+  api.answer(1); await until(() => first.liveAnalysis?.state === "complete");
+  const labels = structuredClone(first.labels);
+  api.calls[0].resolve(new Response("private provider failure", { status: 403 }));
+  await until(() => zero.liveAnalysis?.state === "failed");
+  await expect(session.finish(result)).rejects.toThrow("HTTP 403");
+  expect(first.labels).toEqual(labels);
+  expect(first.liveAnalysis?.state).toBe("complete");
+  await session.cancel();
+});
+
+test("the shared final-drain deadline aborts both independent workflows", async () => {
+  const api = provider(), result = capture(); let updates = 0;
+  const session = createLiveAnalyzer(config, directory, () => { updates++; }, { apiKey: "test", fetch: api.fetch, refineLimit: 0, workflowTimeoutMs: 1000, finalDrainTimeoutMs: 20 });
+  const zero = frame(0), first = frame(1, true);
+  session.push(zero, result); session.push(first, result); await until(() => api.calls.length === 2);
+  await expect(session.finish(result)).rejects.toThrow("Live final drain exceeded its 20 ms limit");
+  expect(api.calls.every(call => call.signal?.aborted)).toBe(true);
+  expect([zero, first].every(frame => frame.liveAnalysis?.state === "failed")).toBe(true);
+  const count = updates;
+  api.answer(1); api.answer(0); await Bun.sleep(15);
+  expect(updates).toBe(count);
+  expect(first.labels).toEqual([]);
+  expect(zero.assessment).toBeUndefined();
+  await session.cancel();
 });
 
 test("a delayed source response cannot revive a target removed in an intervening frame", async () => {
@@ -217,7 +329,7 @@ test("a whole model workflow timeout stops further provider work", async () => {
   const session = createLiveAnalyzer(config, directory, undefined, { apiKey: "test", fetch: api.fetch, workflowTimeoutMs: 20, finalDrainTimeoutMs: 1000 });
   const zero = frame(0); session.push(zero, result);
   await until(() => zero.liveAnalysis?.state === "failed");
-  await expect(session.finish(result)).rejects.toThrow("Live model workflow exceeded its 20 ms limit");
+  await expect(session.finish(result)).rejects.toThrow("Live baseline workflow exceeded its 20 ms limit");
   expect(api.calls).toHaveLength(1);
   expect(api.calls[0].signal?.aborted).toBe(true);
   api.answer(0); await session.cancel();
