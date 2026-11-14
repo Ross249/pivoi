@@ -13,7 +13,11 @@ function focusSummary(label: AttentionLabel): string {
     displacement: "moved", "layout-shift": "layout shift", animation: "visible animation",
   })[value]).join(", ");
   const coverage = label.attention.selection === "feature-coverage" ? " · included for color-feature coverage" : "";
-  const localized = label.localization === "jev-tile" ? ` · Jev-selected tile${label.boundaryVerification ? ` · boundary presence ${Math.round(label.boundaryVerification.presence * 100)}%` : ""}${label.localizationConfidence !== undefined ? ` · tile-choice confidence ${Math.round(label.localizationConfidence * 100)}%` : ""}` : label.localization === "jev-box" ? " · Jev Box" : "";
+  const verification = label.boundaryVerification;
+  const alternative = (verification?.choiceRank ?? 1) > 1;
+  const selection = alternative ? `Jev-ranked alternative ${verification!.choiceRank}${verification?.choiceProbability !== undefined ? ` · tile probability ${Math.round(verification.choiceProbability * 100)}%` : ""}`
+    : `Jev-selected tile${label.localizationConfidence !== undefined ? ` · tile-choice confidence ${Math.round(label.localizationConfidence * 100)}%` : ""}`;
+  const localized = label.localization === "jev-tile" ? ` · ${selection}${verification ? ` · boundary presence ${Math.round(verification.presence * 100)}%` : ""}` : label.localization === "jev-box" ? " · Jev Box" : "";
   const locationSource = label.boundaryVerification?.sourceTimestampMs;
   const preserved = locationSource !== undefined ? ` · boundary localized at ${seconds(locationSource)}; ${label.tracking ? "position tracked" : "prominence rescored in this sample"}` : "";
   return `Active ${label.attention.score.toFixed(1)}/4 · ${prominence} ${label.score.toFixed(1)}/4${measured}${coverage}${localized}${preserved} · ${evidence || (label.tracking ? "not rescored" : `unchanged ${seconds(label.attention.unchangedMs)}`)}`;
@@ -247,7 +251,7 @@ export function createInspector(root: HTMLElement, device: Device, toast: (messa
       score.title = label.tracking ? `Prominence measured at ${seconds(label.tracking.sourceTimestampMs)}; held in this frame` : "Experimental prominence";
       button.append(element("span", "rank-dot", String(index + 1)), name, score);
       if (label.tracking || label.attention?.selection) button.append(element("span", "label-tracking", [label.tracking ? "Held" : "", label.attention?.selection === "feature-coverage" ? "Color feature" : ""].filter(Boolean).join(" · ")));
-      if (label.localization === "jev-tile") button.append(element("span", "label-tracking", "Jev-selected boundary"));
+      if (label.localization === "jev-tile") button.append(element("span", "label-tracking", "Jev-verified boundary"));
       if (selected) {
         button.append(element("span", "label-reason", `${focusSummary(label)} · ${label.reason}`));
         if (region?.selector) button.append(element("span", "label-selector", region.selector));
@@ -308,7 +312,7 @@ export function createInspector(root: HTMLElement, device: Device, toast: (messa
         // Keep the numbered badge from covering an entire tiny visual target.
         box.classList.toggle("small-focus-box", label.type === "visual-region" && Math.min(label.bbox.width, label.bbox.height) <= 32);
         box.classList.toggle("badge-before", label.bbox.x + label.bbox.width > frame.width - 80);
-        box.title = `${label.name} · ${focusSummary(label)} · ${label.reason} · ${label.source}${label.localization === "jev-box" ? " · Box localized" : label.localization === "jev-tile" ? " · model-selected tile" : " · candidate region"}`;
+        box.title = `${label.name} · ${focusSummary(label)} · ${label.reason} · ${label.source}${label.localization === "jev-box" ? " · Box localized" : label.localization === "jev-tile" ? " · model-ranked, verified tile" : " · candidate region"}`;
         if (label.attention) box.style.setProperty("--focus-opacity", String(0.35 + 0.65 * label.attention.decay));
         box.setAttribute("aria-label", box.title);
         box.append(element("span", "label-badge", String(index + 1)));
