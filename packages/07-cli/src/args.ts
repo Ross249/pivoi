@@ -11,6 +11,7 @@ export interface RunOptions {
   directory: string | undefined;
   cassettes: string | undefined;
   record: boolean;
+  recapture: boolean;
   open: boolean;
   budgets: { pCLS: Score | undefined; TTFA: TimestampMs | undefined; hijackCount: Score | undefined; churn: Score | undefined };
 }
@@ -24,7 +25,7 @@ export type Command =
 
 const values = new Set(["viewport", "throttle", "jev-mode", "out", "cassettes", "saliency", "model", "timeout",
   "quiet-window", "max-pcls", "max-ttfa", "max-hijacks", "max-churn", "suite", "port", "corpus", "annotations"]);
-const booleans = new Set(["offline-jev", "record", "open", "no-open", "bundle"]);
+const booleans = new Set(["offline-jev", "record", "recapture", "open", "no-open", "bundle"]);
 
 function number(value: string | undefined, fallback?: number): number | undefined {
   if (value === undefined) return fallback;
@@ -89,6 +90,7 @@ export function parseArguments(argv: readonly string[]): Command {
   if (flags.has("open") && flags.has("no-open")) throw Error("Conflicting report opening options.");
   const mode = arbiterModeSchema.parse(flags.get("jev-mode") ?? "offline");
   if (flags.has("record") && mode !== "live") throw Error("--record requires --jev-mode live.");
+  if (flags.has("recapture") && mode !== "replay") throw Error("--recapture requires --jev-mode replay.");
   const saliency = flags.get("saliency") ?? "sum";
   if (saliency !== "sum" && saliency !== "umsi" && saliency !== "heuristic") throw Error("Choose sum, umsi, or heuristic saliency.");
   if (saliency === "heuristic" && flags.has("model")) throw Error("--model requires SUM or UMSI++ saliency.");
@@ -103,7 +105,8 @@ export function parseArguments(argv: readonly string[]): Command {
         timeoutMs: number(flags.get("timeout"), 4500),
       }),
       mode, saliency, model: flags.get("model"), directory: flags.get("out"), cassettes: flags.get("cassettes"),
-      record: flags.has("record"), open: flags.has("open") || !flags.has("no-open") && process.stdout.isTTY === true,
+      record: flags.has("record"), recapture: flags.has("recapture"),
+      open: flags.has("open") || !flags.has("no-open") && process.stdout.isTTY === true,
       budgets: { pCLS: optionalBudget(flags.get("max-pcls"), score), TTFA: optionalBudget(flags.get("max-ttfa"), timestampMs),
         hijackCount: maxHijacks === undefined ? undefined : score(maxHijacks), churn: optionalBudget(flags.get("max-churn"), score) },
     },

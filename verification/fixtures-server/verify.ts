@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { auditReportSchema, type AuditReport } from "@peek/contracts";
@@ -78,6 +78,7 @@ const checks: Record<string, (report: AuditReport) => void> = {
       "Expected a section spacing discontinuity >= 35px.");
   },
 };
+const offlineReplay = "11-offline-audit-replay";
 
 export function runCli(cli: readonly string[], args: readonly string[], env: NodeJS.ProcessEnv, timeoutMs: number): Promise<{ code: number; stdout: string; stderr: string }> {
   return new Promise((resolve, reject) => {
@@ -95,13 +96,61 @@ export function runCli(cli: readonly string[], args: readonly string[], env: Nod
   });
 }
 
+export async function verifyOfflineReplay(destination: string, cli: readonly string[], env: NodeJS.ProcessEnv): Promise<void> {
+  const server = await startFixtures();
+  const cassettes = join(destination, "cassettes");
+  const liveDir = join(destination, "live");
+  const replayDir = join(destination, "replay");
+  const args = ["run", `${server.origin}/fixtures/${offlineReplay}`, "--saliency", "heuristic",
+    "--cassettes", cassettes, "--no-open"];
+  try {
+    const live = await runCli(cli, [...args, "--viewport", "412x839", "--jev-mode", "live", "--record", "--out", liveDir],
+      { ...env, PEEK_JEV_MOCK_ENDPOINT: `${server.origin}/jev?ok=1` }, 10_000);
+    assert.equal(live.code, 0, live.stderr);
+  } finally {
+    await server.close();
+  }
+  const read = async (directory: string) =>
+    auditReportSchema.parse(JSON.parse(await readFile(join(directory, "report.json"), "utf8")));
+  const recorded = await read(liveDir);
+  assert.ok(recorded.frames.some(frame => frame.source === "live" && frame.focus && frame.confidence > 0.75),
+    "Expected live, calibrated fixture focus.");
+  assert.ok(recorded.frames.some(frame => frame.dom?.nodes.some(node => node.label === "The evening edition")),
+    "Expected the dynamic update to be recorded.");
+  const offline = { ...env, PLAYWRIGHT_BROWSERS_PATH: join(destination, "no-browsers") };
+  const replay = await runCli(cli, [...args, "--viewport", "412x839", "--jev-mode", "replay", "--out", replayDir], offline, 10_000);
+  assert.equal(replay.code, 0, replay.stderr);
+  assert.deepEqual(await read(replayDir), {
+    ...recorded, mode: "replay",
+    frames: recorded.frames.map(frame => ({ ...frame, source: frame.source === "live" ? "replay" : frame.source })),
+  });
+  const trace = (await readFile(join(replayDir, "state-trace.jsonl"), "utf8")).trim().split("\n").map(line => JSON.parse(line));
+  assert.deepEqual(CaptureProtocol.validate(trace), { ok: true, value: "DONE" });
+  const missing = await runCli(cli,
+    [...args, "--viewport", "413x839", "--jev-mode", "replay", "--out", join(destination, "missing")], offline, 10_000);
+  assert.equal(missing.code, 1);
+  assert.match(missing.stderr, /CAPTURE_CASSETTE_MISS/u);
+  const captures = join(cassettes, "captures");
+  const [file, ...extras] = await readdir(captures);
+  assert.ok(file && extras.length === 0);
+  const invalidCassettes = join(destination, "invalid-cassettes");
+  await mkdir(join(invalidCassettes, "captures"), { recursive: true });
+  await writeFile(join(invalidCassettes, "captures", file), JSON.stringify({ key: file.slice(0, -5), bundle: null }));
+  const invalid = await runCli(cli, [
+    "run", `${server.origin}/fixtures/${offlineReplay}`, "--viewport", "412x839", "--saliency", "heuristic",
+    "--cassettes", invalidCassettes, "--jev-mode", "replay", "--no-open", "--out", join(destination, "invalid"),
+  ], offline, 10_000);
+  assert.equal(invalid.code, 1);
+  assert.match(invalid.stderr, /CAPTURE_CASSETTE_INVALID/u);
+}
+
 export async function verifyFixtures(destination: string, options: Options): Promise<boolean> {
   await mkdir(destination, { recursive: true });
   const server = await startFixtures();
   const run: FixtureCheck[] = [];
-  const selected = Object.keys(fixtures).slice(0, options.fast ? 3 : undefined);
+  const selected = Object.keys(fixtures).filter(name => name !== offlineReplay).slice(0, options.fast ? 3 : undefined);
   selected.push("01-cassette-replay");
-  if (!options.fast) selected.push("08-chaos-timeout");
+  if (!options.fast) selected.push("08-chaos-timeout", offlineReplay);
   const env: NodeJS.ProcessEnv = { ...process.env, JEV_API_KEY: "", PEEK_JEV_MOCK_ENDPOINT: "" };
   try {
     for (const name of selected) {
@@ -113,9 +162,16 @@ export async function verifyFixtures(destination: string, options: Options): Pro
       const directory = join(destination, name);
       let code = 1;
       try {
+        if (name === offlineReplay) {
+          await verifyOfflineReplay(directory, options.cli, env);
+          run.push({ name, exitCode: 0, durationMs: Math.round(performance.now() - start) });
+          process.stdout.write(`PASS ${name} · capture and calibrated Jev replay without Chromium or fixture server\n`);
+          continue;
+        }
         const child = await runCli(options.cli, [
           "run", `${server.origin}/fixtures/${fixture}`, "--viewport", "1440x900", "--saliency", "heuristic",
           "--jev-mode", mock ? "live" : replay ? "replay" : "offline", "--out", directory,
+          ...(replay ? ["--recapture"] : []),
         ], mock ? { ...env, PEEK_JEV_MOCK_ENDPOINT: `${server.origin}/jev?hang=${Number(timeout)}` } : env, 10_000);
         code = child.code;
         assert.equal(code, 0, child.stderr || "CLI failed");

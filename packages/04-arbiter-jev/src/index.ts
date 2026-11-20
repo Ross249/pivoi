@@ -193,7 +193,7 @@ export function createArbiter(options: Options): ArbiterPort {
       const degradations: AuditError[] = [];
       try {
         if (!options.apiKey) throw Error("JEV_API_KEY is missing.");
-        const choice = await requestChoice(
+        let choice = await requestChoice(
           state,
           {
             endpoint,
@@ -212,6 +212,7 @@ export function createArbiter(options: Options): ArbiterPort {
             origin,
           });
           if (!saved.ok) return saved;
+          choice = saved.value.choice;
         }
         return success({ choice: calibrate(constrainAttribution(state, choice), temperature), source: "live", degradations });
       } catch (error) {

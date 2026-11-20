@@ -16,8 +16,9 @@
           "--offline-jev": "offline",
           "--saliency": "sum|umsi|heuristic",
           "--model": "ONNX file",
-          "--record": "validated live cassettes",
-          "--cassettes": "directory",
+          "--record": "capture and validated live Jev cassettes",
+          "--cassettes": "recording directory",
+          "--recapture": "fetch the site in replay mode; still replay Jev",
           "--quiet-window": "100–5000 ms",
           "--timeout": "500–30000 ms",
           "--open / --no-open": "HTML viewer",
@@ -56,7 +57,7 @@
     "verify:pbt": "fast-check metric invariant suite with 1,000 runs per property",
     "verify:tla": "TLC checks CapturePipeline.tla",
     "verify:lean": "Lake builds MetricsInvariants.lean",
-    "verify:fixtures": "Eight planned Chromium scenarios plus F09, F10 style discontinuity, strict cassette replay, timeout fault, CLI exit-2 budget gate and CLI diff through the built CLI",
+    "verify:fixtures": "Chromium F01–F11, strict Jev and full audit replay, timeout fault, CLI exit-2 budget gate and CLI diff through the built CLI",
     "verify:report-ui": "Playwright property fuzzing of the generated report",
     "verify:jev-eval": "Evaluate reviewed geometry: --mode offline for rule diagnostics, live for provider acceptance, replay for recorded provider responses; --concurrency 1..3.",
     "verify:full": "Run the offline gates and write artifacts/verify/<id>/verification-manifest.json",
@@ -88,7 +89,8 @@
     "F07": "07-dead-gaze-unhydrated",
     "F08": "08-chaos-resilience",
     "F09": "09-rapid-first-paint",
-    "F10": "10-section-discontinuity"
+    "F10": "10-section-discontinuity",
+    "F11": "11-offline-audit-replay"
   },
   "fixtureAssertions": "verification/fixtures-server/verify.ts",
   "evidence": [

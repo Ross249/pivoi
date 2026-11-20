@@ -19,6 +19,8 @@ test("CLI-1 parseArguments handles valid commands and rejects conflicting or mal
   assert.deepEqual(parseArguments(["self-verify", "--suite", "full", "--out", "./out"]), {
     kind: "self-verify", suite: "full", directory: "./out",
   });
+  const replay = parseArguments(["run", "https://example.test/", "--jev-mode", "replay", "--recapture"]);
+  assert.ok(replay.kind === "run" && replay.options.recapture);
 
   const shorthand = parseArguments(["https://example.test/", "--viewport=1280x720", "--throttle", "4g",
     "--offline-jev", "--saliency", "heuristic", "--no-open", "--max-pcls", "0.08", "--max-hijacks", "0"]);
@@ -39,6 +41,7 @@ test("CLI-1 parseArguments handles valid commands and rejects conflicting or mal
     ["run", "https://example.test/", "--offline-jev", "--jev-mode", "live"],
     ["run", "https://example.test/", "--open", "--no-open"],
     ["run", "https://example.test/", "--record"],
+    ["run", "https://example.test/", "--recapture"],
     ["run", "https://example.test/", "--saliency", "heuristic", "--model", "sum.onnx"],
     ["run", "https://example.test/", "--max-hijacks", "1.5"],
     ["run", "https://example.test/", "--out", "a", "--out", "b"],

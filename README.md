@@ -53,7 +53,9 @@ node peek.mjs run https://example.org/ --jev-mode live --record --cassettes ./re
 node peek.mjs run https://example.org/ --jev-mode replay --cassettes ./recordings
 ```
 
-回放必須命中相同狀態、schema 版本與模型 ID 的 SHA-256 錄製檔。頁面內容改變可造成 cache miss，程式以退出碼 1 回報。離線 fixtures 隨專案附上已錄製的 Jev 回應。
+`--record` 也會把截圖、對齊的 DOM 和採集事件保存在錄製目錄的 `captures/`（未指定 `--cassettes` 時用 `artifacts/cassettes/`）。同一採集設定保留最近一次採集；想保留獨立跑次請分開目錄。這些是本機證據，不應公開含敏感內容的錄製目錄。`replay` 預設不開 Chromium，也不呼叫 Jev；以相同 URL、viewport、throttle、quiet window、timeout 與顯著性模型重播。若找不到採集或相同狀態／schema／模型 ID 的 Jev 錄製（例如 live 曾降級），會以退出碼 1 失敗，不會改連網路。
+
+若只有舊版 Jev 錄製檔（含專案附上的 fixtures），可用 `--jev-mode replay --recapture` 重新連網站採集，但仍不呼叫 Jev。頁面或載入序列改變可能造成 Jev cassette miss。
 
 ## 指標與報告
 

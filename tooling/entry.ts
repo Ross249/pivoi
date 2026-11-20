@@ -10,6 +10,7 @@ import { createSaliencyEngine } from "@peek/engine-saliency";
 import { createArbiter, defaultArbiterTemperature } from "@peek/arbiter-jev";
 import { serveReview, writeBundle } from "../verification/golden-eval/review-app.ts";
 import { verifyInstalled } from "../verification/fixtures-server/installed.ts";
+import { recordCapture, replayCapture } from "./capture-cassette.ts";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const version: string = JSON.parse(readFileSync(resolve(root,"package.json"),"utf8")).version;
@@ -40,16 +41,19 @@ process.exitCode = await main(process.argv.slice(2), {
     const temperature = Number(process.env.PEEK_JEV_TEMPERATURE ?? defaultArbiterTemperature);
     if (!Number.isFinite(temperature) || temperature <= 0) throw Error("PEEK_JEV_TEMPERATURE must be a positive number.");
     const clock = createClock();
+    const directory = options.cassettes ?? process.env.PEEK_CASSETTE_DIR
+      ?? (options.recapture ? resolve(root, "verification/cassettes") : resolve("artifacts/cassettes"));
+    const capture = options.mode === "replay" && !options.recapture ? replayCapture(directory)
+      : options.record ? recordCapture(directory, createCaptureDriver(clock)) : createCaptureDriver(clock);
     return {
       clock,
-      capture: createCaptureDriver(clock),
+      capture,
       saliency: createSaliencyEngine({
         kind: options.saliency,
         path: options.model ?? (options.saliency === "sum" ? sum : process.env.PEEK_UMSI_ONNX),
       }),
       arbiter: createArbiter({
-        directory: options.cassettes ?? process.env.PEEK_CASSETTE_DIR ?? resolve(root, "verification/cassettes"),
-        record: options.record, temperature,
+        directory, record: options.record, temperature,
         ...(apiKey ? { apiKey } : {}),
         ...(mockEndpoint ? { endpoint: mockEndpoint.href, timeoutMs: timestampMs(180) } : {}),
       }),

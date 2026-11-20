@@ -43,7 +43,7 @@ const scripts = [
   ...(suite === "full" ? [["tla", ["tooling/formal.mjs", "tla"]], ["lean", ["tooling/formal.mjs", "lean"]]] : []),
   ["pbt", ["--import", "tsx", "--test", "packages/01-core-math/metrics.test.ts"]],
   ["replay-protocol", ["--import", "tsx", "--test", "packages/04-arbiter-jev/arbiter.test.ts",
-    "packages/05-orchestrator/protocol.test.ts", "verification/fixtures-server/capture-race.test.ts", "verification/fixtures-server/grounding.test.ts", "verification/fixtures-server/visual-evidence.test.ts"]],
+    "packages/05-orchestrator/protocol.test.ts", "verification/fixtures-server/capture-race.test.ts", "verification/fixtures-server/grounding.test.ts", "verification/fixtures-server/visual-evidence.test.ts", "verification/fixtures-server/replay.test.ts"]],
   ["engine-cli", ["--import", "tsx", "--test", "packages/03-engine-saliency/saliency.test.ts",
     "packages/06-reporter/reporter.test.ts", "packages/07-cli/cli.test.ts"]],
   ["golden-corpus", ["--import", "tsx", "--test", "verification/golden-eval/score.test.ts", "verification/golden-eval/review.test.ts", "verification/fixtures-server/review-progress.test.ts", "verification/fixtures-server/paint-annotation.test.ts", "verification/fixtures-server/annotation-audit.test.ts", "verification/fixtures-server/annotation-ui.test.ts", "verification/fixtures-server/annotation-eval.test.ts", "verification/fixtures-server/optimization.test.ts"]],
