@@ -87,7 +87,7 @@ export class Screencast {
   async seal(cutoff: TimestampMs, needsInterval: boolean): Promise<void> {
     const generation = this.#generation;
     const screenshot = await this.session.send("Page.captureScreenshot", { format: "png", fromSurface: true },
-      { signal: this.signal, timeout: 350 });
+      { signal: this.signal, timeout: 1000 });
     const timestamp = timestampMs(Math.max(cutoff + 0.001, this.elapsed()));
     if (!needsInterval && screenshot.data === this.frames.at(-1)?.png) return;
     await this.#record({ data: screenshot.data, timestamp, generation });
@@ -115,7 +115,7 @@ export class Screencast {
     let domSkewMs: TimestampMs | undefined;
     try {
       const snapshot = await this.session.send("DOMSnapshot.captureSnapshot", { computedStyles },
-        { signal: this.signal, timeout: 100 });
+        { signal: this.signal, timeout: 250 });
       const after = this.elapsed();
       const midpoint = timestampMs((before + after) / 2);
       const skew = Math.max(Math.abs(before - sample.timestamp), Math.abs(after - sample.timestamp));

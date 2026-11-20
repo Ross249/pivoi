@@ -8,6 +8,9 @@ import { waitForCdpQuietWindow } from "./barriers.ts";
 import { interactionSource, probeBinding, probeSource, probeWorld } from "./probe.ts";
 import { Screencast } from "./screencast.ts";
 
+const criticalResourceTypes = new Set(["Document", "Stylesheet", "Image", "Media", "Font", "Script"]);
+const backgroundResourceTypes = new Set(["XHR", "Fetch"]);
+
 async function install(session: CDPSession, options: CaptureOptions, signal: AbortSignal): Promise<string> {
   const cdp = { signal, timeout: 2000 };
   await session.send("Page.enable", {}, cdp);
@@ -98,7 +101,8 @@ async function observe(
     }
   });
   session.on("Network.requestWillBeSent", event => {
-    if (event.type !== "WebSocket" && event.type !== "EventSource") barrier.requestStarted(event.requestId);
+    if (!event.type || criticalResourceTypes.has(event.type)) barrier.requestStarted(event.requestId, true);
+    else if (backgroundResourceTypes.has(event.type)) barrier.requestStarted(event.requestId, false);
   });
   session.on("Network.loadingFinished", event => barrier.requestFinished(event.requestId));
   session.on("Network.loadingFailed", event => {
@@ -143,6 +147,14 @@ async function observe(
     } catch (error) {
       if (signal.aborted) throw error;
       degrade("CAPTURE_BACKPRESSURE", `Stopping screencast failed. ${errorMessage(error)}`);
+    }
+    if (options.throttle === "4g") {
+      try {
+        await session.send("Emulation.setCPUThrottlingRate", { rate: 1 }, { signal, timeout: 250 });
+      } catch (error) {
+        if (signal.aborted) throw error;
+        degrade("CAPTURE_BACKPRESSURE", `Restoring CPU throttling failed. ${errorMessage(error)}`);
+      }
     }
     const lastTime = frames.frames.at(-1)?.timestampMs ?? 0;
     const needsInterval = events.some(event => event.kind === "LAYOUT_SHIFT" && !event.hadRecentInput

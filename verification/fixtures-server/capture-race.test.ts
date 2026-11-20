@@ -228,3 +228,81 @@ test("CDP-4 seal anchors timestamp after PNG encode so slow screenshot encoding 
   assert.equal(screen.frames[0]?.staleDom, false, "90ms PNG encode + 15ms DOMSnapshot must have 15ms skew, not 60ms.");
   assert.equal(screen.frames[0]?.domSkewMs, 15);
 });
+
+test("CDP-5 waitForCdpQuietWindow settles via visual-idle backstop when only background XHR/Fetch remain inflight", async () => {
+  let now = 0;
+  const scheduled: { at: number; fn: () => void; cancelled: boolean }[] = [];
+  const clock: Clock = {
+    now: () => timestampMs(now),
+    after(duration, fn) {
+      const item = { at: now + duration, fn, cancelled: false };
+      scheduled.push(item);
+      return () => { item.cancelled = true; };
+    },
+  };
+  const advance = (ms: number) => {
+    now += ms;
+    for (const item of scheduled) {
+      if (!item.cancelled && item.at <= now) {
+        item.cancelled = true;
+        item.fn();
+      }
+    }
+  };
+  const barrier = waitForCdpQuietWindow(clock, timestampMs(500), new AbortController().signal);
+  let resolved: boolean | undefined;
+  void barrier.settled.then(value => { resolved = value; });
+  barrier.navigationCommitted();
+  barrier.requestStarted("ad-1", false);
+  advance(500);
+  await Promise.resolve();
+  assert.equal(resolved, undefined, "Background fetch must get a grace window beyond quietMs.");
+  barrier.requestStarted("ad-2", false);
+  advance(500);
+  await Promise.resolve();
+  assert.equal(resolved, true, "Continuous background beacons must settle at 2x quietMs without visual activity.");
+
+  const blocking = waitForCdpQuietWindow(clock, timestampMs(500), new AbortController().signal);
+  let blocked: boolean | undefined;
+  void blocking.settled.then(value => { blocked = value; });
+  blocking.navigationCommitted();
+  blocking.requestStarted("script-1", true);
+  advance(2000);
+  await Promise.resolve();
+  assert.equal(blocked, undefined, "Critical render requests must still block quiet settlement.");
+});
+
+test("CDP-6 Screencast allows 250ms DOMSnapshot CDP timeout while preserving strict 50ms alignment bound", async () => {
+  let now = 1000;
+  let capturedTimeout: number | undefined;
+  const degradations: string[] = [];
+  const clock: Clock = { now: () => timestampMs(now), after: () => () => {} };
+  const session = {
+    async send(command: string, _params?: unknown, options?: { timeout?: number }) {
+      if (command === "Page.captureScreenshot") {
+        now += 10;
+        return { data: "BA==" };
+      }
+      if (command === "DOMSnapshot.captureSnapshot") {
+        capturedTimeout = options?.timeout;
+        if ((options?.timeout ?? 0) < 140) throw new Error("CDP timeout 100ms exceeded");
+        now += 140;
+        return { strings: [], documents: [] };
+      }
+      return {};
+    },
+  } as unknown as CDPSession;
+  const screen = new Screencast(
+    session, "main", viewportSchema.parse({ width: 800, height: 600 }),
+    clock, timestampMs(0), timestampMs(1000), new AbortController().signal,
+    () => {},
+    code => { degradations.push(code); },
+    () => {},
+  );
+  await screen.seal(timestampMs(990), true);
+  assert.equal(capturedTimeout, 250);
+  assert.equal(screen.frames.length, 1);
+  assert.equal(screen.frames[0]?.staleDom, true, "140ms DOM skew must remain stale under the 50ms alignment bound.");
+  assert.equal(screen.frames[0]?.domSkewMs, 140);
+  assert.deepEqual(degradations, ["DOM_SNAPSHOT_STALE"]);
+});
