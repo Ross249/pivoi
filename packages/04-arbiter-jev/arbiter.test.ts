@@ -1,0 +1,324 @@
+import assert from "node:assert/strict";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { test } from "node:test";
+import {
+  arbiterStateSchema,
+  candidateFocusSchema,
+  cassetteSchema,
+  timestampMs,
+  viewportSchema,
+  type ArbiterInput,
+} from "@peek/contracts";
+import {
+  canonicalJson,
+  cassetteKey,
+  createArbiter,
+  constrainAttribution,
+  jevModel,
+  readCassette,
+  ruleChoice,
+  stateFor,
+  writeCassette,
+} from "./src/index.ts";
+
+const committed = fileURLToPath(new URL("../../verification/cassettes/", import.meta.url));
+const stored: { fixture: string; input: ArbiterInput; key: string }[] = JSON.parse(
+  await readFile(join(committed, "inputs.json"), "utf8"),
+);
+const sample = stored[0];
+assert.ok(sample);
+const signal = new AbortController().signal;
+
+test("JEV-1 all eight fixture inputs replay their recorded provider decisions without network access", async (context) => {
+  const http = context.mock.method(globalThis, "fetch", () => {
+    throw Error("Replay attempted an HTTP request.");
+  });
+  const arbiter = createArbiter({ directory: committed });
+  assert.equal(new Set(stored.map((item) => item.fixture)).size, 8);
+  for (const { input, key } of stored) {
+    const validated: ArbiterInput = {
+      viewport: viewportSchema.parse(input.viewport),
+      candidates: candidateFocusSchema.array().parse(input.candidates),
+      ...(input.previousFocus ? {previousFocus: candidateFocusSchema.parse(input.previousFocus)} : {}),
+      transition: arbiterStateSchema.shape.transition.parse(input.transition),
+      mode: "replay",
+      ...(input.observation ? { observation: input.observation } : {}),
+    };
+    const state = stateFor(validated);
+    assert.equal(cassetteKey(state, jevModel), key);
+    const expected = cassetteSchema.parse(JSON.parse(await readFile(join(committed, key + ".json"), "utf8")));
+    assert.equal(expected.origin, "live");
+    assert.ok(expected.choice.tokens && expected.choice.tokens > 0);
+    const replay = await arbiter.choose(validated, signal);
+    assert.deepEqual(replay, {
+      ok: true,
+      value: { choice: constrainAttribution(state, expected.choice), source: "replay", degradations: [] },
+    });
+  }
+  assert.equal(http.mock.callCount(), 0);
+});
+
+test("JEV-2 changed inputs fail replay and corrupted cassettes never silently degrade", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "peek-cassette-"));
+  try {
+    const input = sample.input;
+    const state = stateFor(input);
+    assert.equal(canonicalJson({ b: [3], a: "x" }), canonicalJson({ a: "x", b: [3] }));
+    const cassette = cassetteSchema.parse(
+      JSON.parse(await readFile(join(committed, sample.key + ".json"), "utf8")),
+    );
+    const writes = await Promise.all([
+      writeCassette(directory, cassette),
+      writeCassette(directory, cassette),
+    ]);
+    assert.ok(writes.every((result) => result.ok));
+    assert.ok((await readCassette(directory, state, jevModel)).ok);
+    const changed = await createArbiter({ directory }).choose(
+      {
+        ...input,
+        candidates: input.candidates.map((candidate) => ({ ...candidate, label: "Changed semantics" })),
+      },
+      signal,
+    );
+    assert.equal(changed.ok ? null : changed.error.code, "JEV_CASSETTE_MISS");
+    await writeFile(join(directory, sample.key + ".json"), JSON.stringify({ ...cassette, modelId: "other" }));
+    const invalid = await readCassette(directory, state, jevModel);
+    assert.equal(invalid.ok ? null : invalid.error.code, "JEV_CASSETTE_INVALID");
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("JEV-3 replay recalibrates immutable raw provider probabilities at the configured temperature", async () => {
+  const input = stored.find((item) => item.input.candidates.length >= 2)?.input;
+  assert.ok(input);
+  const raw = await createArbiter({ directory: committed }).choose({ ...input, mode: "replay" }, signal);
+  const warm = await createArbiter({ directory: committed, temperature: 2 }).choose(
+    { ...input, mode: "replay" },
+    signal,
+  );
+  assert.ok(raw.ok && warm.ok);
+  const roots = raw.value.choice.probabilities.map(Math.sqrt);
+  const total = roots.reduce((a, b) => a + b, 0);
+  assert.equal(warm.value.choice.index, raw.value.choice.index);
+  assert.ok(
+    roots.every((value, i) => Math.abs(value / total - (warm.value.choice.probabilities[i] ?? -1)) < 1e-9),
+  );
+});
+
+test("JEV-4 offline ruleChoice handles all five transition types and empty candidates deterministically", async () => {
+  const empty = ruleChoice({ candidates: [], transition: "initial" });
+  assert.equal(empty.index, null);
+  assert.equal(empty.attribution, "NORMAL");
+  assert.deepEqual(empty.probabilities, [1]);
+
+  const layout = ruleChoice({
+    transition: "layout",
+    candidates: [
+      {
+        label: "Hero",
+        role: "heading",
+        position: "center",
+        weight: "strong",
+        motion: false,
+        interactive: false,
+      },
+      {
+        label: "Sale",
+        role: "banner",
+        position: "center",
+        weight: "strong",
+        motion: false,
+        interactive: false,
+      },
+    ],
+  });
+  assert.equal(layout.index, 1);
+  assert.equal(layout.attribution, "CLS_HIJACK");
+
+  const motion = ruleChoice({
+    transition: "motion",
+    candidates: [
+      {
+        label: "Hero",
+        role: "heading",
+        position: "center",
+        weight: "strong",
+        motion: false,
+        interactive: false,
+      },
+      {
+        label: "Chat",
+        role: "button",
+        position: "edge",
+        weight: "moderate",
+        motion: true,
+        interactive: true,
+      },
+    ],
+  });
+  assert.equal(motion.index, 1);
+  assert.equal(motion.attribution, "PERIPHERAL_MOTION_DISTRACTION");
+
+  const skeleton = ruleChoice({
+    transition: "skeleton",
+    candidates: [
+      {
+        label: "Billboard",
+        role: "banner",
+        position: "center",
+        weight: "strong",
+        motion: false,
+        interactive: false,
+      },
+    ],
+  });
+  assert.equal(skeleton.index, 0);
+  assert.equal(skeleton.attribution, "SKELETON_TOPOLOGY_MISMATCH");
+
+  const arbiter = createArbiter({ directory: committed });
+  const offline = await arbiter.choose({ ...sample.input, mode: "offline" }, signal);
+  assert.equal(offline.ok, true);
+  if (offline.ok) {
+    assert.equal(offline.value.source, "rule");
+    assert.deepEqual(offline.value.degradations, []);
+  }
+});
+
+test("JEV-5 live mode degrades with registered error codes on HTTP 503, timeout, bad model, oversized body, and respects AbortSignal", async (context) => {
+  const noKey = await createArbiter({ directory: committed }).choose(
+    { ...sample.input, mode: "live" },
+    signal,
+  );
+  assert.equal(noKey.ok, true);
+  if (noKey.ok) {
+    assert.equal(noKey.value.source, "rule");
+    assert.ok(noKey.value.degradations.some((error) => error.code === "JEV_UNAVAILABLE_RULE_FALLBACK"));
+  }
+
+  let mode: "503" | "timeout" | "bad-model" | "oversized" = "503";
+  context.mock.method(globalThis, "fetch", async () => {
+    if (mode === "503") return new Response("unavailable", { status: 503 });
+    if (mode === "timeout") {
+      const error = new Error("The operation was aborted due to timeout");
+      error.name = "TimeoutError";
+      throw error;
+    }
+    if (mode === "bad-model") {
+      return new Response(JSON.stringify({ model: "other-model", answers: {} }), { status: 200 });
+    }
+    return new Response("x".repeat(70_000), { status: 200 });
+  });
+
+  const arbiter = createArbiter({ directory: committed, apiKey: "test-key", timeoutMs: timestampMs(500) });
+  for (const current of ["503", "bad-model", "oversized"] as const) {
+    mode = current;
+    const degraded = await arbiter.choose({ ...sample.input, mode: "live" }, signal);
+    assert.equal(degraded.ok, true);
+    if (degraded.ok) {
+      assert.equal(degraded.value.source, "rule");
+      assert.ok(
+        degraded.value.degradations.some((error) => error.code === "JEV_UNAVAILABLE_RULE_FALLBACK"),
+        current,
+      );
+    }
+  }
+
+  mode = "timeout";
+  const timedOut = await arbiter.choose({ ...sample.input, mode: "live" }, signal);
+  assert.equal(timedOut.ok, true);
+  if (timedOut.ok) {
+    assert.equal(timedOut.value.source, "rule");
+    assert.ok(timedOut.value.degradations.some((error) => error.code === "JEV_TIMEOUT_FALLBACK_USED"));
+    assert.ok(timedOut.value.degradations.some((error) => error.code === "JEV_UNAVAILABLE_RULE_FALLBACK"));
+  }
+
+  const cancelled = new AbortController();
+  cancelled.abort("deadline");
+  const aborted = await arbiter.choose({ ...sample.input, mode: "live" }, cancelled.signal);
+  assert.equal(aborted.ok, false);
+  if (!aborted.ok) assert.equal(aborted.error.code, "AUDIT_DEADLINE");
+});
+
+test("JEV-6 live System One protocol sends readable text with choice+noul and validates noul bounds", async (context) => {
+  let capturedBody: Record<string, unknown> | undefined;
+  let badNoul = false;
+  context.mock.method(globalThis, "fetch", async (_url: unknown, init?: RequestInit) => {
+    capturedBody = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+    return new Response(
+      JSON.stringify({
+        model: jevModel,
+        answers: {
+          focus: { type: "choice", choice: "c0", probabilities: { c0: 0.9, c1: 0.08, none: 0.02 } },
+          hijack: { type: "noul", noul: badNoul ? 1.5 : 0.72 },
+        },
+        usage: { input_tokens: 480, output_tokens: 60 },
+      }),
+      { status: 200 },
+    );
+  });
+
+  const arbiter = createArbiter({ directory: committed, apiKey: "test-key", timeoutMs: timestampMs(500) });
+  const layoutInput: ArbiterInput = {
+    viewport: viewportSchema.parse({ width: 1000, height: 800 }),
+    transition: "layout",
+    mode: "live",
+    observation: { beforeBlank: false, change: 0.5 as never, peak: 1 as never },
+    candidates: candidateFocusSchema.array().parse([
+      {
+        frameId: 2,
+        selector: "#promo",
+        label: "Flash sale banner",
+        role: "banner",
+        rect: { x: 0, y: 0, width: 1000, height: 120 },
+        point: { x: 500, y: 60 },
+        saliency: 0.9,
+        motion: 0.5,
+        visualChange: { mean: 0.8, peak: 1, share: 0.7, changedArea: 1 },
+        interactive: false,
+        pendingHydration: false,
+      },
+      {
+        frameId: 2,
+        selector: "#hero",
+        label: "Main headline",
+        role: "heading",
+        rect: { x: 40, y: 260, width: 600, height: 60 },
+        prevRect: { x: 40, y: 120, width: 600, height: 60 },
+        point: { x: 340, y: 290 },
+        saliency: 0.8,
+        motion: 0,
+        visualChange: { mean: 0.5, peak: 0.9, share: 0.3, changedArea: 1 },
+        interactive: false,
+        pendingHydration: false,
+      },
+    ]),
+  };
+
+  const live = await arbiter.choose(layoutInput, signal);
+  assert.equal(live.ok, true);
+  if (live.ok) {
+    assert.equal(live.value.source, "live");
+    assert.equal(live.value.choice.index, 0);
+    assert.equal(live.value.choice.attribution, "CLS_HIJACK");
+    assert.equal(live.value.choice.tokens, 540);
+  }
+  assert.equal(typeof capturedBody?.state, "string");
+  assert.ok(String(capturedBody?.state).includes("scene=active"));
+  assert.ok(!String(capturedBody?.state).includes("priorFocus"));
+  const questions = capturedBody?.questions as Record<string, { type: string; criteria?: Record<string, string> }>;
+  assert.equal(questions.focus?.type, "choice");
+  assert.equal(questions.focus?.criteria?.c0, "c0 banner");
+  assert.equal(questions.hijack?.type, "noul");
+
+  badNoul = true;
+  const invalid = await arbiter.choose(layoutInput, signal);
+  assert.equal(invalid.ok, true);
+  if (invalid.ok) {
+    assert.equal(invalid.value.source, "rule");
+    assert.ok(invalid.value.degradations.some((error) => error.code === "JEV_UNAVAILABLE_RULE_FALLBACK"));
+  }
+});
