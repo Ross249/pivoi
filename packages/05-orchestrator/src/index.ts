@@ -115,7 +115,7 @@ export async function runAudit(
     let failed: AuditError | undefined;
     let cursor = 0;
 
-    const workers = Array.from({ length: Math.min(3, frames.length) }, async () => {
+    const workers = Array.from({ length: Math.min(6, frames.length) }, async () => {
       while (!controller.signal.aborted) {
         const index = cursor++;
         const frame = frames[index],
