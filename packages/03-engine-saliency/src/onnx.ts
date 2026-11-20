@@ -1,10 +1,160 @@
+import { availableParallelism } from "node:os";
+import { Worker } from "node:worker_threads";
 import sharp from "sharp";
 import { saliencyWeight, type CapturedFrame, type SaliencyModel, type SaliencyWeight } from "@peek/contracts";
 
 type ModelKind = Exclude<SaliencyModel, "heuristic">;
+interface BatchItem {
+  frame: CapturedFrame;
+  grid: { columns: number; rows: number };
+}
 interface StaticModel {
-  predict(frame: CapturedFrame, grid: { columns: number; rows: number }): Promise<SaliencyWeight[]>;
+  predictBatch(items: readonly BatchItem[], signal: AbortSignal): Promise<SaliencyWeight[][]>;
   close(): Promise<void>;
+}
+
+const workerScript = `
+import { parentPort, workerData } from "node:worker_threads";
+const { InferenceSession, Tensor } = await import(workerData.ortUrl);
+const session = await InferenceSession.create(workerData.path, { executionProviders: ["cpu"], intraOpNumThreads: 2 });
+parentPort.on("message", async message => {
+  if (message.type === "close") {
+    await session.release();
+    parentPort.close();
+    return;
+  }
+  try {
+    const input = new Float32Array(message.buffer);
+    const feeds = { [workerData.imageName]: new Tensor("float32", input, [1, 3, workerData.h, workerData.w]) };
+    if (workerData.conditionName) {
+      feeds[workerData.conditionName] = new Tensor("float32", new Float32Array([0, 0, 0, 1]), [1, 4]);
+    }
+    const result = (await session.run(feeds))[workerData.outputName];
+    if (!result || result.type !== "float32") throw Error("ONNX output is missing a float32 saliency map.");
+    const width = result.dims.at(-1) ?? 0;
+    const height = result.dims.at(-2) ?? 0;
+    if (width < 1 || height < 1 || width * height !== result.data.length || result.dims.length < 2) {
+      throw Error("ONNX output must contain a single 2D saliency map.");
+    }
+    const copy = new Float32Array(result.data.length);
+    copy.set(result.data);
+    parentPort.postMessage({ id: message.id, width, height, buffer: copy.buffer }, [copy.buffer]);
+  } catch (error) {
+    parentPort.postMessage({ id: message.id, error: error instanceof Error ? error.message : String(error) });
+  }
+});
+parentPort.postMessage({ ready: true });
+`;
+
+async function preprocess(frame: CapturedFrame, w: number, h: number): Promise<Float32Array<ArrayBuffer>> {
+  const pixels = await sharp(Buffer.from(frame.png, "base64"), { limitInputPixels: 13_000_000 })
+    .resize(w, h, { fit: "fill", kernel: "linear" }).toColourspace("srgb").removeAlpha().raw().toBuffer();
+  const means = [0.485, 0.456, 0.406];
+  const scales = [0.229, 0.224, 0.225];
+  const cells = w * h;
+  const input = new Float32Array(new ArrayBuffer(3 * cells * Float32Array.BYTES_PER_ELEMENT));
+  for (let channel = 0; channel < 3; channel++) {
+    for (let index = 0; index < cells; index++) {
+      input[channel * cells + index] = ((pixels[index * 3 + channel] ?? 0) / 255 - (means[channel] ?? 0)) / (scales[channel] ?? 1);
+    }
+  }
+  return input;
+}
+
+function sampleGrid(data: ArrayLike<number>, width: number, height: number, grid: { columns: number; rows: number }): SaliencyWeight[] {
+  let max = 0;
+  const values = Array.from({ length: grid.columns * grid.rows }, (_, index) => {
+    const x = Math.min(width - 1, Math.floor((index % grid.columns + 0.5) * width / grid.columns));
+    const y = Math.min(height - 1, Math.floor((Math.floor(index / grid.columns) + 0.5) * height / grid.rows));
+    const observed = Number(data[y * width + x] ?? 0);
+    if (!Number.isFinite(observed)) throw Error("ONNX produced non-finite saliency.");
+    const value = Math.max(0, observed);
+    max = Math.max(max, value);
+    return value;
+  });
+  return values.map(value => saliencyWeight(max ? value / max * 0.22 : 0));
+}
+
+async function runWorkerPool(
+  inputs: Float32Array<ArrayBuffer>[],
+  items: readonly BatchItem[],
+  workerCount: number,
+  workerData: { ortUrl: string; path: string; imageName: string; conditionName: string | null; outputName: string; w: number; h: number },
+  signal: AbortSignal,
+): Promise<SaliencyWeight[][]> {
+  const outputs = new Array<SaliencyWeight[]>(items.length);
+  const workers: Worker[] = [];
+  let nextIndex = 0;
+  let completed = 0;
+  let settled = false;
+
+  return new Promise<SaliencyWeight[][]>((resolve, reject) => {
+    const terminateAll = () => {
+      void Promise.allSettled(workers.map(worker => worker.terminate()));
+    };
+    const fail = (error: unknown) => {
+      if (settled) return;
+      settled = true;
+      signal.removeEventListener("abort", onAbort);
+      terminateAll();
+      reject(error instanceof Error ? error : Error(String(error)));
+    };
+    const onAbort = () => fail(signal.reason ?? Error("ONNX inference was aborted."));
+    if (signal.aborted) {
+      onAbort();
+      return;
+    }
+    signal.addEventListener("abort", onAbort, { once: true });
+
+    const dispatch = (worker: Worker) => {
+      if (settled) return;
+      if (nextIndex >= inputs.length) {
+        worker.postMessage({ type: "close" });
+        return;
+      }
+      const id = nextIndex++;
+      const buffer = inputs[id]!.buffer;
+      worker.postMessage({ id, buffer }, [buffer]);
+    };
+
+    for (let i = 0; i < workerCount; i++) {
+      const worker = new Worker(workerScript, { eval: true, workerData });
+      workers.push(worker);
+      worker.on("message", (message: { ready?: boolean; id?: number; width?: number; height?: number; buffer?: ArrayBuffer; error?: string }) => {
+        if (settled) return;
+        if (message.ready) {
+          dispatch(worker);
+          return;
+        }
+        if (message.error) {
+          fail(Error(message.error));
+          return;
+        }
+        if (message.id === undefined || !message.buffer || !message.width || !message.height) {
+          fail(Error("ONNX worker returned an invalid message."));
+          return;
+        }
+        try {
+          outputs[message.id] = sampleGrid(new Float32Array(message.buffer), message.width, message.height, items[message.id]!.grid);
+          completed++;
+          if (completed === items.length) {
+            settled = true;
+            signal.removeEventListener("abort", onAbort);
+            for (const active of workers) active.postMessage({ type: "close" });
+            resolve(outputs);
+            return;
+          }
+          dispatch(worker);
+        } catch (error) {
+          fail(error);
+        }
+      });
+      worker.on("error", fail);
+      worker.on("exit", code => {
+        if (!settled && code !== 0) fail(Error(`ONNX worker exited with status ${code}.`));
+      });
+    }
+  });
 }
 
 export async function loadStaticModel(path: string, kind: ModelKind): Promise<StaticModel> {
@@ -24,38 +174,47 @@ export async function loadStaticModel(path: string, kind: ModelKind): Promise<St
     }
     const outputName = session.outputNames[0];
     if (!outputName || session.outputNames.length !== 1) throw Error("ONNX graph must expose one saliency map.");
+    const imageName = image.name;
+    const conditionName = condition?.name ?? null;
+    const outName = outputName;
+    const inputHeight = h;
+    const inputWidth = w;
+    const ortUrl = import.meta.resolve("onnxruntime-node");
+
+    async function predictOne(input: Float32Array<ArrayBuffer>, grid: { columns: number; rows: number }): Promise<SaliencyWeight[]> {
+      const feeds: Record<string, InstanceType<typeof Tensor>> = { [imageName]: new Tensor("float32", input, [1, 3, inputHeight, inputWidth]) };
+      if (conditionName) feeds[conditionName] = new Tensor("float32", new Float32Array([0, 0, 0, 1]), [1, 4]);
+      const result = (await session.run(feeds))[outName];
+      if (!result || result.type !== "float32") throw Error("ONNX output is missing a float32 saliency map.");
+      const width = result.dims.at(-1) ?? 0, height = result.dims.at(-2) ?? 0;
+      if (width < 1 || height < 1 || width * height !== result.data.length || result.dims.length < 2) {
+        throw Error("ONNX output must contain a single 2D saliency map.");
+      }
+      return sampleGrid(result.data as Float32Array, width, height, grid);
+    }
+
     return {
-      async predict(frame, grid) {
-        const pixels = await sharp(Buffer.from(frame.png, "base64"), { limitInputPixels: 13_000_000 })
-          .resize(w, h, { fit: "fill", kernel: "linear" }).toColourspace("srgb").removeAlpha().raw().toBuffer();
-        const means = [0.485, 0.456, 0.406];
-        const scales = [0.229, 0.224, 0.225];
-        const cells = w * h;
-        const input = new Float32Array(3 * cells);
-        for (let channel = 0; channel < 3; channel++) {
-          for (let index = 0; index < cells; index++) {
-            input[channel * cells + index] = ((pixels[index * 3 + channel] ?? 0) / 255 - (means[channel] ?? 0)) / (scales[channel] ?? 1);
+      async predictBatch(items, signal) {
+        signal.throwIfAborted();
+        if (!items.length) return [];
+        const inputs = await Promise.all(items.map(item => preprocess(item.frame, inputWidth, inputHeight)));
+        signal.throwIfAborted();
+        const workerCount = Math.min(items.length, Math.max(1, Math.floor(availableParallelism() / 2)), 4);
+        if (items.length === 1 || workerCount <= 1) {
+          const outputs: SaliencyWeight[][] = [];
+          for (const [index, input] of inputs.entries()) {
+            signal.throwIfAborted();
+            outputs.push(await predictOne(input, items[index]!.grid));
           }
+          return outputs;
         }
-        const feeds: Record<string, InstanceType<typeof Tensor>> = { [image.name]: new Tensor("float32", input, [1, 3, h, w]) };
-        if (condition) feeds[condition.name] = new Tensor("float32", new Float32Array([0, 0, 0, 1]), [1, 4]);
-        const result = (await session.run(feeds))[outputName];
-        if (!result || result.type !== "float32") throw Error("ONNX output is missing a float32 saliency map.");
-        const width = result.dims.at(-1) ?? 0, height = result.dims.at(-2) ?? 0;
-        if (width < 1 || height < 1 || width * height !== result.data.length || result.dims.length < 2) {
-          throw Error("ONNX output must contain a single 2D saliency map.");
-        }
-        let max = 0;
-        const values = Array.from({ length: grid.columns * grid.rows }, (_, index) => {
-          const x = Math.min(width - 1, Math.floor((index % grid.columns + 0.5) * width / grid.columns));
-          const y = Math.min(height - 1, Math.floor((Math.floor(index / grid.columns) + 0.5) * height / grid.rows));
-          const observed = Number(result.data[y * width + x] ?? 0);
-          if (!Number.isFinite(observed)) throw Error("ONNX produced non-finite saliency.");
-          const value = Math.max(0, observed);
-          max = Math.max(max, value);
-          return value;
-        });
-        return values.map(value => saliencyWeight(max ? value / max * 0.22 : 0));
+        return runWorkerPool(
+          inputs,
+          items,
+          workerCount,
+          { ortUrl, path, imageName, conditionName, outputName: outName, w: inputWidth, h: inputHeight },
+          signal,
+        );
       },
       close: () => session.release(),
     };

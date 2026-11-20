@@ -2,7 +2,7 @@ const layers = [
   { directory: "00-contracts", imports: [], external: ["zod"], builtins: [] },
   { directory: "01-core-math", imports: [0], external: [], builtins: [] },
   { directory: "02-driver-cdp", imports: [0], external: ["playwright-core"], builtins: [] },
-  { directory: "03-engine-saliency", imports: [0, 1], external: ["sharp", "onnxruntime-node"], builtins: ["fs", "fs/promises", "path"] },
+  { directory: "03-engine-saliency", imports: [0, 1], external: ["sharp", "onnxruntime-node"], builtins: ["fs", "fs/promises", "os", "path", "worker_threads"] },
   { directory: "04-arbiter-jev", imports: [0], external: [], builtins: ["crypto", "fs", "fs/promises", "path"] },
   { directory: "05-orchestrator", imports: [0], external: [], builtins: [] },
   { directory: "06-reporter", imports: [0, 1], external: ["sharp"], builtins: ["fs", "fs/promises", "path"] },

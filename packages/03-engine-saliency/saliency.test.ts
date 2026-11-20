@@ -112,13 +112,14 @@ test("SAL-2 detects Lab color and vertical spacing section discontinuities witho
   assert.ok(spacingAnomaly && spacingAnomaly.magnitude >= 35, "Expected section gap std-dev >= 35px spacing discontinuity.");
 });
 
-test("SAL-3 SUM ONNX produces normalized simplex maps and reuses staticReferenceFrame across unchanged frames", async context => {
+test("SAL-3 SUM ONNX produces normalized simplex maps, parallelizes keyframes, and reuses staticReferenceFrame across subtle changes", async context => {
   const modelPath = resolve(".cache/peek-models/sum-ui.onnx");
   if (!existsSync(modelPath)) {
     context.skip("Cached SUM ONNX model not present in .cache/peek-models/sum-ui.onnx");
     return;
   }
   const heroPng = await pngFromSvg('<svg width="360" height="240" xmlns="http://www.w3.org/2000/svg"><rect width="360" height="240" fill="#f5f6fa"/><rect x="30" y="50" width="220" height="44" fill="#15152a"/><rect x="30" y="115" width="110" height="36" fill="#06796a"/></svg>');
+  const subtlePng = await pngFromSvg('<svg width="360" height="240" xmlns="http://www.w3.org/2000/svg"><rect width="360" height="240" fill="#f5f6fa"/><rect x="30" y="50" width="220" height="44" fill="#15152a"/><rect x="30" y="115" width="110" height="36" fill="#06796a"/><rect x="316" y="16" width="24" height="24" fill="#b8b8c4"/></svg>');
   const promoPng = await pngFromSvg('<svg width="360" height="240" xmlns="http://www.w3.org/2000/svg"><rect width="360" height="240" fill="#f5f6fa"/><rect x="0" y="0" width="360" height="60" fill="#b50020"/><rect x="30" y="110" width="220" height="44" fill="#15152a"/></svg>');
   const bundle = captureBundleSchema.parse({
     url: "https://example.test/",
@@ -126,7 +127,8 @@ test("SAL-3 SUM ONNX produces normalized simplex maps and reuses staticReference
     frames: [
       { id: 1, timestampMs: 100, png: heroPng, dom: null, staleDom: true },
       { id: 2, timestampMs: 200, png: heroPng, dom: null, staleDom: true },
-      { id: 3, timestampMs: 300, png: promoPng, dom: null, staleDom: true },
+      { id: 3, timestampMs: 250, png: subtlePng, dom: null, staleDom: true },
+      { id: 4, timestampMs: 300, png: promoPng, dom: null, staleDom: true },
     ],
     events: [],
     ttiMs: 300,
@@ -134,19 +136,87 @@ test("SAL-3 SUM ONNX produces normalized simplex maps and reuses staticReference
     endedBy: "QUIET",
     degradations: [],
   });
-  const result = await createSaliencyEngine({ kind: "sum", path: modelPath }).analyze(bundle, new AbortController().signal);
+  const singleBundle = captureBundleSchema.parse({
+    url: "https://example.test/",
+    viewport,
+    frames: [{ id: 1, timestampMs: 100, png: heroPng, dom: null, staleDom: true }],
+    events: [],
+    ttiMs: 100,
+    durationMs: 100,
+    endedBy: "QUIET",
+    degradations: [],
+  });
+  const engine = createSaliencyEngine({ kind: "sum", path: modelPath });
+  const result = await engine.analyze(bundle, new AbortController().signal);
+  const single = await engine.analyze(singleBundle, new AbortController().signal);
   assert.equal(result.ok, true);
-  if (!result.ok) return;
+  assert.equal(single.ok, true);
+  if (!result.ok || !single.ok) return;
   assert.equal(result.value.model, "sum");
   assert.deepEqual(result.value.degradations, []);
-  const [f1, f2, f3] = result.value.frames;
-  assert.ok(f1 && f2 && f3);
+  const [f1, f2, f3, f4] = result.value.frames;
+  assert.ok(f1 && f2 && f3 && f4);
   assert.equal(f1.staticReferenceFrame, 1);
   assert.equal(f2.staticReferenceFrame, 1, "Unchanged static frame must reuse the cached SUM reference frame.");
-  assert.equal(f3.staticReferenceFrame, 3, "Visually changed frame must trigger fresh SUM inference.");
-  for (const frame of [f1, f2, f3]) {
+  assert.equal(f3.staticReferenceFrame, 1, "Subtle <1.2% peripheral change must reuse the cached SUM reference frame.");
+  assert.equal(f4.staticReferenceFrame, 4, "Visually changed frame must trigger fresh SUM inference.");
+  const singleFirst = single.value.frames[0]!;
+  for (let i = 0; i < f1.map.values.length; i++) {
+    assert.ok(Math.abs((f1.map.values[i] ?? 0) - (singleFirst.map.values[i] ?? 0)) < 1e-6, "Parallel SUM must match single-frame inference.");
+  }
+  for (const frame of [f1, f2, f3, f4]) {
     const sum = frame.map.values.reduce((acc, v) => acc + v, 0);
     assert.ok(Math.abs(sum - 1) < 1e-6);
     assert.ok(frame.entropy >= 0 && Number.isFinite(frame.entropy));
   }
+});
+
+test("SAL-4 persistent unchanged section discontinuities are reported once instead of duplicated on every frame", async () => {
+  const png = await pngFromSvg('<svg width="360" height="240" xmlns="http://www.w3.org/2000/svg"><rect width="360" height="240" fill="white"/></svg>');
+  const uniformNodes = [
+    section("#s1", 0, 40, "rgb(245, 246, 250)"),
+    section("#s2", 60, 40, "rgb(244, 245, 249)"),
+    section("#s3", 120, 40, "rgb(245, 246, 250)"),
+    section("#s4", 180, 40, "rgb(244, 245, 249)"),
+  ];
+  const brokenNodes = [
+    section("#s1", 0, 30, "rgb(180, 0, 32)"),
+    section("#s2", 35, 30, "rgb(245, 246, 250)"),
+    section("#s3", 70, 30, "rgb(245, 246, 250)"),
+    section("#s4", 210, 30, "rgb(245, 246, 250)"),
+  ];
+  const reshiftedNodes = [
+    section("#s1", 0, 30, "rgb(10, 80, 210)"),
+    section("#s2", 35, 30, "rgb(245, 246, 250)"),
+    section("#s3", 70, 30, "rgb(245, 246, 250)"),
+    section("#s4", 210, 30, "rgb(245, 246, 250)"),
+  ];
+  const bundle = captureBundleSchema.parse({
+    url: "https://example.test/",
+    viewport,
+    frames: [
+      { id: 1, timestampMs: 100, png, staleDom: false, dom: { id: 1, timestampMs: 100, skewMs: 0, nodes: uniformNodes } },
+      { id: 2, timestampMs: 250, png, staleDom: false, dom: { id: 2, timestampMs: 250, skewMs: 0, nodes: brokenNodes } },
+      { id: 3, timestampMs: 400, png, staleDom: false, dom: { id: 3, timestampMs: 400, skewMs: 0, nodes: brokenNodes } },
+      { id: 4, timestampMs: 550, png, staleDom: false, dom: { id: 4, timestampMs: 550, skewMs: 0, nodes: reshiftedNodes } },
+    ],
+    events: [],
+    ttiMs: 550,
+    durationMs: 550,
+    endedBy: "QUIET",
+    degradations: [],
+  });
+  const result = await createSaliencyEngine({ kind: "heuristic", path: undefined }).analyze(bundle, new AbortController().signal);
+  assert.equal(result.ok, true);
+  if (!result.ok) return;
+  const [, f2, f3, f4] = result.value.frames;
+  assert.ok(f2 && f3 && f4);
+  const sectionCodes = (frame: typeof f2) =>
+    frame.anomalies.filter(item => item.code === "SECTION_COLOR_DISCONTINUITY" || item.code === "SECTION_SPACING_DISCONTINUITY");
+  assert.ok(sectionCodes(f2).length >= 2, "First broken frame must emit both color and spacing discontinuities.");
+  assert.equal(sectionCodes(f3).length, 0, "Unchanged persistent section discontinuities must not repeat on subsequent frames.");
+  assert.ok(
+    f4.anomalies.some(item => item.code === "SECTION_COLOR_DISCONTINUITY" && item.selector === "#s1"),
+    "A genuine new section color transition on a later frame must still be reported.",
+  );
 });

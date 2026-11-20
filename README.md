@@ -42,7 +42,7 @@ node peek.mjs run https://example.org/ --saliency sum
 
 模型位於 `.cache/peek-models/sum-ui.onnx`。已安裝的 CLI 可用 `--model /path/to/sum-ui.onnx` 或 `PEEK_SUM_ONNX` 指定同一檔案。UMSI++ 的切換方式為 `--saliency umsi --model /path/to/umsi.onnx`，接受固定尺寸 NCHW RGB、輸出單張浮點顯著圖的本機模型。若模型無法載入或推論，報告會記錄 `SALIENCY_MODEL_UNAVAILABLE`，並使用像素對比、動態差圖及位移通道。也可明確指定 `--saliency heuristic`。
 
-每次審計最多保留 15 個關鍵幀。對齊 DOM 的容許誤差為 50 毫秒。SUM 與 UMSI++ 每頁共用推論工作階段。靜態畫面相對上次模型幀的平均像素差不超過 0.2%、最高區塊差不超過 10%，且區間內沒有 layout shift 時，可以沿用上一張靜態圖。`frames[].staticReferenceFrame` 指向實際推論幀，動態差圖與幾何歸因逐幀重算。SUM 的原始模型、權重來源與授權可見上游專案。[SUM](https://github.com/Arhosseini77/SUM) · [模型權重](https://huggingface.co/safe-models/SUM)
+每次審計最多保留 15 個關鍵幀。對齊 DOM 的容許誤差為 50 毫秒。SUM 與 UMSI++ 於多核心機器上以工作執行緒並行推論不重複的靜態關鍵幀。靜態畫面相對上次模型幀的平均像素差不超過 1.2%、最高區塊差不超過 35%，且區間內沒有 layout shift 時，可以沿用上一張靜態圖。`frames[].staticReferenceFrame` 指向實際推論幀，動態差圖與幾何歸因逐幀重算。SUM 的原始模型、權重來源與授權可見上游專案。[SUM](https://github.com/Arhosseini77/SUM) · [模型權重](https://huggingface.co/safe-models/SUM)
 
 ## Jev 仲裁與回放
 
