@@ -1,0 +1,125 @@
+import { createServer } from "node:http";
+import { readFile, mkdir, writeFile, rename, rm } from "node:fs/promises";
+import { dirname, join, resolve } from "node:path";
+import { randomUUID } from "node:crypto";
+import { publicSheet, readCorpus } from "./corpus.ts";
+import { parseAnnotation } from "./annotation.ts";
+
+export async function reviewAssets(
+  root: string,
+  clientFile: string,
+  bundle: boolean,
+  templateRoot: string,
+  reviewedFile?: string
+) {
+  const sheet = publicSheet(await readCorpus(root));
+  const annotations = reviewedFile
+    ? (await readFile(reviewedFile, "utf8"))
+        .trim()
+        .split(/\r?\n/u)
+        .filter(Boolean)
+        .map((line) => parseAnnotation(JSON.parse(line), sheet))
+    : [];
+  if (new Set(annotations.map((a) => a.sampleId)).size !== annotations.length)
+    throw Error("Duplicate annotated sample.");
+  if (new Set(annotations.map((a) => a.reviewer)).size > 1) throw Error("Use one reviewer per continuation page.");
+  const names = new Set(sheet.samples.flatMap((s) => [s.before.image, s.after.image]));
+  if (bundle) {
+    const urls = new Map(
+      await Promise.all(
+        [...names].map(
+          async (name) =>
+            [name, "data:image/webp;base64," + (await readFile(join(root, name))).toString("base64")] as const
+        )
+      )
+    );
+    for (const sample of sheet.samples)
+      for (const frame of [sample.before, sample.after]) frame.image = urls.get(frame.image)!;
+  }
+  const [template, client] = await Promise.all([
+    readFile(join(templateRoot, "review.template.html"), "utf8"),
+    readFile(clientFile, "utf8"),
+  ]);
+  const script = bundle
+    ? "<script>" + client.replace(/<\/script/giu, "<\\/script") + "</script>"
+    : '<script src="/review-client.js"></script>';
+  const html = template
+    .replace(
+      "<!--CORPUS-->",
+      () =>
+        '<script type="application/json" id="corpus">' +
+        JSON.stringify(sheet).replaceAll("<", "\\u003c") +
+        '</script><script type="application/json" id="initial-annotations">' +
+        JSON.stringify(annotations).replaceAll("<", "\\u003c") +
+        "</script>"
+    )
+    .replace("<!--CLIENT-->", () => script);
+  return { html, client, names };
+}
+export async function writeBundle(
+  root: string,
+  client: string,
+  file: string,
+  templateRoot = root,
+  reviewedFile?: string
+) {
+  const { html } = await reviewAssets(root, client, true, templateRoot, reviewedFile);
+  const target = resolve(file);
+  await mkdir(dirname(target), { recursive: true });
+  const temp = target + "." + randomUUID() + ".tmp";
+  try {
+    await writeFile(temp, html, { flag: "wx" });
+    await rename(temp, target);
+  } finally {
+    await rm(temp, { force: true });
+  }
+  return target;
+}
+export async function serveReview(
+  root: string,
+  clientFile: string,
+  port: number,
+  templateRoot = root,
+  reviewedFile?: string
+) {
+  const { html, client, names } = await reviewAssets(root, clientFile, false, templateRoot, reviewedFile);
+  const server = createServer(async (req, res) => {
+    try {
+      const path = (req.url ?? "/").split("?")[0] ?? "/";
+      res.setHeader("X-Content-Type-Options", "nosniff");
+      res.setHeader("Cache-Control", "no-cache");
+      if (req.method !== "GET" && req.method !== "HEAD") {
+        res.writeHead(405).end();
+        return;
+      }
+      let content: string | Buffer, type: string;
+      if (path === "/" || path === "/review.html") {
+        content = html;
+        type = "text/html; charset=utf-8";
+      } else if (path === "/review-client.js") {
+        content = client;
+        type = "text/javascript; charset=utf-8";
+      } else if (names.has(path.slice(1))) {
+        content = await readFile(join(root, path.slice(1)));
+        type = "image/webp";
+      } else {
+        res.writeHead(404).end();
+        return;
+      }
+      res.writeHead(200, { "Content-Type": type });
+      res.end(req.method === "HEAD" ? undefined : content);
+    } catch {
+      res.writeHead(500).end("Review asset unavailable");
+    }
+  });
+  await new Promise<void>((ok, fail) => {
+    server.once("error", fail);
+    server.listen(port, "127.0.0.1", () => {
+      server.off("error", fail);
+      ok();
+    });
+  });
+  const address = server.address();
+  if (!address || typeof address === "string") throw Error("Local review server did not bind.");
+  return { server, url: "http://127.0.0.1:" + address.port + "/" };
+}
