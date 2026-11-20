@@ -1,0 +1,124 @@
+import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
+import { createWriteStream } from "node:fs";
+import { mkdir, open, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
+import { arch, platform, release } from "node:os";
+import { delimiter, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const project = fileURLToPath(new URL("../", import.meta.url));
+const suite = process.argv[2] ?? "full";
+if (!["fast", "full"].includes(suite)) throw Error("Choose fast or full.");
+const root = resolve(process.argv[3] ?? join("artifacts", "verify", `${new Date().toISOString().replace(/[:.]/gu, "-")}-${process.pid}`));
+const seed = Number(process.env.PEEK_PBT_SEED ?? 20261119);
+if (!Number.isSafeInteger(seed)) throw Error("PEEK_PBT_SEED must be an integer.");
+await mkdir(root, { recursive: true });
+if ((await readdir(root)).length) throw Error(`Verification needs an empty destination: ${root}`);
+const lock = join(root, ".verifying");
+await (await open(lock, "wx")).close();
+const start = performance.now();
+const sha = data => createHash("sha256").update(data).digest("hex");
+
+async function sourceDigest() {
+  const hash = createHash("sha256");
+  async function walk(relative) {
+    const entries = (await readdir(join(project, relative), { withFileTypes: true })).sort((a, b) => a.name.localeCompare(b.name, "en"));
+    for (const entry of entries) {
+      if (entry.name.startsWith(".") || entry.name === "node_modules") continue;
+      const path = join(relative, entry.name);
+      if (entry.isDirectory()) await walk(path);
+      else if (entry.isFile()) hash.update(path).update("\0").update(await readFile(join(project, path))).update("\0");
+    }
+  }
+  for (const directory of ["packages", "tooling", "verification", "docs", ".github/workflows", ".githooks"]) await walk(directory);
+  for (const file of ["package.json", "pnpm-lock.yaml", "tsconfig.json", "eslint.config.mjs", "peek.mjs", "pnpm-workspace.yaml", "README.md", "AGENTS.md"]) {
+    hash.update(file).update(await readFile(join(project, file)));
+  }
+  return hash.digest("hex");
+}
+
+const scripts = [
+  ["static", ["tooling/static.mjs"]],
+  ["build", ["tooling/build.mjs"]],
+  ...(suite === "full" ? [["tla", ["tooling/formal.mjs", "tla"]], ["lean", ["tooling/formal.mjs", "lean"]]] : []),
+  ["pbt", ["--import", "tsx", "--test", "packages/01-core-math/metrics.test.ts"]],
+  ["replay-protocol", ["--import", "tsx", "--test", "packages/04-arbiter-jev/arbiter.test.ts",
+    "packages/05-orchestrator/protocol.test.ts", "verification/fixtures-server/capture-race.test.ts", "verification/fixtures-server/grounding.test.ts", "verification/fixtures-server/visual-evidence.test.ts"]],
+  ["engine-cli", ["--import", "tsx", "--test", "packages/03-engine-saliency/saliency.test.ts",
+    "packages/06-reporter/reporter.test.ts", "packages/07-cli/cli.test.ts"]],
+  ["golden-corpus", ["--import", "tsx", "--test", "verification/golden-eval/score.test.ts", "verification/golden-eval/review.test.ts", "verification/fixtures-server/review-progress.test.ts", "verification/fixtures-server/paint-annotation.test.ts", "verification/fixtures-server/annotation-audit.test.ts", "verification/fixtures-server/annotation-ui.test.ts", "verification/fixtures-server/annotation-eval.test.ts", "verification/fixtures-server/optimization.test.ts"]],
+  ["fixtures", ["--import", "tsx", "verification/fixtures-server/verify.ts", root, suite]],
+  ["report-fuzz", ["--import", "tsx", "--test", "verification/report-ui-fuzz/report.spec.ts"]],
+];
+
+const snapshot = {
+  schemaVersion: 1, project: "peek", suite, startedAt: new Date().toISOString(), passed: false, seed,
+  environment: {
+    node: process.version, platform: platform(), architecture: arch(), osRelease: release(),
+    packageManager: JSON.parse(await readFile(join(project, "package.json"), "utf8")).packageManager,
+    lockSha256: sha(await readFile(join(project, "pnpm-lock.yaml"))),
+    leanToolchain: (await readFile(join(project, "verification/specs/lean/lean-toolchain"), "utf8")).trim(),
+    tlcVersion: "1.7.4",
+  },
+  sourceSha256: await sourceDigest(), gates: {}, evidence: {},
+};
+snapshot.environmentSha256 = sha(JSON.stringify(snapshot.environment));
+
+async function save() {
+  const temporary = join(root, ".manifest.tmp");
+  await writeFile(temporary, JSON.stringify(snapshot, null, 2) + "\n");
+  await rename(temporary, join(root, "verification-manifest.json"));
+}
+
+async function gate(name, args) {
+  const output = createWriteStream(join(root, name + ".log"), { flags: "wx" });
+  const started = performance.now();
+  let exitCode = 1;
+  try {
+    exitCode = await new Promise((resolve, reject) => {
+      const child = spawn(process.execPath, args, {
+        cwd: project,
+        env: { ...process.env, PEEK_VERIFY_DIR: root, PEEK_PBT_SEED: String(seed),
+          PATH: join(project, "node_modules/.bin") + delimiter + process.env.PATH },
+        stdio: ["ignore", "pipe", "pipe"],
+      });
+      for (const stream of [child.stdout, child.stderr]) {
+        stream.on("data", chunk => { output.write(chunk); process.stdout.write(chunk); });
+      }
+      child.once("error", reject);
+      child.once("close", code => resolve(code ?? 1));
+    });
+  } finally {
+    await new Promise((resolve, reject) => { output.once("error", reject); output.end(resolve); });
+    snapshot.gates[name] = { exitCode, durationMs: Math.round(performance.now() - started), log: name + ".log" };
+    await save();
+  }
+  return exitCode === 0;
+}
+
+try {
+  for (const [name, args] of scripts) {
+    process.stdout.write(`\n[${name}]\n`);
+    if (!await gate(name, args)) break;
+  }
+  snapshot.passed = Object.keys(snapshot.gates).length === scripts.length
+    && Object.values(snapshot.gates).every(result => result.exitCode === 0);
+  if (snapshot.gates.fixtures) snapshot.fixtures = JSON.parse(await readFile(join(root, "fixtures.json"), "utf8"));
+  if (snapshot.passed) {
+    for (const name of ["report.html", "scanpath-filmstrip.png", "statechart.mmd", "state-trace.jsonl", "fixtures.json", "report-375.png", "report-1440.png", "paint-1440.png", "paint-412.png"]) {
+      const data = await readFile(join(root, name));
+      if (!data.length) throw Error(`Missing evidence in ${name}`);
+      snapshot.evidence[name] = { bytes: data.length, sha256: sha(data) };
+    }
+  }
+} catch (error) {
+  snapshot.passed = false;
+  snapshot.error = error.message;
+  process.stderr.write(`${error.message}\n`);
+} finally {
+  snapshot.durationMs = Math.round(performance.now() - start);
+  await save();
+  await rm(lock, { force: true });
+  process.stdout.write(`\n${snapshot.passed ? "PASS" : "FAIL"} ${join(root, "verification-manifest.json")}\n`);
+  if (!snapshot.passed) process.exitCode = 1;
+}
