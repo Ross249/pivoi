@@ -1,6 +1,25 @@
 import type { CDPSession } from "playwright-core";
 import { timestampMs, type Clock, type Count, type TimestampMs } from "@peek/contracts";
 
+const alwaysCriticalResourceTypes = new Set(["Document", "Stylesheet", "Font"]);
+const sameOriginCriticalResourceTypes = new Set(["Script", "Image", "Media"]);
+const backgroundResourceTypes = new Set(["XHR", "Fetch"]);
+
+/** Classify whether a CDP network request blocks quiet settlement, gets a background grace window, or is ignored. */
+export function classifyRequestCriticality(
+  type: string | undefined,
+  requestUrl: string,
+  pageOrigin: string,
+): "critical" | "background" | "ignore" {
+  if (!type || alwaysCriticalResourceTypes.has(type)) return "critical";
+  if (sameOriginCriticalResourceTypes.has(type)) {
+    if (!pageOrigin || !URL.canParse(requestUrl)) return "critical";
+    return new URL(requestUrl).origin === pageOrigin ? "critical" : "background";
+  }
+  if (backgroundResourceTypes.has(type)) return "background";
+  return "ignore";
+}
+
 export function waitForFrameAck(session: CDPSession, id: Count, signal: AbortSignal): Promise<unknown> {
   return session.send("Page.screencastFrameAck", { sessionId: id }, { signal, timeout: 250 });
 }

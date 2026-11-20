@@ -152,3 +152,52 @@ test("REP-3 writeReport, readReport and writeFailure write atomically and refuse
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("REP-4 renderFilmstrip blends dense 15-frame saliency heatmaps without SVG rect bottleneck", async () => {
+  const png = (await sharp({ create: { width: 412, height: 839, channels: 3, background: "#ffffff" } }).png().toBuffer()).toString("base64");
+  const columns = 36, rows = 48;
+  const values: number[] = Array.from({ length: columns * rows }, (_, i) => ((i % columns) >= 18 ? 1 : 0));
+  const total = values.reduce((a, b) => a + b, 0);
+  const normalized = values.map(v => v / total);
+  const report = auditReportSchema.parse({
+    ...(await sampleReport()),
+    viewport: { width: 412, height: 839 },
+    durationMs: 1500,
+    ttiMs: 1500,
+    frames: Array.from({ length: 15 }, (_, index) => ({
+      frameId: index + 1,
+      timestampMs: 100 * (index + 1),
+      focus: null,
+      candidates: [],
+      confidence: 0,
+      source: "rule",
+      attribution: "NORMAL",
+      screenshot: png,
+      map: { columns, rows, values: normalized },
+      pixelChange: 0,
+      motionPeak: 0,
+      staticPeak: 0.5,
+      entropy: 9.5,
+      staleDom: false,
+    })),
+    hijacks: [],
+    anomalies: [],
+    metrics: {
+      pCLS: 0, rawCLS: 0, TTFA: null, AHI: 0, churn: 1, closedLoopDistance: 0,
+      hijackCount: 0, focalDeadGazeMs: 0, focalDeadGazeSelector: null,
+      entropy: Array.from({ length: 15 }, (_, index) => ({ frameId: index + 1, timestampMs: 100 * (index + 1), bits: 9.5 })),
+    },
+  });
+  const start = performance.now();
+  const buffer = await renderFilmstrip(report);
+  const elapsed = performance.now() - start;
+  assert.ok(elapsed < 1500, `Expected fast 15-frame filmstrip render (<1500ms), took ${Math.round(elapsed)}ms.`);
+  const { data, info } = await sharp(buffer).raw().toBuffer({ resolveWithObject: true });
+  assert.equal(info.width, 15 * (260 + 12) + 12);
+  const tileLeft = 12 + Math.floor((260 - 110) / 2);
+  const coldOffset = (100 * info.width + (tileLeft + 15)) * info.channels;
+  const hotOffset = (100 * info.width + (tileLeft + 85)) * info.channels;
+  assert.equal(data[coldOffset], 255, "Cold left half of white tile must stay untinted.");
+  assert.equal(data[coldOffset + 2], 255);
+  assert.ok((data[hotOffset] ?? 0) > (data[hotOffset + 2] ?? 0) + 40, "Hot right half must show orange saliency tint.");
+});

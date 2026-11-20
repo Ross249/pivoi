@@ -3,7 +3,7 @@ import { test } from "node:test";
 import type { CDPSession } from "playwright-core";
 import { timestampMs, viewportSchema, type CaptureNotification, type Clock } from "@peek/contracts";
 import { CaptureProtocol } from "@peek/orchestrator";
-import { waitForCdpQuietWindow } from "../../packages/02-driver-cdp/src/barriers.ts";
+import { classifyRequestCriticality, waitForCdpQuietWindow } from "../../packages/02-driver-cdp/src/barriers.ts";
 import { Screencast } from "../../packages/02-driver-cdp/src/screencast.ts";
 
 test("F09 an older screencast DOM response cannot commit after a newer screenshot", async () => {
@@ -305,4 +305,73 @@ test("CDP-6 Screencast allows 250ms DOMSnapshot CDP timeout while preserving str
   assert.equal(screen.frames[0]?.staleDom, true, "140ms DOM skew must remain stale under the 50ms alignment bound.");
   assert.equal(screen.frames[0]?.domSkewMs, 140);
   assert.deepEqual(degradations, ["DOM_SNAPSHOT_STALE"]);
+});
+
+test("CDP-7 final seal retries once on cold stale DOMSnapshot while preserving strict 50ms bound", async () => {
+  let now = 1000;
+  let shots = 0, doms = 0;
+  const degradations: string[] = [];
+  const clock: Clock = { now: () => timestampMs(now), after: () => () => {} };
+  const session = {
+    async send(command: string) {
+      if (command === "Page.captureScreenshot") {
+        shots++;
+        now += 15;
+        return { data: `BQ${shots}=` };
+      }
+      if (command === "DOMSnapshot.captureSnapshot") {
+        doms++;
+        now += doms === 1 ? 65 : 30;
+        return { strings: [], documents: [] };
+      }
+      return {};
+    },
+  } as unknown as CDPSession;
+  const screen = new Screencast(
+    session, "main", viewportSchema.parse({ width: 800, height: 600 }),
+    clock, timestampMs(0), timestampMs(1000), new AbortController().signal,
+    () => {},
+    code => { degradations.push(code); },
+    () => {},
+  );
+  await screen.seal(timestampMs(990), true, true);
+  assert.equal(shots, 2, "Warm-cache retry must capture a fresh screenshot with the retry DOMSnapshot.");
+  assert.equal(doms, 2);
+  assert.equal(screen.frames.length, 1);
+  assert.equal(screen.frames[0]?.staleDom, false);
+  assert.equal(screen.frames[0]?.domSkewMs, 30);
+  assert.deepEqual(degradations, []);
+
+  let slowNow = 1000;
+  const slowDegradations: string[] = [];
+  const slowSession = {
+    async send(command: string) {
+      if (command === "Page.captureScreenshot") { slowNow += 10; return { data: "Bg==" }; }
+      if (command === "DOMSnapshot.captureSnapshot") { slowNow += 65; return { strings: [], documents: [] }; }
+      return {};
+    },
+  } as unknown as CDPSession;
+  const slowScreen = new Screencast(
+    slowSession, "main", viewportSchema.parse({ width: 800, height: 600 }),
+    { now: () => timestampMs(slowNow), after: () => () => {} }, timestampMs(0), timestampMs(1000),
+    new AbortController().signal, () => {}, code => { slowDegradations.push(code); }, () => {},
+  );
+  await slowScreen.seal(timestampMs(990), true, true);
+  assert.equal(slowScreen.frames.length, 1);
+  assert.equal(slowScreen.frames[0]?.staleDom, true);
+  assert.equal(slowScreen.frames[0]?.domSkewMs, 65);
+  assert.deepEqual(slowDegradations, ["DOM_SNAPSHOT_STALE"]);
+});
+
+test("CDP-8 classifyRequestCriticality keeps stylesheets, fonts and same-origin scripts critical while bounding third-party scripts", () => {
+  assert.equal(classifyRequestCriticality("Document", "https://docs.python.org/3/", "https://docs.python.org"), "critical");
+  assert.equal(classifyRequestCriticality("Stylesheet", "https://cdn.example.net/site.css", "https://docs.python.org"), "critical");
+  assert.equal(classifyRequestCriticality("Font", "https://cdn.example.net/font.woff2", "https://docs.python.org"), "critical");
+  assert.equal(classifyRequestCriticality("Script", "https://docs.python.org/3/_static/app.js", "https://docs.python.org"), "critical");
+  assert.equal(classifyRequestCriticality("Image", "https://docs.python.org/3/_static/logo.png", "https://docs.python.org"), "critical");
+  assert.equal(classifyRequestCriticality("Script", "https://analytics.python.org/js/script.js", "https://docs.python.org"), "background");
+  assert.equal(classifyRequestCriticality("Image", "https://tracker.example.net/pixel.gif", "https://docs.python.org"), "background");
+  assert.equal(classifyRequestCriticality("Fetch", "https://docs.python.org/api/status", "https://docs.python.org"), "background");
+  assert.equal(classifyRequestCriticality("Ping", "https://analytics.python.org/beacon", "https://docs.python.org"), "ignore");
+  assert.equal(classifyRequestCriticality("WebSocket", "wss://docs.python.org/ws", "https://docs.python.org"), "ignore");
 });

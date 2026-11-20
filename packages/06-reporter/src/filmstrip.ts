@@ -12,31 +12,43 @@ export async function renderFilmstrip(report: AuditReport): Promise<Buffer> {
   const labelHeight = 55;
   const width = report.frames.length * (tileWidth + gutter) + gutter;
   const height = tileHeight + labelHeight + 2 * gutter;
-  const tiles: { input: Buffer; top: number; left: number }[] = [];
+  const rawTiles = await Promise.all(
+    report.frames.map(async frame => {
+      const buffer = await sharp(Buffer.from(frame.screenshot, "base64"))
+        .resize(imageWidth, imageHeight, { fit: "fill" }).toColourspace("srgb").removeAlpha().raw().toBuffer();
+      const map = frame.map;
+      const peak = Math.max(...map.values);
+      if (peak > 0) {
+        const heatR = 0xf8, heatG = 0xa5, heatB = 0x23;
+        for (let py = 0; py < imageHeight; py++) {
+          const row = Math.min(map.rows - 1, Math.floor(py * map.rows / imageHeight));
+          for (let px = 0; px < imageWidth; px++) {
+            const col = Math.min(map.columns - 1, Math.floor(px * map.columns / imageWidth));
+            const ratio = (map.values[row * map.columns + col] ?? 0) / peak;
+            if (ratio < 0.22) continue;
+            const alpha = ratio * 0.47;
+            const inverse = 1 - alpha;
+            const offset = (py * imageWidth + px) * 3;
+            buffer[offset] = Math.round((buffer[offset] ?? 0) * inverse + heatR * alpha);
+            buffer[offset + 1] = Math.round((buffer[offset + 1] ?? 0) * inverse + heatG * alpha);
+            buffer[offset + 2] = Math.round((buffer[offset + 2] ?? 0) * inverse + heatB * alpha);
+          }
+        }
+      }
+      return buffer;
+    }),
+  );
+  const tiles: sharp.OverlayOptions[] = [];
   const overlays: string[] = [
     '<defs><marker id="arrow" markerWidth="7" markerHeight="7" refX="5" refY="3.5" orient="auto"><path d="M0 0 L7 3.5 L0 7Z" fill="#ff5468"/></marker></defs>',
   ];
-  const resized = await Promise.all(
-    report.frames.map(frame =>
-      sharp(Buffer.from(frame.screenshot, "base64")).resize(imageWidth, imageHeight, { fit: "fill" }).png().toBuffer(),
-    ),
-  );
   let previous: { x: number; y: number } | undefined;
   let focusNumber = 0;
   for (const [index, frame] of report.frames.entries()) {
     const tileLeft = gutter + index * (tileWidth + gutter);
     const left = tileLeft + Math.floor((tileWidth - imageWidth) / 2);
     const top = gutter + Math.floor((tileHeight - imageHeight) / 2);
-    tiles.push({ input: resized[index]!, top, left });
-    const map = frame.map;
-    const peak = Math.max(...map.values);
-    const w = imageWidth / map.columns, h = imageHeight / map.rows;
-    for (const [index, value] of map.values.entries()) {
-      const ratio = peak ? value / peak : 0;
-      if (ratio < 0.22) continue;
-      overlays.push(`<rect x="${left + index % map.columns * w}" y="${top + Math.floor(index / map.columns) * h}"
-        width="${w + .1}" height="${h + .1}" fill="#f8a523" opacity="${(ratio * .47).toFixed(3)}"/>`);
-    }
+    tiles.push({ input: rawTiles[index]!, raw: { width: imageWidth, height: imageHeight, channels: 3 }, top, left });
     const point = frame.focus?.point;
     if (point) {
       focusNumber++;
@@ -56,5 +68,5 @@ export async function renderFilmstrip(report: AuditReport): Promise<Buffer> {
       <text x="${tileLeft}" y="${y + 18}" fill="#a7bec2" font-size="12">${escapeHtml(short)}</text>`);
   }
   tiles.push({ input: Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" font-family="sans-serif">${overlays.join("")}</svg>`), top: 0, left: 0 });
-  return sharp({ create: { width, height, channels: 3, background: "#14272e" } }).composite(tiles).png().toBuffer();
+  return sharp({ create: { width, height, channels: 3, background: "#14272e" } }).composite(tiles).png({ compressionLevel: 4 }).toBuffer();
 }

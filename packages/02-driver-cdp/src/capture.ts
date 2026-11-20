@@ -4,12 +4,9 @@ import {
   type AuditError, type CaptureBundle, type CaptureEvent, type CaptureNotification, type CaptureOptions,
   type CapturePort, type Clock, type Result, type TimestampMs,
 } from "@peek/contracts";
-import { waitForCdpQuietWindow } from "./barriers.ts";
+import { classifyRequestCriticality, waitForCdpQuietWindow } from "./barriers.ts";
 import { interactionSource, probeBinding, probeSource, probeWorld } from "./probe.ts";
 import { Screencast } from "./screencast.ts";
-
-const criticalResourceTypes = new Set(["Document", "Stylesheet", "Image", "Media", "Font", "Script"]);
-const backgroundResourceTypes = new Set(["XHR", "Fetch"]);
 
 async function install(session: CDPSession, options: CaptureOptions, signal: AbortSignal): Promise<string> {
   const cdp = { signal, timeout: 2000 };
@@ -52,6 +49,7 @@ async function observe(
   const frames = new Screencast(session, mainFrame, options.viewport, clock, started, wall, signal, notify, degrade, barrier.activity);
   let accepting = true;
   let reachedPage = false;
+  let mainOrigin = URL.canParse(options.url) ? new URL(options.url).origin : "";
   let documentGeneration = 0;
   let startedDocumentGeneration = 0;
   const bindings = new Map<number, number>();
@@ -61,6 +59,7 @@ async function observe(
   session.on("close", () => targetGone.abort("CDP session closed"));
   session.on("Page.frameNavigated", ({ frame }) => {
     if (frame.id !== mainFrame) return;
+    if (URL.canParse(frame.url)) mainOrigin = new URL(frame.url).origin;
     documentGeneration++;
     const resetCommitted = reachedPage;
     if (reachedPage) {
@@ -101,8 +100,8 @@ async function observe(
     }
   });
   session.on("Network.requestWillBeSent", event => {
-    if (!event.type || criticalResourceTypes.has(event.type)) barrier.requestStarted(event.requestId, true);
-    else if (backgroundResourceTypes.has(event.type)) barrier.requestStarted(event.requestId, false);
+    const kind = classifyRequestCriticality(event.type, event.request.url, mainOrigin);
+    if (kind !== "ignore") barrier.requestStarted(event.requestId, kind === "critical");
   });
   session.on("Network.loadingFinished", event => barrier.requestFinished(event.requestId));
   session.on("Network.loadingFailed", event => {
@@ -162,7 +161,7 @@ async function observe(
     const missingAlignedDom = frames.frames.length >= 2 && frames.frames.slice(1).every(frame => frame.staleDom);
     if (needsInterval || !quiet || frames.frames.length < 2 || missingAlignedDom) {
       try {
-        await frames.seal(cutoff, needsInterval || missingAlignedDom);
+        await frames.seal(cutoff, needsInterval || missingAlignedDom, true);
       } catch (error) {
         degrade("DOM_SNAPSHOT_UNAVAILABLE", `A final screenshot was unavailable. ${errorMessage(error)}`);
       }
