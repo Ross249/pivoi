@@ -1,0 +1,88 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import sharp from "sharp";
+import { captureBundleSchema, viewportSchema } from "@peek/contracts";
+import { createSaliencyEngine } from "@peek/engine-saliency";
+import { coreMath } from "@peek/core-math";
+
+const viewport = viewportSchema.parse({ width: 360, height: 240 });
+const boxes = [
+  { x: 90, y: 30, width: 180, height: 36 },
+  { x: 15, y: 150, width: 100, height: 60 },
+  { x: 235, y: 150, width: 100, height: 60 },
+];
+async function frame(colors: string[], id: number) {
+  const svg = `<svg width="360" height="240" xmlns="http://www.w3.org/2000/svg"><rect width="360" height="240" fill="white"/>${boxes.map((b, i) => `<rect x="${b.x}" y="${b.y}" width="${b.width}" height="${b.height}" fill="${colors[i]}"/>`).join("")}</svg>`;
+  const png = (await sharp(Buffer.from(svg)).png().toBuffer()).toString("base64");
+  return {
+    id,
+    timestampMs: id * 100,
+    png,
+    staleDom: false,
+    dom: {
+      id,
+      timestampMs: id * 100,
+      skewMs: 0,
+      nodes: boxes.map((rect, i) => ({
+        selector: "#unit" + i,
+        label: i ? "Picture " + i : "Existing heading",
+        role: i ? "image" : "heading",
+        rect,
+        depth: 3,
+        interactive: false,
+        pendingHydration: false,
+        fontSize: i ? 0 : 36,
+        color: "rgb(0,0,0)",
+        background: "transparent",
+      })),
+    },
+  };
+}
+test("VISUAL-1 each changed region retains local pixel evidence, not only the single global motion peak", async () => {
+  const bundle = captureBundleSchema.parse({
+    url: "https://example.test",
+    viewport,
+    frames: [await frame(["black", "white", "white"], 1), await frame(["black", "black", "red"], 2)],
+    events: [],
+    durationMs: 200,
+    ttiMs: 200,
+    endedBy: "QUIET",
+    degradations: [],
+  });
+  const result = await createSaliencyEngine({ kind: "heuristic", path: undefined }).analyze(
+    bundle,
+    new AbortController().signal,
+  );
+  assert.ok(result.ok);
+  const sense = result.value.frames[1]!;
+  assert.ok(sense.changeMap, "The full measured change grid must reach grounding.");
+  const candidates = coreMath.ground(bundle, sense);
+  for (const selector of ["#unit1", "#unit2"]) {
+    const candidate = candidates.find((c) => c.selector === selector);
+    assert.ok(candidate?.visualChange && candidate.visualChange.mean > 0.5, selector);
+    assert.ok(candidate.visualChange.share > 0.25, "Both changed regions must retain their contribution.");
+  }
+  assert.equal(candidates.find((c) => c.selector === "#unit0")?.visualChange?.mean, 0);
+});
+test("VISUAL-2 identical nonblank frames carry measured zero change, with no fabricated onset", async () => {
+  const bundle = captureBundleSchema.parse({
+    url: "https://example.test",
+    viewport,
+    frames: [await frame(["black", "white", "white"], 1), await frame(["black", "white", "white"], 2)],
+    events: [],
+    durationMs: 200,
+    ttiMs: 200,
+    endedBy: "QUIET",
+    degradations: [],
+  });
+  const result = await createSaliencyEngine({ kind: "heuristic", path: undefined }).analyze(
+    bundle,
+    new AbortController().signal,
+  );
+  assert.ok(result.ok);
+  const sense = result.value.frames[1]!;
+  assert.ok(sense.changeMap);
+  assert.ok(sense.changeMap.values.every((value) => value === 0));
+  const candidates = coreMath.ground(bundle, sense);
+  assert.ok(candidates.length && candidates.every((c) => c.visualChange?.share === 0));
+});

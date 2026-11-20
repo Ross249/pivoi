@@ -1,0 +1,190 @@
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
+import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { auditReportSchema, type AuditReport } from "@peek/contracts";
+import { CaptureProtocol } from "@peek/orchestrator";
+import { fixtures } from "./scenes.ts";
+import { startFixtures } from "./server.ts";
+
+interface Options {
+  cli: string[];
+  fast?: boolean;
+}
+
+export interface FixtureCheck {
+  name: string;
+  exitCode: number;
+  durationMs: number;
+  error?: string;
+}
+
+const checks: Record<string, (report: AuditReport) => void> = {
+  "01-clean-baseline"(report) {
+    const { metrics } = report;
+    assert.equal(metrics.pCLS, 0);
+    assert.equal(metrics.hijackCount, 0);
+    assert.ok(metrics.churn <= 1.15);
+    assert.ok(metrics.TTFA !== null && metrics.TTFA <= 400, `TTFA = ${metrics.TTFA}`);
+    assert.ok(["#hero-cta", "#hero-title"].includes(report.frames.at(-1)?.focus?.selector ?? ""), "Expected a grounded hero focus.");
+  },
+  "02-focal-cls-hijack"(report) {
+    assert.ok(report.metrics.pCLS >= 0.08, `pCLS = ${report.metrics.pCLS}, raw = ${report.metrics.rawCLS}`);
+    assert.ok(report.metrics.hijackCount >= 1);
+    assert.equal(report.hijacks[0]?.selector, "#promo-banner");
+    assert.equal(report.hijacks[0]?.category, "CLS_HIJACK");
+  },
+  "03-below-fold-cls-noise"(report) {
+    assert.ok(report.metrics.rawCLS > 0);
+    assert.ok(report.metrics.pCLS <= 0.01);
+    assert.equal(report.metrics.hijackCount, 0);
+  },
+  "04-fout-font-flash"(report) {
+    assert.ok(report.captureEvents.some(event => event.kind === "FONT_SWAP"), "Font loading did not produce a swap event.");
+    const event = report.anomalies.find(event => event.code === "FONT_SWAP" && event.selector === "#font-title");
+    assert.ok(event, "Expected a font swap and text reflow anomaly on #font-title.");
+    assert.ok((report.frames.find(frame => frame.frameId === event.frameId)?.pixelChange ?? 0) >= 0.008);
+  },
+  "05-skeleton-morph-mismatch"(report) {
+    const event = report.anomalies.find(event => event.code === "SKELETON_TOPOLOGY_MISMATCH");
+    assert.ok(event, "Expected an entropy jump and a skeleton topology anomaly.");
+    assert.ok(event.timestampMs >= 650 && event.timestampMs <= 1150);
+    assert.ok(event.magnitude >= 0.35);
+  },
+  "06-corner-motion-magnet"(report) {
+    assert.ok(report.hijacks.some(event => event.category === "PERIPHERAL_MOTION_DISTRACTION" && event.selector === "#help-bubble"),
+      "Expected a grounded peripheral motion hijack.");
+    assert.ok(report.frames.some(frame => frame.motionPeak >= 0.22 && frame.focus?.selector === "#help-bubble"));
+  },
+  "07-dead-gaze-unhydrated"(report) {
+    assert.ok(report.metrics.focalDeadGazeMs >= 750, `Hydration window = ${report.metrics.focalDeadGazeMs}`);
+    assert.equal(report.metrics.focalDeadGazeSelector, "#buy-now");
+    assert.ok(report.captureEvents.some(event => event.kind === "HYDRATED" && event.evidence === "listener" && event.selector === "#buy-now"));
+    assert.ok(report.captureEvents.some(event => event.kind === "LONG_TASK" && event.durationMs >= 850));
+  },
+  "09-rapid-first-paint"(report) {
+    assert.ok(report.frames.length >= 2);
+    assert.ok(report.frames.every((frame, index) => !index || frame.timestampMs > (report.frames[index - 1]?.timestampMs ?? 0)));
+  },
+  "08-chaos-resilience"(report) {
+    assert.ok(report.degradations.some(error => error.code === "JEV_UNAVAILABLE_RULE_FALLBACK"));
+    assert.ok(report.degradations.some(error => error.code === "CAPTURE_RESOURCE_ERROR"));
+  },
+  "10-section-discontinuity"(report) {
+    assert.ok(report.anomalies.some(event => event.code === "SECTION_COLOR_DISCONTINUITY" && event.magnitude >= 18),
+      "Expected a Lab color discontinuity >= 18.");
+    assert.ok(report.anomalies.some(event => event.code === "SECTION_SPACING_DISCONTINUITY" && event.magnitude >= 35),
+      "Expected a section spacing discontinuity >= 35px.");
+  },
+};
+
+export function runCli(cli: readonly string[], args: readonly string[], env: NodeJS.ProcessEnv, timeoutMs: number): Promise<{ code: number; stdout: string; stderr: string }> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [...cli, ...args], { env, stdio: ["ignore", "pipe", "pipe"] });
+    let stdout = "", stderr = "";
+    const deadline = setTimeout(() => child.kill("SIGKILL"), timeoutMs);
+    child.stdout.on("data", value => { stdout += String(value); });
+    child.stderr.on("data", value => { stderr += String(value); });
+    child.on("error", error => { clearTimeout(deadline); reject(error); });
+    child.on("close", (code, signal) => {
+      clearTimeout(deadline);
+      if (signal) reject(Error(`peek exceeded the fixture deadline or was terminated by ${signal}. ${stderr}`));
+      else resolve({ code: code ?? 1, stdout, stderr });
+    });
+  });
+}
+
+export async function verifyFixtures(destination: string, options: Options): Promise<boolean> {
+  await mkdir(destination, { recursive: true });
+  const server = await startFixtures();
+  const run: FixtureCheck[] = [];
+  const selected = Object.keys(fixtures).slice(0, options.fast ? 3 : undefined);
+  selected.push("01-cassette-replay");
+  if (!options.fast) selected.push("08-chaos-timeout");
+  const env: NodeJS.ProcessEnv = { ...process.env, JEV_API_KEY: "", PEEK_JEV_MOCK_ENDPOINT: "" };
+  try {
+    for (const name of selected) {
+      const start = performance.now();
+      const timeout = name === "08-chaos-timeout";
+      const replay = name === "01-cassette-replay";
+      const fixture = timeout ? "08-chaos-resilience" : replay ? "01-clean-baseline" : name;
+      const mock = fixture === "08-chaos-resilience";
+      const directory = join(destination, name);
+      let code = 1;
+      try {
+        const child = await runCli(options.cli, [
+          "run", `${server.origin}/fixtures/${fixture}`, "--viewport", "1440x900", "--saliency", "heuristic",
+          "--jev-mode", mock ? "live" : replay ? "replay" : "offline", "--out", directory,
+        ], mock ? { ...env, PEEK_JEV_MOCK_ENDPOINT: `${server.origin}/jev?hang=${Number(timeout)}` } : env, 10_000);
+        code = child.code;
+        assert.equal(code, 0, child.stderr || "CLI failed");
+        const report = auditReportSchema.parse(JSON.parse(await readFile(join(directory, "report.json"), "utf8")));
+        const trace = (await readFile(join(directory, "state-trace.jsonl"), "utf8")).trim().split("\n").map(line => JSON.parse(line) as unknown);
+        assert.deepEqual(CaptureProtocol.validate(trace), { ok: true, value: "DONE" });
+        assert.ok(report.frames.some(frame => frame.candidates.length && !frame.staleDom), "Expected aligned DOM evidence.");
+        const check = checks[fixture];
+        assert.ok(check, `Missing assertions for ${fixture}`);
+        check(report);
+        if (replay) assert.ok(report.frames.some(frame => frame.source === "replay"));
+        if (timeout) assert.ok(report.degradations.some(error => error.code === "JEV_TIMEOUT_FALLBACK_USED"));
+        run.push({ name, exitCode: 0, durationMs: Math.round(performance.now() - start) });
+        process.stdout.write(`PASS ${name} · ${child.stdout.split("\n")[1] ?? ""}\n`);
+      } catch (error) {
+        const diagnostic = error instanceof Error ? error.message : String(error);
+        run.push({ name, exitCode: code || 1, durationMs: Math.round(performance.now() - start), error: diagnostic });
+        process.stderr.write(`FAIL ${name} · ${diagnostic}\n`);
+      }
+    }
+    const reference = join(destination, "02-focal-cls-hijack");
+    if (run.find(item => item.name === "02-focal-cls-hijack" && item.exitCode === 0)) {
+      await Promise.all(["report.html", "scanpath-filmstrip.png", "statechart.mmd", "state-trace.jsonl"]
+        .map(file => copyFile(join(reference, file), join(destination, file))));
+    }
+    if (!options.fast) {
+      const budgetStart = performance.now();
+      try {
+        const budgetDir = join(destination, "02-budget-exit-code");
+        const budget = await runCli(options.cli, [
+          "run", `${server.origin}/fixtures/02-focal-cls-hijack`, "--viewport", "1440x900", "--saliency", "heuristic",
+          "--jev-mode", "offline", "--max-pcls", "0.01", "--no-open", "--out", budgetDir,
+        ], env, 10_000);
+        assert.equal(budget.code, 2, `Expected budget exit code 2, got ${budget.code}. ${budget.stderr}`);
+        assert.match(budget.stderr, /Budget exceeded/u);
+        auditReportSchema.parse(JSON.parse(await readFile(join(budgetDir, "report.json"), "utf8")));
+        run.push({ name: "02-budget-exit-code", exitCode: 0, durationMs: Math.round(performance.now() - budgetStart) });
+        process.stdout.write("PASS 02-budget-exit-code · exit 2 with written report\n");
+      } catch (error) {
+        const diagnostic = error instanceof Error ? error.message : String(error);
+        run.push({ name: "02-budget-exit-code", exitCode: 1, durationMs: Math.round(performance.now() - budgetStart), error: diagnostic });
+        process.stderr.write(`FAIL 02-budget-exit-code · ${diagnostic}\n`);
+      }
+
+      const diffStart = performance.now();
+      try {
+        const diffed = await runCli(options.cli, [
+          "diff", join(destination, "01-clean-baseline", "report.json"), join(reference, "report.json"),
+        ], env, 5_000);
+        assert.equal(diffed.code, 0, diffed.stderr || "CLI diff failed");
+        const delta = JSON.parse(diffed.stdout);
+        assert.ok(delta.pCLS.delta >= 0.08, `Expected pCLS regression delta >= 0.08, got ${delta.pCLS.delta}`);
+        assert.ok(delta.hijackCount.delta >= 1, `Expected hijack delta >= 1, got ${delta.hijackCount.delta}`);
+        run.push({ name: "01-02-cli-diff", exitCode: 0, durationMs: Math.round(performance.now() - diffStart) });
+        process.stdout.write("PASS 01-02-cli-diff · regression delta verified\n");
+      } catch (error) {
+        const diagnostic = error instanceof Error ? error.message : String(error);
+        run.push({ name: "01-02-cli-diff", exitCode: 1, durationMs: Math.round(performance.now() - diffStart), error: diagnostic });
+        process.stderr.write(`FAIL 01-02-cli-diff · ${diagnostic}\n`);
+      }
+    }
+  } finally {
+    await server.close();
+    await writeFile(join(destination, "fixtures.json"), JSON.stringify(run, null, 2) + "\n");
+  }
+  return run.every(item => item.exitCode === 0);
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const destination = resolve(process.argv[2] ?? join("artifacts", "verify", `fixtures-${Date.now()}-${process.pid}`));
+  process.exitCode = await verifyFixtures(destination, { cli: [resolve("peek.mjs")], fast: process.argv[3] === "fast" }) ? 0 : 1;
+}
