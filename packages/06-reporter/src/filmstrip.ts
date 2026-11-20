@@ -16,14 +16,18 @@ export async function renderFilmstrip(report: AuditReport): Promise<Buffer> {
   const overlays: string[] = [
     '<defs><marker id="arrow" markerWidth="7" markerHeight="7" refX="5" refY="3.5" orient="auto"><path d="M0 0 L7 3.5 L0 7Z" fill="#ff5468"/></marker></defs>',
   ];
+  const resized = await Promise.all(
+    report.frames.map(frame =>
+      sharp(Buffer.from(frame.screenshot, "base64")).resize(imageWidth, imageHeight, { fit: "fill" }).png().toBuffer(),
+    ),
+  );
   let previous: { x: number; y: number } | undefined;
   let focusNumber = 0;
   for (const [index, frame] of report.frames.entries()) {
     const tileLeft = gutter + index * (tileWidth + gutter);
     const left = tileLeft + Math.floor((tileWidth - imageWidth) / 2);
     const top = gutter + Math.floor((tileHeight - imageHeight) / 2);
-    const tile = await sharp(Buffer.from(frame.screenshot,"base64")).resize(imageWidth,imageHeight,{fit:"fill"}).png().toBuffer();
-    tiles.push({ input: tile, top, left });
+    tiles.push({ input: resized[index]!, top, left });
     const map = frame.map;
     const peak = Math.max(...map.values);
     const w = imageWidth / map.columns, h = imageHeight / map.rows;

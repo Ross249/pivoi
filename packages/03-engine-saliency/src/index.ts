@@ -12,6 +12,7 @@ import {
   type SaliencyFrame,
   type SaliencyModel,
   type SaliencyPort,
+  type Score,
 } from "@peek/contracts";
 import { loadStaticModel } from "./onnx.ts";
 import { channels, decodeRaster } from "./raster.ts";
@@ -22,11 +23,19 @@ async function analyze(
   signal: AbortSignal,
   model?: Awaited<ReturnType<typeof loadStaticModel>>,
 ): Promise<SaliencyFrame[]> {
-  const saliency: SaliencyFrame[] = [];
-  let previousRaster: Awaited<ReturnType<typeof decodeRaster>> | undefined;
-  let reference:
-    | { raster: Awaited<ReturnType<typeof decodeRaster>>; frame: FrameId; values: SaliencyWeight[] }
-    | undefined;
+  type Decoded = Awaited<ReturnType<typeof decodeRaster>>;
+  const prepared: {
+    frame: CaptureBundle["frames"][number];
+    prior: CaptureBundle["frames"][number] | undefined;
+    raster: Decoded;
+    activity: ReturnType<typeof channels>;
+    hadPrior: boolean;
+    staticReferenceFrame: FrameId | null;
+  }[] = [];
+  const keyframes: { frame: CaptureBundle["frames"][number]; grid: { columns: number; rows: number } }[] = [];
+  let previousRaster: Decoded | undefined;
+  let reference: { raster: Decoded; frame: FrameId } | undefined;
+
   for (const [index, frame] of bundle.frames.entries()) {
     signal.throwIfAborted();
     const prior = bundle.frames[index - 1];
@@ -39,37 +48,57 @@ async function analyze(
     );
     const raster = await decodeRaster(frame, bundle.viewport);
     const activity = channels(raster, previousRaster, shifts, bundle.viewport);
-    let staticMap = activity.staticValues;
     let staticReferenceFrame: FrameId | null = null;
     if (model && activity.staticPeak >= 0.014) {
       const change =
         reference && reference.raster !== previousRaster
           ? channels(raster, reference.raster, [], bundle.viewport)
           : activity;
-      if (!reference || shifts.length || change.change > 0.002 || change.motionPeak > 0.1) {
-        reference = { raster, frame: frame.id, values: await model.predict(frame, raster) };
+      if (!reference || shifts.length || change.change > 0.012 || change.motionPeak > 0.35) {
+        reference = { raster, frame: frame.id };
+        keyframes.push({ frame, grid: { columns: raster.columns, rows: raster.rows } });
       }
-      staticMap = reference.values;
       staticReferenceFrame = reference.frame;
     }
+    prepared.push({ frame, prior, raster, activity, hadPrior: previousRaster !== undefined, staticReferenceFrame });
+    previousRaster = raster;
+  }
+
+  const staticMaps = new Map<FrameId, SaliencyWeight[]>();
+  if (model && keyframes.length) {
+    const predicted = await model.predictBatch(keyframes, signal);
+    for (const [index, keyframe] of keyframes.entries()) {
+      const map = predicted[index];
+      if (map) staticMaps.set(keyframe.frame.id, map);
+    }
+  }
+
+  const saliency: SaliencyFrame[] = [];
+  const seenStatic = new Map<string, Score>();
+  for (const [index, item] of prepared.entries()) {
+    signal.throwIfAborted();
+    const staticMap = (item.staticReferenceFrame !== null ? staticMaps.get(item.staticReferenceFrame) : undefined)
+      ?? item.activity.staticValues;
     const mix = fuseSaliency([
       { values: staticMap, weight: saliencyWeight(1) },
-      { values: activity.motion, weight: saliencyWeight(previousRaster ? 0.43 : 0) },
-      { values: activity.shift, weight: saliencyWeight(0.13) },
+      { values: item.activity.motion, weight: saliencyWeight(item.hadPrior ? 0.43 : 0) },
+      { values: item.activity.shift, weight: saliencyWeight(0.13) },
     ]);
     const sense = {
-      frameId: frame.id,
-      staticReferenceFrame,
-      map: { columns: raster.columns, rows: raster.rows, values: mix },
-      motionPeak: activity.motionPeak,
-      staticPeak: activity.staticPeak,
-      motionPoint: activity.motionPoint,
-      change: activity.change,
+      frameId: item.frame.id,
+      staticReferenceFrame: item.staticReferenceFrame,
+      map: { columns: item.raster.columns, rows: item.raster.rows, values: mix },
+      motionPeak: item.activity.motionPeak,
+      staticPeak: item.activity.staticPeak,
+      motionPoint: item.activity.motionPoint,
+      change: item.activity.change,
       entropy: entropy(mix),
-      ...(previousRaster ? { changeMap: activity.changeMap } : {}),
+      ...(item.hadPrior ? { changeMap: item.activity.changeMap } : {}),
     };
-    saliency.push({ ...sense, anomalies: detectAnomalies(bundle, frame, prior, sense, saliency[index - 1]) });
-    previousRaster = raster;
+    saliency.push({
+      ...sense,
+      anomalies: detectAnomalies(bundle, item.frame, item.prior, sense, saliency[index - 1], seenStatic),
+    });
   }
   return saliency;
 }

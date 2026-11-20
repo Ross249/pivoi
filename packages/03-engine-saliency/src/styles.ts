@@ -1,6 +1,6 @@
 import { hitTest } from "@peek/core-math";
 import {
-  score, type Anomaly, type CaptureBundle, type CapturedFrame, type DomNode, type SaliencyFrame,
+  score, type Anomaly, type CaptureBundle, type CapturedFrame, type DomNode, type SaliencyFrame, type Score,
 } from "@peek/contracts";
 
 function lab(color: string): [number, number, number] | undefined {
@@ -24,7 +24,12 @@ function labDelta(a: string, b: string): number {
   return Math.hypot(left[0] - right[0], left[1] - right[1], left[2] - right[2]);
 }
 
-function styleDeltas(nodes: readonly DomNode[], previous: readonly DomNode[], record: (code: Anomaly["code"], node: DomNode, amount: number) => void): void {
+function styleDeltas(
+  nodes: readonly DomNode[],
+  previous: readonly DomNode[],
+  record: (code: Anomaly["code"], node: DomNode, amount: number) => void,
+  recordStatic: (code: Anomaly["code"], node: DomNode, amount: number) => void,
+): void {
   const sections = nodes.filter(node => node.role === "section").sort((a, b) => a.rect.y - b.rect.y);
   const old = new Map(previous.map(node => [node.selector, node]));
   for (const node of sections) {
@@ -38,26 +43,34 @@ function styleDeltas(nodes: readonly DomNode[], previous: readonly DomNode[], re
     if (!before || current.rect.y < before.rect.y + before.rect.height
       || current.rect.x >= before.rect.x + before.rect.width || before.rect.x >= current.rect.x + current.rect.width) return [];
     const difference = labDelta(before.background, current.background);
-    if (difference >= 18) record("SECTION_COLOR_DISCONTINUITY", current, difference);
+    if (difference >= 18) recordStatic("SECTION_COLOR_DISCONTINUITY", current, difference);
     return [current.rect.y - before.rect.y - before.rect.height];
   });
   if (gaps.length >= 2) {
     const mean = gaps.reduce((total, gap) => total + gap, 0) / gaps.length;
     const variation = Math.sqrt(gaps.reduce((total, gap) => total + (gap - mean) ** 2, 0) / gaps.length);
     const last = sections.at(-1);
-    if (last && variation >= 35) record("SECTION_SPACING_DISCONTINUITY", last, variation);
+    if (last && variation >= 35) recordStatic("SECTION_SPACING_DISCONTINUITY", last, variation);
   }
 }
 
 export function detectAnomalies(
   bundle: CaptureBundle, frame: CapturedFrame, prior: CapturedFrame | undefined,
   sense: Omit<SaliencyFrame, "anomalies">, earlier: SaliencyFrame | undefined,
+  seenStatic?: Map<string, Score>,
 ): Anomaly[] {
   const out: Anomaly[] = [];
   const nodes = frame.dom?.nodes ?? [];
   const previous = prior?.dom?.nodes ?? [];
   const record = (code: Anomaly["code"], node: DomNode | undefined, amount: number) => {
     out.push({ code, frameId: frame.id, timestampMs: frame.timestampMs, selector: node?.selector ?? null, magnitude: score(amount) });
+  };
+  const recordStatic = (code: Anomaly["code"], node: DomNode, amount: number) => {
+    const key = `${code}:${node.selector}`;
+    const lastAmount = seenStatic?.get(key);
+    if (lastAmount !== undefined && Math.abs(lastAmount - amount) < 10) return;
+    seenStatic?.set(key, score(amount));
+    record(code, node, amount);
   };
 
   if (prior && earlier) {
@@ -79,7 +92,7 @@ export function detectAnomalies(
       record("FONT_SWAP", changed ?? nodes.find(node => node.role === "heading"), sense.change);
     }
   }
-  styleDeltas(nodes, previous, record);
+  styleDeltas(nodes, previous, record, recordStatic);
 
   const point = sense.motionPoint;
   const viewport = bundle.viewport;
