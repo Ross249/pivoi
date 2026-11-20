@@ -78,7 +78,7 @@ function chaos(): string {
   <div id="noise"></div></main>`,
   `#noise{position:absolute;top:2400px;height:80px;overflow:hidden;contain:strict}`,
   `setInterval(()=>{const noise=document.querySelector("#noise");
-    if(noise.childElementCount>12000)noise.replaceChildren();
+    if(noise.childElementCount>1200)noise.replaceChildren();
     const group=document.createDocumentFragment();for(let i=0;i<300;i++)group.append(document.createElement("span"));noise.append(group)},50);`);
 }
 
