@@ -189,14 +189,22 @@ test("OPT-10 formatArbiterPrompt omits priorFocus and caps long labels cleanly",
     assert.ok(prompt.includes("c0: strong center heading, chg=med/high share=low area=high, new | " + "A".repeat(42)));
 });
 
-test("OPT-11 settled steady frames keep active focus instead of collapsing to static-or-reflow", async () => {
+test("OPT-11 settled steady frames classify as settled-view while localized motion stays active and static layout stays static-or-reflow", async () => {
     const { sceneKind } = await import("@peek/arbiter-jev");
     const { arbiterStateSchema } = await import("@peek/contracts");
     assert.equal(sceneKind(arbiterStateSchema.parse({
         transition: "steady",
         priorFocus: { label: "Python 3.15.2 documentation", role: "heading", currentIndex: 0, stationary: true },
-        observation: { beforeBlank: false, change: 0, peak: 0.25 },
+        observation: { beforeBlank: false, change: 0, peak: 0 },
         candidates: [{ label: "Python 3.15.2 documentation", role: "heading", position: "center", weight: "strong", motion: false, interactive: false, overlay: false, displacement: 0, visualChange: { mean: 0, peak: 0, share: 0, changedArea: 0 } }],
+    })), "settled-view");
+    assert.equal(sceneKind(arbiterStateSchema.parse({
+        transition: "steady",
+        observation: { beforeBlank: false, change: 0, peak: 0.5 },
+        candidates: [
+            { label: "Stay in focus", role: "heading", position: "center", weight: "strong", motion: false, interactive: false, overlay: false, displacement: 0, visualChange: { mean: 0, peak: 0, share: 0, changedArea: 0 } },
+            { label: "Chat now", role: "button", position: "edge", weight: "moderate", motion: false, interactive: true, overlay: false, displacement: 0, visualChange: { mean: 0.25, peak: 0.5, share: 1, changedArea: 0.75 } },
+        ],
     })), "active");
     assert.equal(sceneKind(arbiterStateSchema.parse({
         transition: "layout",

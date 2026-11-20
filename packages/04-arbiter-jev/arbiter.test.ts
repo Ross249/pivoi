@@ -331,3 +331,63 @@ test("JEV-6 live System One protocol sends readable text with choice+noul and va
     assert.ok(invalid.value.degradations.some((error) => error.code === "JEV_UNAVAILABLE_RULE_FALLBACK"));
   }
 });
+
+test("JEV-7 settled-view with >=2 candidates omits none from criteria and appends zero none probability", async (context) => {
+  const capturedBodies: Record<string, unknown>[] = [];
+  context.mock.method(globalThis, "fetch", async (_url: unknown, init?: RequestInit) => {
+    const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+    capturedBodies.push(body);
+    const questions = body.questions as Record<string, { criteria?: Record<string, string> }>;
+    const hasNone = "none" in (questions.focus?.criteria ?? {});
+    return new Response(
+      JSON.stringify({
+        model: jevModel,
+        answers: {
+          focus: hasNone
+            ? { type: "choice", choice: "c0", probabilities: { c0: 0.9, none: 0.1 } }
+            : { type: "choice", choice: "c0", probabilities: { c0: 0.85, c1: 0.15 } },
+          hijack: { type: "noul", noul: 0.08 },
+        },
+        usage: { input_tokens: 420, output_tokens: 50 },
+      }),
+      { status: 200 },
+    );
+  });
+
+  const arbiter = createArbiter({ directory: committed, apiKey: "test-key", timeoutMs: timestampMs(500) });
+  const twoCandidates: ArbiterInput = {
+    viewport: viewportSchema.parse({ width: 1000, height: 800 }),
+    transition: "steady",
+    mode: "live",
+    observation: { beforeBlank: false, change: 0 as never, peak: 0 as never },
+    candidates: candidateFocusSchema.array().parse([
+      {
+        frameId: 3, selector: "#hero", label: "Python documentation", role: "heading",
+        rect: { x: 40, y: 80, width: 500, height: 60 }, prevRect: { x: 40, y: 80, width: 500, height: 60 },
+        point: { x: 290, y: 110 }, saliency: 0.9, motion: 0,
+        visualChange: { mean: 0, peak: 0, share: 0, changedArea: 0 }, interactive: false, pendingHydration: false,
+      },
+      {
+        frameId: 3, selector: "#cta", label: "Download", role: "button",
+        rect: { x: 40, y: 180, width: 160, height: 40 }, prevRect: { x: 40, y: 180, width: 160, height: 40 },
+        point: { x: 120, y: 200 }, saliency: 0.4, motion: 0,
+        visualChange: { mean: 0, peak: 0, share: 0, changedArea: 0 }, interactive: true, pendingHydration: false,
+      },
+    ]),
+  };
+  const multi = await arbiter.choose(twoCandidates, signal);
+  assert.equal(multi.ok, true);
+  if (multi.ok) {
+    assert.equal(multi.value.source, "live");
+    assert.equal(multi.value.choice.index, 0);
+    assert.deepEqual(multi.value.choice.probabilities, [0.85, 0.15, 0]);
+  }
+  const firstQuestions = capturedBodies[0]?.questions as Record<string, { criteria?: Record<string, string> }>;
+  assert.equal("none" in (firstQuestions.focus?.criteria ?? {}), false, "Settled view with >=2 candidates must omit none.");
+  assert.ok(String(capturedBodies[0]?.state).includes("scene=settled-view"));
+
+  const single = await arbiter.choose({ ...twoCandidates, candidates: [twoCandidates.candidates[0]!] }, signal);
+  assert.equal(single.ok, true);
+  const secondQuestions = capturedBodies[1]?.questions as Record<string, { criteria?: Record<string, string> }>;
+  assert.equal("none" in (secondQuestions.focus?.criteria ?? {}), true, "Single-candidate settled view must keep none so choice has >=2 options.");
+});
