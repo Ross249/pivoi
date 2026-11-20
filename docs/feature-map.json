@@ -1,0 +1,142 @@
+{
+  "cli": {
+    "bin": "peek",
+    "commands": {
+      "run": {
+        "usage": "peek run <url> [--viewport 1440x900] [--throttle 4g|none] [--jev-mode live|replay|offline] [--out ./report-dir]",
+        "exitCodes": {
+          "0": "pass",
+          "1": "runtime_error",
+          "2": "budget_threshold_exceeded"
+        },
+        "options": {
+          "--viewport": "WIDTHxHEIGHT",
+          "--throttle": "none|4g",
+          "--jev-mode": "offline|live|replay",
+          "--offline-jev": "offline",
+          "--saliency": "sum|umsi|heuristic",
+          "--model": "ONNX file",
+          "--record": "validated live cassettes",
+          "--cassettes": "directory",
+          "--quiet-window": "100–5000 ms",
+          "--timeout": "500–30000 ms",
+          "--open / --no-open": "HTML viewer",
+          "--out": "report directory",
+          "--max-pcls": "score",
+          "--max-ttfa": "milliseconds",
+          "--max-hijacks": "integer",
+          "--max-churn": "ratio"
+        }
+      },
+      "diff": {
+        "usage": "peek diff <baseline.json> <current.json>",
+        "purpose": "Compare pCLS, TTFA, hijacks and Churn across audits."
+      },
+      "self-verify": {
+        "usage": "peek self-verify [--suite fast|full]",
+        "purpose": "Exercise the local fixtures and emit verification evidence."
+      },
+      "review": {
+        "usage": "peek review [--annotations FILE] [--corpus DIRECTORY] [--port 4173] [--no-open] | peek review --bundle [--annotations FILE] [--out FILE]",
+        "purpose": "Draw freehand regions on blinded before/after screenshots, mark attention transfers and export screenshot-bound annotations."
+      }
+    }
+  },
+  "pipelineOrder": [
+    "02-driver-cdp -> CaptureBundle",
+    "03-engine-saliency -> SaliencyFrames + StyleAnomalies",
+    "01-core-math -> GroundedCandidates",
+    "04-arbiter-jev -> ArbitratedFocusTimeline",
+    "01-core-math -> TimeSeriesMetrics",
+    "06-reporter -> JsonReport + SingleFileHtml + FilmstripPng"
+  ],
+  "compositionRoot": "tooling/entry.ts",
+  "verificationScripts": {
+    "verify:static": "TypeScript, dependency-cruiser, ESLint, schema round trips and negative examples",
+    "verify:pbt": "fast-check metric invariant suite with 1,000 runs per property",
+    "verify:tla": "TLC checks CapturePipeline.tla",
+    "verify:lean": "Lake builds MetricsInvariants.lean",
+    "verify:fixtures": "Eight planned Chromium scenarios plus F09, F10 style discontinuity, strict cassette replay, timeout fault, CLI exit-2 budget gate and CLI diff through the built CLI",
+    "verify:report-ui": "Playwright property fuzzing of the generated report",
+    "verify:jev-eval": "Evaluate reviewed geometry: --mode offline for rule diagnostics, live for provider acceptance, replay for recorded provider responses; --concurrency 1..3.",
+    "verify:full": "Run the offline gates and write artifacts/verify/<id>/verification-manifest.json",
+    "verify:sum": "Compare ONNX UI-condition inference against the upstream PyTorch output for a fixed tensor",
+    "review:golden": "Serve the review sheet on loopback. Use --bundle for a self-contained offline HTML file.",
+    "setup:formal": "Install the pinned TLC and Lean prerequisites",
+    "setup:sum": "Export a pinned SUM checkpoint and verify numerical parity",
+    "corpus:build": "Build a review corpus from consecutive report frames and quarantine low-quality samples.",
+    "review:synthesize": "Validate painted JSONL and produce geometry/DOM associations without changing human annotations."
+  },
+  "schema": "packages/00-contracts/src/index.ts",
+  "layers": [
+    "00-contracts",
+    "01-core-math",
+    "02-driver-cdp",
+    "03-engine-saliency",
+    "04-arbiter-jev",
+    "05-orchestrator",
+    "06-reporter",
+    "07-cli"
+  ],
+  "fixtures": {
+    "F01": "01-clean-baseline",
+    "F02": "02-focal-cls-hijack",
+    "F03": "03-below-fold-cls-noise",
+    "F04": "04-fout-font-flash",
+    "F05": "05-skeleton-morph-mismatch",
+    "F06": "06-corner-motion-magnet",
+    "F07": "07-dead-gaze-unhydrated",
+    "F08": "08-chaos-resilience",
+    "F09": "09-rapid-first-paint",
+    "F10": "10-section-discontinuity"
+  },
+  "fixtureAssertions": "verification/fixtures-server/verify.ts",
+  "evidence": [
+    "verification-manifest.json",
+    "fixtures.json",
+    "scanpath-filmstrip.png",
+    "report.html",
+    "statechart.mmd",
+    "state-trace.jsonl",
+    "report-375.png",
+    "report-1440.png",
+    "paint-1440.png",
+    "paint-412.png"
+  ],
+  "calibration": {
+    "source": "verification/golden-eval/dataset.jsonl",
+    "minSamples": 30,
+    "maxSamples": 50,
+    "top1AgreementMin": 0.82,
+    "hijackRecallMin": 0.9,
+    "eceMax": 0.12,
+    "temperatureValidation": "leave-one-site-out selected-choice binary log loss, including uncovered focus errors",
+    "defaultTokensPer15Frames": 15000,
+    "defaultP95Ms": 1800,
+    "quarantine": "verification/golden-eval/quarantine.jsonl",
+    "annotationSchema": "peek-review/4",
+    "humanGroundTruth": "AFTER-frame current focus, independent of whether it changed. Even-odd freehand polygons; focus-point hits or aligned innermost large semantic-unit containment. Raw human geometry is immutable.",
+    "arbiterSchema": "peek-jev/4",
+    "hijackPrecisionMin": 0.8,
+    "hijackFalsePositiveRateMax": 0.1,
+    "sampling": {
+      "targetSamples": 40,
+      "minSpareSamples": 6,
+      "minDistinctHomepageSites": 30,
+      "maxSamplesPerSite": 2,
+      "minCategories": 12,
+      "minLanguages": 5,
+      "minVisualDelta": 15,
+      "minChangedPixelRatio": 0.0025,
+      "requiredDomSource": "capture-snapshot",
+      "maxDomSkewMs": 50
+    },
+    "diagnostics": [
+      "candidateCoverageRate",
+      "conditionalTop1Agreement",
+      "hijackPrecision",
+      "hijackFalsePositiveRate"
+    ],
+    "continuity": "Local prior saliency estimate; unchanged selected semantic unit suppresses diversion, preserving raw provider choice"
+  }
+}
