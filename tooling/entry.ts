@@ -40,6 +40,10 @@ process.exitCode = await main(process.argv.slice(2), {
     const sum = process.env.PEEK_SUM_ONNX ?? (existsSync(cachedSum) ? cachedSum : undefined);
     const temperature = Number(process.env.PEEK_JEV_TEMPERATURE ?? defaultArbiterTemperature);
     if (!Number.isFinite(temperature) || temperature <= 0) throw Error("PEEK_JEV_TEMPERATURE must be a positive number.");
+    const jevTimeoutMs = Number(process.env.PEEK_JEV_TIMEOUT_MS ?? 6000);
+    if (!Number.isFinite(jevTimeoutMs) || jevTimeoutMs < 100 || jevTimeoutMs > 30000) {
+      throw Error("PEEK_JEV_TIMEOUT_MS must be between 100 and 30000.");
+    }
     const clock = createClock();
     const directory = options.cassettes ?? process.env.PEEK_CASSETTE_DIR
       ?? (options.recapture ? resolve(root, "verification/cassettes") : resolve("artifacts/cassettes"));
@@ -54,8 +58,9 @@ process.exitCode = await main(process.argv.slice(2), {
       }),
       arbiter: createArbiter({
         directory, record: options.record, temperature,
+        timeoutMs: timestampMs(mockEndpoint ? 180 : jevTimeoutMs),
         ...(apiKey ? { apiKey } : {}),
-        ...(mockEndpoint ? { endpoint: mockEndpoint.href, timeoutMs: timestampMs(180) } : {}),
+        ...(mockEndpoint ? { endpoint: mockEndpoint.href } : {}),
       }),
       math: coreMath,
     };
