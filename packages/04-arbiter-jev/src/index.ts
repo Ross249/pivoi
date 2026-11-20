@@ -27,6 +27,9 @@ export {
   type ArbiterSceneKind,
 } from "./remote.ts";
 
+/** Leave-one-site-out calibrated temperature for peek-jev/4. */
+export const defaultArbiterTemperature = normalizedRatio(0.65);
+
 function level(value: number) {
   return normalizedRatio(
     value < 0.005 ? 0 : value < 0.05 ? 0.25 : value < 0.2 ? 0.5 : value < 0.5 ? 0.75 : 1,
