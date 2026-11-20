@@ -84,13 +84,29 @@ export class Screencast {
     if (this.#fault) throw this.#fault;
   }
 
-  async seal(cutoff: TimestampMs, needsInterval: boolean): Promise<void> {
+  async seal(cutoff: TimestampMs, needsInterval: boolean, retryStaleDom = false): Promise<void> {
     const generation = this.#generation;
-    const screenshot = await this.session.send("Page.captureScreenshot", { format: "png", fromSurface: true },
-      { signal: this.signal, timeout: 1000 });
-    const timestamp = timestampMs(Math.max(cutoff + 0.001, this.elapsed()));
+    const grab = async () => {
+      const screenshot = await this.session.send("Page.captureScreenshot", { format: "png", fromSurface: true },
+        { signal: this.signal, timeout: 1000 });
+      const timestamp = timestampMs(Math.max(cutoff + 0.001, this.elapsed()));
+      return { screenshot, timestamp };
+    };
+    let { screenshot, timestamp } = await grab();
     if (!needsInterval && screenshot.data === this.frames.at(-1)?.png) return;
-    await this.#record({ data: screenshot.data, timestamp, generation });
+    if (!retryStaleDom) {
+      await this.#record({ data: screenshot.data, timestamp, generation });
+      return;
+    }
+    if (timestamp <= (this.frames.at(-1)?.timestampMs ?? -1)) return;
+    let measured = await this.#snapshotDom(timestamp, false);
+    if (measured.dom === null && !this.signal.aborted) {
+      const retry = await grab();
+      screenshot = retry.screenshot;
+      timestamp = retry.timestamp;
+      measured = await this.#snapshotDom(timestamp, true);
+    }
+    this.#commit({ data: screenshot.data, timestamp, generation }, measured.dom, measured.domSkewMs);
   }
 
   async #pump(): Promise<void> {
@@ -108,8 +124,10 @@ export class Screencast {
     }
   }
 
-  async #record(sample: Sample): Promise<void> {
-    if (sample.timestamp <= (this.frames.at(-1)?.timestampMs ?? -1)) return;
+  async #snapshotDom(sampleTimestamp: TimestampMs, reportDegradation: boolean): Promise<{
+    dom: DomSnapshot | null;
+    domSkewMs?: TimestampMs;
+  }> {
     const before = this.elapsed();
     let dom: DomSnapshot | null = null;
     let domSkewMs: TimestampMs | undefined;
@@ -118,16 +136,28 @@ export class Screencast {
         { signal: this.signal, timeout: 250 });
       const after = this.elapsed();
       const midpoint = timestampMs((before + after) / 2);
-      const skew = Math.max(Math.abs(before - sample.timestamp), Math.abs(after - sample.timestamp));
+      const skew = Math.max(Math.abs(before - sampleTimestamp), Math.abs(after - sampleTimestamp));
       domSkewMs = timestampMs(skew);
       if (skew <= maxDomSkewMs) {
         dom = { id: this.#nextId, timestampMs: midpoint, skewMs: timestampMs(skew), nodes: decodeDom(snapshot, this.frame, this.viewport) };
-      } else {
+      } else if (reportDegradation) {
         this.degrade("DOM_SNAPSHOT_STALE", "One or more frames exceeded the 50ms DOM alignment bound.");
       }
     } catch (error) {
-      if (!this.signal.aborted) this.degrade("DOM_SNAPSHOT_UNAVAILABLE", `DOM snapshot failed. ${errorMessage(error)}`);
+      if (reportDegradation && !this.signal.aborted) {
+        this.degrade("DOM_SNAPSHOT_UNAVAILABLE", `DOM snapshot failed. ${errorMessage(error)}`);
+      }
     }
+    return domSkewMs !== undefined ? { dom, domSkewMs } : { dom };
+  }
+
+  async #record(sample: Sample): Promise<void> {
+    if (sample.timestamp <= (this.frames.at(-1)?.timestampMs ?? -1)) return;
+    const { dom, domSkewMs } = await this.#snapshotDom(sample.timestamp, true);
+    this.#commit(sample, dom, domSkewMs);
+  }
+
+  #commit(sample: Sample, dom: DomSnapshot | null, domSkewMs: TimestampMs | undefined): void {
     if (this.signal.aborted || this.#generation !== sample.generation
       || sample.timestamp <= (this.frames.at(-1)?.timestampMs ?? -1)) return;
     if (this.frames.length >= maxKeyframes) this.#retire(sample.timestamp);
