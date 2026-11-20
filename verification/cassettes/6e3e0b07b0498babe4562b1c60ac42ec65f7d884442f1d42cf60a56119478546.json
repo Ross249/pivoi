@@ -1,0 +1,63 @@
+{
+  "schemaVersion": "peek-jev/5",
+  "modelId": "jev-1.14.0",
+  "state": {
+    "priorFocus": {
+      "label": "A better first look",
+      "role": "heading",
+      "currentIndex": 1,
+      "stationary": false
+    },
+    "candidates": [
+      {
+        "label": "FLASH SALE TODAY",
+        "role": "banner",
+        "position": "center",
+        "weight": "strong",
+        "motion": true,
+        "interactive": false,
+        "visualChange": {
+          "mean": 1,
+          "peak": 1,
+          "share": 1,
+          "changedArea": 1
+        },
+        "overlay": false
+      },
+      {
+        "label": "A better first look",
+        "role": "heading",
+        "position": "center",
+        "weight": "strong",
+        "motion": false,
+        "interactive": false,
+        "visualChange": {
+          "mean": 0.75,
+          "peak": 1,
+          "share": 0.5,
+          "changedArea": 1
+        },
+        "displacement": 0.5,
+        "overlay": false
+      }
+    ],
+    "transition": "layout",
+    "observation": {
+      "beforeBlank": false,
+      "change": 0.5,
+      "peak": 1
+    }
+  },
+  "choice": {
+    "index": 0,
+    "confidence": 0.99,
+    "probabilities": [
+      0.99,
+      0.01,
+      0
+    ],
+    "attribution": "CLS_HIJACK",
+    "tokens": 562
+  },
+  "origin": "live"
+}

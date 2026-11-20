@@ -1,0 +1,47 @@
+{
+  "schemaVersion": "peek-jev/5",
+  "modelId": "jev-1.14.0",
+  "state": {
+    "priorFocus": {
+      "label": "SP Consent Message",
+      "role": "banner",
+      "currentIndex": 0,
+      "stationary": true
+    },
+    "candidates": [
+      {
+        "label": "SP Consent Message",
+        "role": "banner",
+        "position": "center",
+        "weight": "strong",
+        "motion": true,
+        "interactive": false,
+        "visualChange": {
+          "mean": 0.5,
+          "peak": 0.75,
+          "share": 1,
+          "changedArea": 1
+        },
+        "displacement": 0,
+        "overlay": true
+      }
+    ],
+    "transition": "steady",
+    "observation": {
+      "beforeBlank": false,
+      "change": 0.5,
+      "peak": 0.75
+    }
+  },
+  "choice": {
+    "index": 0,
+    "confidence": 0.95,
+    "probabilities": [
+      0.95,
+      0.05
+    ],
+    "attribution": "NORMAL",
+    "tokens": 516
+  },
+  "origin": "live"
+}

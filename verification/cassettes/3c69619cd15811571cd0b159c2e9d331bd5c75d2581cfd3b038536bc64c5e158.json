@@ -1,0 +1,72 @@
+{
+  "schemaVersion": "peek-jev/5",
+  "modelId": "jev-1.14.0",
+  "state": {
+    "candidates": [
+      {
+        "label": "skeleton",
+        "role": "skeleton",
+        "position": "center",
+        "weight": "moderate",
+        "motion": false,
+        "interactive": false,
+        "visualChange": {
+          "mean": 0.5,
+          "peak": 0.5,
+          "share": 0.75,
+          "changedArea": 1
+        },
+        "overlay": false
+      },
+      {
+        "label": "skeleton",
+        "role": "skeleton",
+        "position": "center",
+        "weight": "moderate",
+        "motion": false,
+        "interactive": false,
+        "visualChange": {
+          "mean": 0.5,
+          "peak": 0.5,
+          "share": 0.75,
+          "changedArea": 1
+        },
+        "overlay": false
+      },
+      {
+        "label": "skeleton",
+        "role": "skeleton",
+        "position": "center",
+        "weight": "moderate",
+        "motion": false,
+        "interactive": false,
+        "visualChange": {
+          "mean": 0.5,
+          "peak": 0.5,
+          "share": 0.75,
+          "changedArea": 1
+        },
+        "overlay": false
+      }
+    ],
+    "transition": "initial",
+    "observation": {
+      "beforeBlank": true,
+      "change": 0.5,
+      "peak": 0.5
+    }
+  },
+  "choice": {
+    "index": null,
+    "confidence": 0.7,
+    "probabilities": [
+      0.22,
+      0.04,
+      0.04,
+      0.7
+    ],
+    "attribution": "NORMAL",
+    "tokens": 599
+  },
+  "origin": "live"
+}

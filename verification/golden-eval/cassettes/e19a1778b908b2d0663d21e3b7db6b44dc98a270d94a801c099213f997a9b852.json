@@ -1,0 +1,163 @@
+{
+  "schemaVersion": "peek-jev/5",
+  "modelId": "jev-1.14.0",
+  "state": {
+    "priorFocus": {
+      "label": "Manage your health",
+      "role": "heading",
+      "currentIndex": null,
+      "stationary": false
+    },
+    "candidates": [
+      {
+        "label": "Search the NHS website SearchMy account Health A to Z NHS services Healthy living Mental h",
+        "role": "banner",
+        "position": "center",
+        "weight": "strong",
+        "motion": false,
+        "interactive": false,
+        "visualChange": {
+          "mean": 0.75,
+          "peak": 1,
+          "share": 0.5,
+          "changedArea": 1
+        },
+        "displacement": 0.5,
+        "overlay": false
+      },
+      {
+        "label": "NHS website for England Find information and services to help you manage your health",
+        "role": "heading",
+        "position": "center",
+        "weight": "strong",
+        "motion": false,
+        "interactive": false,
+        "visualChange": {
+          "mean": 0.75,
+          "peak": 1,
+          "share": 0.5,
+          "changedArea": 1
+        },
+        "displacement": 0.5,
+        "overlay": false
+      },
+      {
+        "label": "Cookies on the NHS website",
+        "role": "heading",
+        "position": "center",
+        "weight": "strong",
+        "motion": false,
+        "interactive": false,
+        "visualChange": {
+          "mean": 1,
+          "peak": 1,
+          "share": 0.25,
+          "changedArea": 1
+        },
+        "overlay": false
+      },
+      {
+        "label": "Reject analytics cookies",
+        "role": "button",
+        "position": "center",
+        "weight": "strong",
+        "motion": false,
+        "interactive": true,
+        "visualChange": {
+          "mean": 0.75,
+          "peak": 1,
+          "share": 0.25,
+          "changedArea": 1
+        },
+        "overlay": false
+      },
+      {
+        "label": "search-field",
+        "role": "button",
+        "position": "center",
+        "weight": "moderate",
+        "motion": false,
+        "interactive": true,
+        "visualChange": {
+          "mean": 0.75,
+          "peak": 1,
+          "share": 0.25,
+          "changedArea": 1
+        },
+        "displacement": 0.75,
+        "overlay": false
+      },
+      {
+        "label": "Search",
+        "role": "button",
+        "position": "center",
+        "weight": "moderate",
+        "motion": false,
+        "interactive": true,
+        "visualChange": {
+          "mean": 0.75,
+          "peak": 1,
+          "share": 0,
+          "changedArea": 1
+        },
+        "displacement": 0.75,
+        "overlay": false
+      },
+      {
+        "label": "Accept analytics cookies",
+        "role": "button",
+        "position": "center",
+        "weight": "moderate",
+        "motion": false,
+        "interactive": true,
+        "visualChange": {
+          "mean": 0.75,
+          "peak": 1,
+          "share": 0.25,
+          "changedArea": 1
+        },
+        "overlay": false
+      },
+      {
+        "label": "Health A to Z",
+        "role": "heading",
+        "position": "center",
+        "weight": "moderate",
+        "motion": false,
+        "interactive": false,
+        "visualChange": {
+          "mean": 0.5,
+          "peak": 0.75,
+          "share": 0,
+          "changedArea": 1
+        },
+        "displacement": 0.5,
+        "overlay": false
+      }
+    ],
+    "transition": "layout",
+    "observation": {
+      "beforeBlank": false,
+      "change": 0.75,
+      "peak": 1
+    }
+  },
+  "choice": {
+    "index": 2,
+    "confidence": 0.88,
+    "probabilities": [
+      0.01,
+      0,
+      0.88,
+      0.09,
+      0,
+      0,
+      0.01,
+      0,
+      0.01
+    ],
+    "attribution": "CLS_HIJACK",
+    "tokens": 854
+  },
+  "origin": "live"
+}

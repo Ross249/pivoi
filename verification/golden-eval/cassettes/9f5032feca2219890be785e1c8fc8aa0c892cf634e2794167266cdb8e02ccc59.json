@@ -1,0 +1,142 @@
+{
+  "schemaVersion": "peek-jev/5",
+  "modelId": "jev-1.14.0",
+  "state": {
+    "priorFocus": {
+      "label": "Visual focus",
+      "role": "other",
+      "currentIndex": null,
+      "stationary": false
+    },
+    "candidates": [
+      {
+        "label": "Confidentialité",
+        "role": "banner",
+        "position": "center",
+        "weight": "strong",
+        "motion": false,
+        "interactive": false,
+        "visualChange": {
+          "mean": 0,
+          "peak": 0.5,
+          "share": 0.25,
+          "changedArea": 0.5
+        },
+        "overlay": false
+      },
+      {
+        "label": "Laissez-vous inspirer par l’exposition GREEN×EXPO 2027 à Yokohama (page uniquement en angl",
+        "role": "heading",
+        "position": "center",
+        "weight": "strong",
+        "motion": false,
+        "interactive": false,
+        "visualChange": {
+          "mean": 0.5,
+          "peak": 0.5,
+          "share": 0.25,
+          "changedArea": 1
+        },
+        "overlay": false
+      },
+      {
+        "label": "Autoriser tous les cookies",
+        "role": "button",
+        "position": "center",
+        "weight": "strong",
+        "motion": false,
+        "interactive": true,
+        "visualChange": {
+          "mean": 0,
+          "peak": 0.25,
+          "share": 0,
+          "changedArea": 0
+        },
+        "overlay": false
+      },
+      {
+        "label": "Sauvegarder vos préférences",
+        "role": "button",
+        "position": "center",
+        "weight": "strong",
+        "motion": false,
+        "interactive": true,
+        "visualChange": {
+          "mean": 0,
+          "peak": 0,
+          "share": 0,
+          "changedArea": 0
+        },
+        "overlay": false
+      },
+      {
+        "label": "Tout refuser",
+        "role": "button",
+        "position": "center",
+        "weight": "strong",
+        "motion": false,
+        "interactive": true,
+        "visualChange": {
+          "mean": 0,
+          "peak": 0.25,
+          "share": 0,
+          "changedArea": 0
+        },
+        "overlay": false
+      },
+      {
+        "label": "Paramètres des cookies, Ouvre la boîte de dialogue du centre de préférences",
+        "role": "button",
+        "position": "center",
+        "weight": "moderate",
+        "motion": false,
+        "interactive": true,
+        "visualChange": {
+          "mean": 0,
+          "peak": 0,
+          "share": 0,
+          "changedArea": 0
+        },
+        "overlay": false
+      },
+      {
+        "label": "10 of 14",
+        "role": "button",
+        "position": "center",
+        "weight": "weak",
+        "motion": false,
+        "interactive": true,
+        "visualChange": {
+          "mean": 0.75,
+          "peak": 0.75,
+          "share": 0,
+          "changedArea": 1
+        },
+        "overlay": false
+      }
+    ],
+    "transition": "motion",
+    "observation": {
+      "beforeBlank": false,
+      "change": 0.5,
+      "peak": 0.75
+    }
+  },
+  "choice": {
+    "index": 6,
+    "confidence": 0.33999999999999997,
+    "probabilities": [
+      0.32999999999999996,
+      0.20999999999999994,
+      0.039999999999999994,
+      0.009999999999999998,
+      0.009999999999999998,
+      0.019999999999999997,
+      0.33999999999999997,
+      0.039999999999999994
+    ],
+    "attribution": "NORMAL",
+    "tokens": 808
+  },
+  "origin": "live"
+}

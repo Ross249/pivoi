@@ -1,0 +1,149 @@
+{
+  "schemaVersion": "peek-jev/5",
+  "modelId": "jev-1.14.0",
+  "state": {
+    "priorFocus": {
+      "label": "Log on Collapsed",
+      "role": "banner",
+      "currentIndex": 0,
+      "stationary": true
+    },
+    "candidates": [
+      {
+        "label": "Log on Collapsed",
+        "role": "banner",
+        "position": "center",
+        "weight": "strong",
+        "motion": false,
+        "interactive": false,
+        "visualChange": {
+          "mean": 0.5,
+          "peak": 0.75,
+          "share": 0.25,
+          "changedArea": 0.75
+        },
+        "displacement": 0,
+        "overlay": false
+      },
+      {
+        "label": "Learn more about Banking redefined This link will open in a new window",
+        "role": "link",
+        "position": "center",
+        "weight": "strong",
+        "motion": false,
+        "interactive": true,
+        "visualChange": {
+          "mean": 0.75,
+          "peak": 1,
+          "share": 0.5,
+          "changedArea": 1
+        },
+        "displacement": 0,
+        "overlay": false
+      },
+      {
+        "label": "Up to 16.5% p.a. FX Deposit Rate",
+        "role": "link",
+        "position": "center",
+        "weight": "moderate",
+        "motion": false,
+        "interactive": true,
+        "visualChange": {
+          "mean": 0.5,
+          "peak": 1,
+          "share": 0.5,
+          "changedArea": 1
+        },
+        "displacement": 0,
+        "overlay": false
+      },
+      {
+        "label": "Terms and conditions apply.",
+        "role": "text",
+        "position": "center",
+        "weight": "moderate",
+        "motion": false,
+        "interactive": false,
+        "visualChange": {
+          "mean": 0.75,
+          "peak": 1,
+          "share": 0.5,
+          "changedArea": 1
+        },
+        "displacement": 0,
+        "overlay": false
+      },
+      {
+        "label": "Banking redefined",
+        "role": "heading",
+        "position": "center",
+        "weight": "moderate",
+        "motion": false,
+        "interactive": false,
+        "visualChange": {
+          "mean": 0,
+          "peak": 0.25,
+          "share": 0,
+          "changedArea": 0
+        },
+        "displacement": 0,
+        "overlay": false
+      },
+      {
+        "label": "hp_intro_image_2",
+        "role": "image",
+        "position": "center",
+        "weight": "weak",
+        "motion": false,
+        "interactive": false,
+        "visualChange": {
+          "mean": 0,
+          "peak": 0,
+          "share": 0,
+          "changedArea": 0
+        },
+        "displacement": 0,
+        "overlay": false
+      },
+      {
+        "label": "Open an HSBC Money Safe account",
+        "role": "link",
+        "position": "center",
+        "weight": "weak",
+        "motion": false,
+        "interactive": true,
+        "visualChange": {
+          "mean": 0.5,
+          "peak": 0.75,
+          "share": 0.25,
+          "changedArea": 1
+        },
+        "displacement": 0,
+        "overlay": false
+      }
+    ],
+    "transition": "layout",
+    "observation": {
+      "beforeBlank": false,
+      "change": 0.5,
+      "peak": 1
+    }
+  },
+  "choice": {
+    "index": null,
+    "confidence": 0.97,
+    "probabilities": [
+      0.01,
+      0.01,
+      0,
+      0,
+      0.01,
+      0,
+      0,
+      0.97
+    ],
+    "attribution": "NORMAL",
+    "tokens": 807
+  },
+  "origin": "live"
+}

@@ -68,7 +68,7 @@
         "peak": 0.7123137254901961
       }
     },
-    "key": "982d028655197ccf076cada83b11e2e09ef2533178a6c79d88088acd6b759b7e"
+    "key": "044e5a80b40643e5f8c6317bd76fb92b825e2eea175da8711e38d81218f77893"
   },
   {
     "fixture": "02-focal-cls-hijack",
@@ -151,7 +151,7 @@
         "peak": 0.13898039215686267
       }
     },
-    "key": "48abdc7d3611e9eea0d333d2ab82f0ea252dba13f4991686d0fafdf27354b490"
+    "key": "ec4573b196f3aafee94b2f16e773ad5c2a46cb5b36c565c8b56a2d3191ab1ac9"
   },
   {
     "fixture": "02-focal-cls-hijack",
@@ -228,7 +228,7 @@
         "peak": 0.617202614379085
       }
     },
-    "key": "ae7946bc335db9690926a49a8ad44dc4431782f70ae2fd2abc12ea7a43b9e411"
+    "key": "0ffbafd7b76bf40603b22a22908262b9191d936904643335e09815cb1b1ecb55"
   },
   {
     "fixture": "02-focal-cls-hijack",
@@ -331,7 +331,7 @@
         "peak": 0.7099084967320259
       }
     },
-    "key": "013161e0693e881f8dff4b0f3767864d2a7b09a6fd4345aaa9b8ff9bc117cc83"
+    "key": "6e3e0b07b0498babe4562b1c60ac42ec65f7d884442f1d42cf60a56119478546"
   },
   {
     "fixture": "03-below-fold-cls-noise",
@@ -414,7 +414,7 @@
         "peak": 0.7123137254901961
       }
     },
-    "key": "862fa049ad3861e611aa5720274720f0c93a227822b54c6d61d3512ed2a37902"
+    "key": "3948971ea63c68a83cc494cf43327584546229e289b1d574f9b9d31d70870159"
   },
   {
     "fixture": "03-below-fold-cls-noise",
@@ -529,7 +529,7 @@
         "peak": 0.02222222222222222
       }
     },
-    "key": "f3ece7ac9c8f73ab90771d61f4a16abc88ff5eb34789e949374b312bef334d9b"
+    "key": "b7629603555d150590d4e8de70b346add034ba72495ca0fe472e96488655a6d4"
   },
   {
     "fixture": "04-fout-font-flash",
@@ -612,7 +612,7 @@
         "peak": 0.7233986928104578
       }
     },
-    "key": "0cb2cbd3ff8e75c58a57c8c4efd70567256b6314da9a659c2161be4d17b4a8cd"
+    "key": "ae7e1810e0d70df72aa9d10a03117a1f2dab782d287fae0555c7dbcea753a9fd"
   },
   {
     "fixture": "04-fout-font-flash",
@@ -727,7 +727,7 @@
         "peak": 0.7228758169934641
       }
     },
-    "key": "ad371d049dc7bfd5edf3d876ede2c304a097063f644bf1f4b3f8746d0c9d50a7"
+    "key": "83d54f988374876f7518b6ffa40e144a0eca80821049ff49c6a146180e9222b0"
   },
   {
     "fixture": "05-skeleton-morph-mismatch",
@@ -842,7 +842,7 @@
         "peak": 0.09228758169934644
       }
     },
-    "key": "000a0993a6c0ff8424cde12df17f43d1b0a937d56c777dc312fc413f4a6aec77"
+    "key": "3c69619cd15811571cd0b159c2e9d331bd5c75d2581cfd3b038536bc64c5e158"
   },
   {
     "fixture": "05-skeleton-morph-mismatch",
@@ -919,7 +919,7 @@
         "peak": 0.789542483660131
       }
     },
-    "key": "94650f03dcf47b637b5d4f013a531ff2195f45b9a498e32e9b923dcb26cae849"
+    "key": "cb7167083ada6ceb3a5fdf52860b05137ca11df4483a550f193a2dcf28a53f3d"
   },
   {
     "fixture": "06-corner-motion-magnet",
@@ -990,7 +990,7 @@
         "peak": 0.7592679738562093
       }
     },
-    "key": "8a2baff5cc58c6e04d072b0f309a50dab13677a0e4cf5890130a57f66b1582f1"
+    "key": "b538f63c99f9d4482d4f112b23eb04c9047f5dd666d25f43a0f124059a5b1472"
   },
   {
     "fixture": "06-corner-motion-magnet",
@@ -1125,7 +1125,7 @@
         "peak": 0.5299346405228758
       }
     },
-    "key": "ea01529d66da776bf671984be20c92e1fac462d350472b53b1c3610f10a03bd1"
+    "key": "da05bfc466e0bf166537da4056db5b6d44e239dc58b77b0a24387660b2ae438a"
   },
   {
     "fixture": "06-corner-motion-magnet",
@@ -1266,7 +1266,7 @@
         "peak": 0.3179084967320262
       }
     },
-    "key": "e4e88859727579848bf97cb996e3019c4a0d94c15cd9b2dbc72a521c86da55fa"
+    "key": "3daa932ac63453befd4814dae0142f47e3b4200ed007137ebeab1bd684f97325"
   },
   {
     "fixture": "06-corner-motion-magnet",
@@ -1413,7 +1413,7 @@
         "peak": 0.18232679738562094
       }
     },
-    "key": "a024d572081e1101eafb5db6853364d352a4235a91cdf8750da1675ba0c98012"
+    "key": "009ce4868c9600b33c1da0cbc38ea7d579264b0e8e5780973cb1101be8e7aa36"
   },
   {
     "fixture": "06-corner-motion-magnet",
@@ -1560,7 +1560,7 @@
         "peak": 0.29861437908496735
       }
     },
-    "key": "d2cbd6d087b96ef25237e00101ae577a697a740b12f7b7c5718ae5e5f7ebd876"
+    "key": "fefcead332496947915e32ebd5a049d7bd7a62c784b6dec242c89babc3ccda43"
   },
   {
     "fixture": "06-corner-motion-magnet",
@@ -1707,7 +1707,7 @@
         "peak": 0.31597385620915036
       }
     },
-    "key": "4d7293a077b34cf554b7a62452815ecd4f0aa1aee6ceb110f31f6a75e748bd4d"
+    "key": "5bc31e3c847c665c04c234287460b32e63003f1090de70c56c59c3a7e45e5841"
   },
   {
     "fixture": "06-corner-motion-magnet",
@@ -1854,7 +1854,7 @@
         "peak": 0.3969150326797387
       }
     },
-    "key": "ddc981a2b1b5791f07ca0b0c05763a8206902c2c0f70ab3a6a8436862e8a7f34"
+    "key": "509e9b224b3bc2cd16742f9c84e84eac7aeb0b99ae6ab0de80abe3814a0361d7"
   },
   {
     "fixture": "07-dead-gaze-unhydrated",
@@ -1899,7 +1899,7 @@
         "peak": 0.7973856209150331
       }
     },
-    "key": "e776f4a665af06c9c73ab6d36f574bfdca07f80d551b8df836287f0220c58ff0"
+    "key": "3f8f96bcea4737211eb9bc079229ecbf5b84b981daede4a9c06d756450cefb32"
   },
   {
     "fixture": "08-chaos-resilience",
@@ -2014,6 +2014,6 @@
         "peak": 0.7148758169934643
       }
     },
-    "key": "58cd32ba9481c061a3e740803945f3455ad9a0984a6520799fc106d74d42f270"
+    "key": "396ad669fe1082791a2b3f073132a90115de0d552a3e574f473b8b9080221760"
   }
 ]

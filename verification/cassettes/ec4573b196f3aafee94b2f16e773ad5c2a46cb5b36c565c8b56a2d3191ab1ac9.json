@@ -1,0 +1,56 @@
+{
+  "schemaVersion": "peek-jev/5",
+  "modelId": "jev-1.14.0",
+  "state": {
+    "candidates": [
+      {
+        "label": "A focused workspace for your next project.",
+        "role": "text",
+        "position": "center",
+        "weight": "moderate",
+        "motion": false,
+        "interactive": false,
+        "visualChange": {
+          "mean": 0.5,
+          "peak": 0.5,
+          "share": 0.25,
+          "changedArea": 1
+        },
+        "overlay": false
+      },
+      {
+        "label": "Start with the essentials.",
+        "role": "text",
+        "position": "center",
+        "weight": "weak",
+        "motion": false,
+        "interactive": false,
+        "visualChange": {
+          "mean": 0.5,
+          "peak": 0.5,
+          "share": 0.25,
+          "changedArea": 1
+        },
+        "overlay": false
+      }
+    ],
+    "transition": "initial",
+    "observation": {
+      "beforeBlank": true,
+      "change": 0.25,
+      "peak": 0.5
+    }
+  },
+  "choice": {
+    "index": 0,
+    "confidence": 0.65,
+    "probabilities": [
+      0.65,
+      0.05,
+      0.3
+    ],
+    "attribution": "NORMAL",
+    "tokens": 566
+  },
+  "origin": "live"
+}
