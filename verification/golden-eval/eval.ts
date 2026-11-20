@@ -1,0 +1,42 @@
+import { join, resolve } from "node:path";
+import { parseArgs } from "node:util";
+import { evaluate, defaultThresholds, type EvaluationMode } from "./evaluation.ts";
+const { values } = parseArgs({
+  options: {
+    dataset: { type: "string" },
+    corpus: { type: "string" },
+    out: { type: "string" },
+    mode: { type: "string", default: "live" },
+    concurrency: { type: "string", default: "3" },
+    cassettes: { type: "string" },
+  },
+});
+if (!["offline", "live", "replay"].includes(values.mode)) throw Error("Use --mode offline|live|replay.");
+const thresholds = {
+  ...defaultThresholds,
+  tokensPer15Frames: Number(process.env.PEEK_JEV_MAX_PAGE_TOKENS ?? 15000),
+  p95LatencyMs: Number(process.env.PEEK_JEV_P95_MS ?? 1800),
+};
+if (![thresholds.tokensPer15Frames, thresholds.p95LatencyMs].every((v) => Number.isFinite(v) && v > 0))
+  throw Error("Invalid Jev budget.");
+const destination = resolve(values.out ?? join("artifacts", "eval", String(Date.now()) + "-" + process.pid));
+const result = (await evaluate({
+  mode: values.mode as EvaluationMode,
+  concurrency: Number(values.concurrency),
+  destination,
+  thresholds,
+  ...(values.dataset ? { annotations: values.dataset } : {}),
+  ...(values.corpus ? { root: values.corpus } : {}),
+  ...(values.cassettes ? { cassettes: values.cassettes } : {}),
+})) as { status: string; metrics?: unknown; reviewed: number; samples: number };
+process.stdout.write(
+  JSON.stringify(
+    { status: result.status, reviewed: result.reviewed, samples: result.samples, metrics: result.metrics },
+    null,
+    2,
+  ) +
+    "\n" +
+    destination +
+    "\n",
+);
+if (!["pass", "offline-complete", "replay-complete"].includes(result.status)) process.exitCode = 1;

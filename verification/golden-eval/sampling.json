@@ -1,0 +1,49 @@
+{
+  "samples": 40,
+  "sites": 36,
+  "corpusId": "dbe9c69b9366f536",
+  "categories": {
+    "arts-culture": 1,
+    "banking": 3,
+    "consumer-electronics": 1,
+    "education": 3,
+    "government-science": 1,
+    "government-services": 2,
+    "library": 1,
+    "music": 2,
+    "news": 6,
+    "public-health": 2,
+    "public-media": 1,
+    "reference": 2,
+    "retail": 1,
+    "search": 2,
+    "technology": 6,
+    "travel": 3,
+    "video-community": 1,
+    "weather": 2
+  },
+  "languages": {
+    "fr": 6,
+    "en": 29,
+    "zh-Hant": 2,
+    "zh-Hans": 2,
+    "de": 1
+  },
+  "devices": {
+    "mobile": 23,
+    "desktop": 17
+  },
+  "transitions": {
+    "motion": 14,
+    "layout": 17,
+    "steady": 8,
+    "initial": 1
+  },
+  "beforeBlank": 1,
+  "opaqueOverlays": [
+    "H15",
+    "H17",
+    "H18"
+  ],
+  "humanReviewed": 0
+}

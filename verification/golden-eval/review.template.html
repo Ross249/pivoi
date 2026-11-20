@@ -1,0 +1,452 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>peek · 圈選審核</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: auto;
+        max-width: 1720px;
+        padding: 24px clamp(14px, 3vw, 44px) 40px;
+        background: #f6f5f0;
+        color: #193b3a;
+        font:
+          16px/1.55 system-ui,
+          sans-serif;
+      }
+      h1,
+      h2,
+      p {
+        margin: 0;
+      }
+      h1 {
+        font-size: 30px;
+        letter-spacing: -1.2px;
+      }
+      h2 {
+        font-size: 20px;
+      }
+      .muted,
+      small {
+        color: #647472;
+      }
+      header,
+      nav,
+      .tools,
+      .footer,
+      .row {
+        display: flex;
+        gap: 10px 14px;
+        align-items: center;
+        flex-wrap: wrap;
+      }
+      header,
+      nav,
+      .footer {
+        justify-content: space-between;
+      }
+      header {
+        border-bottom: 1px solid #b9cac4;
+        padding-bottom: 15px;
+      }
+      nav {
+        margin: 20px 0 12px;
+      }
+      button,
+      input,
+      select,
+      textarea,
+      .file {
+        font: inherit;
+        color: inherit;
+      }
+      button,
+      select,
+      input[type="text"],
+      textarea,
+      .file {
+        background: #fff;
+        border: 1px solid #b2c6bd;
+        border-radius: 7px;
+        padding: 7px 12px;
+      }
+      button,
+      .file {
+        cursor: pointer;
+      }
+      button:hover {
+        background: #e7eee7;
+      }
+      button:disabled {
+        opacity: 0.4;
+        cursor: default;
+      }
+      button[aria-pressed="true"] {
+        border-color: #147b69;
+        background: #e0f0e5;
+      }
+      .primary {
+        background: #1d6252;
+        color: white;
+        border-color: #1d6252;
+      }
+      .primary:hover {
+        background: #174e42;
+      }
+      :focus-visible {
+        outline: 3px solid #e5a64c;
+        outline-offset: 2px;
+      }
+      .instruction {
+        padding: 13px 16px;
+        border-left: 3px solid #4f907c;
+        background: #e9eee6;
+        margin: 14px 0;
+      }
+      .tools {
+        margin: 12px 0;
+      }
+      .tools .divider {
+        height: 24px;
+        border-left: 1px solid #b9cac4;
+      }
+      .pair {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+        gap: 14px;
+      }
+      .pair[data-mode="flip"] {
+        display: block;
+      }
+      .pair[data-mode="flip"][data-side="before"] .after,
+      .pair[data-mode="flip"][data-side="after"] .before {
+        display: none;
+      }
+      figure {
+        margin: 0;
+        min-width: 0;
+      }
+      figcaption {
+        font-size: 13px;
+        color: #526c64;
+        padding: 4px 0;
+      }
+      .stage {
+        padding: 6px;
+        background: #e6e9e2;
+        border: 1px solid #bac9c0;
+        border-radius: 8px;
+        display: flex;
+        justify-content: center;
+      }
+      .picture {
+        position: relative;
+        line-height: 0;
+        width: fit-content;
+        max-width: 100%;
+        overflow: hidden;
+      }
+      .picture img {
+        display: block;
+        max-width: 100%;
+        width: auto;
+        height: auto;
+        max-height: 66vh;
+        user-select: none;
+        -webkit-user-drag: none;
+      }
+      .pair[data-mode="flip"] .picture {
+        width: min(100%, var(--flip-width));
+      }
+      .pair[data-mode="flip"] .picture img {
+        width: 100%;
+        max-height: none;
+      }
+      .paint,
+      .diff {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+      }
+      .diff {
+        pointer-events: none;
+        opacity: 0.85;
+      }
+      .paint {
+        touch-action: none;
+        cursor: crosshair;
+      }
+      .paint.readonly {
+        touch-action: auto;
+        cursor: default;
+      }
+      .region {
+        fill: #17a97924;
+        stroke: #047d59;
+        stroke-width: 3;
+        vector-effect: non-scaling-stroke;
+        stroke-linejoin: round;
+      }
+      .region.active {
+        fill: #f5c54625;
+        stroke: #d67c1b;
+        stroke-dasharray: 6 4;
+      }
+      .marker {
+        fill: #ffba47;
+        stroke: #793d00;
+        stroke-width: 2;
+        vector-effect: non-scaling-stroke;
+      }
+      .region-label {
+        font: bold 24px system-ui;
+        fill: #075c42;
+        stroke: white;
+        stroke-width: 3;
+        paint-order: stroke;
+      }
+      .status {
+        min-height: 24px;
+        font-size: 14px;
+      }
+      #answer-status {
+        color: #14705a;
+        font-weight: 600;
+      }
+      #drawing-hint {
+        color: #765117;
+      }
+      #progress {
+        font-variant-numeric: tabular-nums;
+      }
+      .workbar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        flex-wrap: wrap;
+        padding: 14px 0;
+      }
+      .note {
+        display: grid;
+        gap: 4px;
+        margin: 12px 0;
+      }
+      textarea {
+        width: 100%;
+        resize: vertical;
+      }
+      .footer {
+        border-top: 1px solid #c6d1c9;
+        padding-top: 16px;
+      }
+      .file {
+        position: relative;
+        overflow: hidden;
+        display: inline-block;
+      }
+      .file input {
+        position: absolute;
+        inset: 0;
+        opacity: 0;
+        width: 100%;
+        cursor: pointer;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      dialog {
+        max-width: 98vw;
+        max-height: 96vh;
+        border: 1px solid #83998f;
+        border-radius: 10px;
+        padding: 16px;
+        background: #f6f5f0;
+      }
+      dialog::backdrop {
+        background: #172d29bc;
+      }
+      dialog .picture {
+        width: min(90vw, var(--zoom-width));
+        margin-top: 10px;
+      }
+      dialog img {
+        width: 100%;
+        max-height: none;
+      }
+      .kbd {
+        font-size: 13px;
+        margin-top: 12px;
+        color: #66736e;
+      }
+      @media (max-width: 700px) {
+        body {
+          padding: 16px 12px;
+        }
+        h1 {
+          font-size: 25px;
+        }
+        .pair {
+          grid-template-columns: 1fr;
+        }
+        .picture img {
+          max-height: 64vh;
+        }
+        .tools {
+          gap: 8px;
+        }
+        .tools .divider {
+          display: none;
+        }
+        .instruction {
+          font-size: 14px;
+        }
+        .footer {
+          align-items: stretch;
+        }
+        button {
+          min-height: 42px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div>
+        <h1>peek / 圈出你的視線</h1>
+        <p class="muted">圈出後一幀當下最吸引注意的區域；像素差異僅作輔助。</p>
+      </div>
+      <label
+        >審核者代號（自動產生，可修改）
+        <input
+          id="reviewer"
+          type="text"
+          size="12"
+          maxlength="160"
+          autocomplete="off"
+          placeholder="姓名或代號"
+      /></label>
+    </header>
+    <nav>
+      <select id="sample" aria-label="轉場"></select>
+      <div class="row">
+        <output id="progress" aria-live="polite"></output><button id="next-unreviewed">下一個待審</button>
+      </div>
+    </nav>
+    <main>
+      <p id="valid-count" class="muted"></p>
+      <h2 id="title"></h2>
+      <p id="source" class="muted"></p>
+      <p id="context" class="muted"></p>
+      <div class="instruction">
+        <strong>在後一幀按住拖曳圈選，放開即閉合，可圈多個區域。</strong
+        ><br />即使前後沒有變化，也請圈出後幀當下最吸引注意的區域。只有畫面本身無明確焦點（例如全白／純雜訊）才按「畫面無明確焦點」。圈好後按「完成本題」。
+      </div>
+      <div class="tools">
+        <button id="draw-tool" aria-pressed="true">畫筆圈選</button><button id="undo">復原</button
+        ><button id="clear">清除圈選</button><span class="divider"></span><button id="mode">原位閃切</button
+        ><button id="replay">重播</button><button id="enlarge">放大圈選</button
+        ><label><input type="checkbox" id="diff-toggle" /> 像素差異輔助</label>
+      </div>
+      <p id="drawing-hint" class="status" role="status"></p>
+      <section id="pair" class="pair" data-mode="side" data-side="after" aria-label="前後截圖">
+        <figure class="before">
+          <figcaption id="before-caption"></figcaption>
+          <div class="stage">
+            <div class="picture">
+              <img id="before" alt="轉場前" draggable="false" /><svg
+                id="before-paint"
+                class="paint readonly"
+                viewBox="0 0 1000 1000"
+                preserveAspectRatio="none"
+                aria-label="前幀視線起點"
+              ></svg>
+            </div>
+          </div>
+        </figure>
+        <figure class="after">
+          <figcaption id="after-caption"></figcaption>
+          <div class="stage">
+            <div class="picture">
+              <img id="after" alt="轉場後" draggable="false" /><canvas id="diff" class="diff" hidden></canvas
+              ><svg
+                id="after-paint"
+                class="paint"
+                viewBox="0 0 1000 1000"
+                preserveAspectRatio="none"
+                aria-label="後幀圈選畫布"
+              ></svg>
+            </div>
+          </div>
+        </figure>
+      </section>
+      <div class="workbar">
+        <div class="row">
+          <button id="shift-tool">標記視線轉移</button><button id="clear-shift" hidden>移除轉移標記</button
+          ><span id="shift-status" class="muted"></span>
+        </div>
+        <div class="row">
+          <button id="no-focus">畫面無明確焦點</button><button id="complete" class="primary">完成本題</button>
+        </div>
+      </div>
+      <p class="muted">
+        <small
+          >若突發變化把視線拉走，按「標記視線轉移」，依序點前幀起點與後幀終點。完成時沒有轉移標記，就記為未被拉走；白屏起點記為不適用。</small
+        >
+      </p>
+      <p id="answer-status" class="status" role="status"></p>
+      <label class="note"
+        >備註（選填）<textarea
+          id="note"
+          rows="2"
+          maxlength="4000"
+          placeholder="可補充你注意到的變化"
+        ></textarea>
+      </label>
+      <div class="footer">
+        <div class="row">
+          <button id="prev">上一題</button><button id="next">下一題</button
+          ><button id="invalid">標記壞圖／無法判讀</button>
+        </div>
+        <div class="row">
+          <label class="file"
+            >匯入圈選 JSONL<input
+              id="import"
+              type="file"
+              accept=".jsonl,.ndjson,application/x-ndjson" /></label
+          ><button id="export" class="primary">匯出圈選答案</button>
+        </div>
+      </div>
+      <p class="kbd">
+        B 畫筆 · Z 復原 · D 差異圖 · 空白鍵閃切 · Enter 完成本題 · ← / → 換題。圈選與進度自動保存在此瀏覽器。
+      </p>
+      <p id="notice" class="status" role="status"></p>
+    </main>
+    <dialog id="zoom">
+      <div class="row">
+        <strong id="zoom-label">放大圈選</strong><button id="close">關閉</button
+        ><button id="zoom-undo">復原</button>
+      </div>
+      <div class="picture">
+        <img id="zoom-img" alt="放大後幀" draggable="false" /><canvas
+          id="zoom-diff"
+          class="diff"
+          hidden
+        ></canvas
+        ><svg
+          id="zoom-paint"
+          class="paint"
+          viewBox="0 0 1000 1000"
+          preserveAspectRatio="none"
+          aria-label="放大圈選畫布"
+        ></svg>
+      </div>
+    </dialog>
+    <!--CORPUS--><!--CLIENT-->
+  </body>
+</html>

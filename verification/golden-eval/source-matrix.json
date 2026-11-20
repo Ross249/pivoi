@@ -1,0 +1,1042 @@
+[
+  {
+    "id": "H01",
+    "sourceId": "louvre-mobile-4",
+    "site": "louvre",
+    "url": "https://www.louvre.fr/",
+    "requestedHomepage": "https://www.louvre.fr/",
+    "capture": "1366aca4fa55f6eabcbbac94cf6dc40d2904af7d30ae8e87aad0591220bef16b",
+    "device": "mobile",
+    "category": "arts-culture",
+    "language": "fr",
+    "homepage": true,
+    "domSkewMs": 24.40771778125054,
+    "transition": "motion",
+    "context": "banner",
+    "beforeBlank": false,
+    "difference": {
+      "changedRatio": 0.101318359375,
+      "maxDelta": 123,
+      "meanDelta": 10.790313720703125,
+      "nearIdentical": false
+    },
+    "dom": {
+      "before": "dom/60331163dff62728dea1c2813b01e1acda190f6e7d26cb7eb003a7236f4b5f35.json",
+      "after": "dom/938398bbfdcce657f081f9bbec411d6e4564d57d15e144ca2b265a32cde23f02.json"
+    }
+  },
+  {
+    "id": "H02",
+    "sourceId": "chase-desktop-12",
+    "site": "chase",
+    "url": "https://www.chase.com/",
+    "requestedHomepage": "https://www.chase.com/",
+    "capture": "bd0644a71ad899d7eb91fbfcb3f0320c7101a1ff63544da0ae1e5e38edb1e68a",
+    "device": "desktop",
+    "category": "banking",
+    "language": "en",
+    "homepage": true,
+    "domSkewMs": 42.493986328125175,
+    "transition": "layout",
+    "context": "layout",
+    "beforeBlank": false,
+    "difference": {
+      "changedRatio": 0.46624755859375,
+      "maxDelta": 255,
+      "meanDelta": 112.9873046875,
+      "nearIdentical": false
+    },
+    "dom": {
+      "before": "dom/a1f5c7fa035619973439ff51d8c5d8aa5f55feafeb08b46b5463d42d34fcfe99.json",
+      "after": "dom/332b53212a5fe0e11d68dfaf6728c61fe17217f1ec90f8734efc179c146d4fc6.json"
+    }
+  },
+  {
+    "id": "H03",
+    "sourceId": "chase-desktop-13",
+    "site": "chase",
+    "url": "https://www.chase.com/",
+    "requestedHomepage": "https://www.chase.com/",
+    "capture": "bd0644a71ad899d7eb91fbfcb3f0320c7101a1ff63544da0ae1e5e38edb1e68a",
+    "device": "desktop",
+    "category": "banking",
+    "language": "en",
+    "homepage": true,
+    "domSkewMs": 32.76336231249934,
+    "transition": "motion",
+    "context": "reading",
+    "beforeBlank": false,
+    "difference": {
+      "changedRatio": 0.23956298828125,
+      "maxDelta": 255,
+      "meanDelta": 48.04035949707031,
+      "nearIdentical": false
+    },
+    "dom": {
+      "before": "dom/332b53212a5fe0e11d68dfaf6728c61fe17217f1ec90f8734efc179c146d4fc6.json",
+      "after": "dom/e72864ad27c4d687b7e1287691559ea36786f8d672ca9c5aa9947383dc677791.json"
+    }
+  },
+  {
+    "id": "H04",
+    "sourceId": "hsbc-mobile-4",
+    "site": "hsbc",
+    "url": "https://www.hsbc.com.hk/",
+    "requestedHomepage": "https://www.hsbc.com.hk/",
+    "capture": "463846f7b4543b97ea66202ea83345dc6ebe8e19c2b9dbd199d201b6c1b67786",
+    "device": "mobile",
+    "category": "banking",
+    "language": "en",
+    "homepage": true,
+    "domSkewMs": 16.97587693749938,
+    "transition": "layout",
+    "context": "layout",
+    "beforeBlank": false,
+    "difference": {
+      "changedRatio": 0.265899658203125,
+      "maxDelta": 255,
+      "meanDelta": 32.13331604003906,
+      "nearIdentical": false
+    },
+    "dom": {
+      "before": "dom/cbf0d1a2d0bf4df098d4e3f2e0ddf73ed812709b7ffa45f0b0361db849e93e55.json",
+      "after": "dom/8945c93f86384cf8a1d004e68d4657f5ab77a671c95f7b19b245c743a193f8aa.json"
+    }
+  },
+  {
+    "id": "H05",
+    "sourceId": "apple-mobile-14",
+    "site": "apple",
+    "url": "https://www.apple.com/",
+    "requestedHomepage": "https://www.apple.com/",
+    "capture": "a7ddc68e6c65b340ea13502e4ff7b62db86edc91d9b8115d8b6ed6669de3e50d",
+    "device": "mobile",
+    "category": "consumer-electronics",
+    "language": "en",
+    "homepage": true,
+    "domSkewMs": 25.38152146875109,
+    "transition": "layout",
+    "context": "layout",
+    "beforeBlank": false,
+    "difference": {
+      "changedRatio": 0.2769775390625,
+      "maxDelta": 255,
+      "meanDelta": 28.610580444335938,
+      "nearIdentical": false
+    },
+    "dom": {
+      "before": "dom/4c99896782b0d4816e8285d6177b7d28bf88559aa3bbc708ad4ed82abb73b7c7.json",
+      "after": "dom/6ad421b048f8e221b7509bbc6e051b1d5cb2d8c50f8c7f8935638f7107358f85.json"
+    }
+  },
+  {
+    "id": "H06",
+    "sourceId": "mit-desktop-11",
+    "site": "mit",
+    "url": "https://www.mit.edu/",
+    "requestedHomepage": "https://www.mit.edu/",
+    "capture": "0b997273cecf434b38169efa85839e3c769a228638c962e73b65fa748341d66e",
+    "device": "desktop",
+    "category": "education",
+    "language": "en",
+    "homepage": true,
+    "domSkewMs": 21.085283203125073,
+    "transition": "motion",
+    "context": "reading",
+    "beforeBlank": false,
+    "difference": {
+      "changedRatio": 0.51007080078125,
+      "maxDelta": 104,
+      "meanDelta": 38.33927917480469,
+      "nearIdentical": false
+    },
+    "dom": {
+      "before": "dom/23acc0102118cf7ba29f6154fc900e9a56ff2c5114ce812c3a51633aa92896e6.json",
+      "after": "dom/4df5d3458788ffed42f5fcf5bceabe539b800c78927dcafb55cf9f2484c0570e.json"
+    }
+  },
+  {
+    "id": "H07",
+    "sourceId": "ntu-mobile-natural-13",
+    "site": "ntu",
+    "url": "https://www.ntu.edu.tw/",
+    "requestedHomepage": "https://www.ntu.edu.tw/",
+    "capture": "9e504ff9deecd13cf4f4ff58c8cd9a78441f251567d180d3deb239a2558d38aa",
+    "device": "mobile",
+    "category": "education",
+    "language": "zh-Hant",
+    "homepage": true,
+    "domSkewMs": 10.392744140623108,
+    "transition": "layout",
+    "context": "layout",
+    "beforeBlank": false,
+    "difference": {
+      "changedRatio": 0.454833984375,
+      "maxDelta": 255,
+      "meanDelta": 57.72724914550781,
+      "nearIdentical": false
+    },
+    "dom": {
+      "before": "dom/f702099bc9747dbaf44662a7562c394e49260b3267618be6baf77fdf7099921a.json",
+      "after": "dom/311e9426acdd0c11b5539c489e7f06afacfd3589f54022eab3fd8f5805e0517c.json"
+    }
+  },
+  {
+    "id": "H08",
+    "sourceId": "tsinghua-desktop-natural-11",
+    "site": "tsinghua",
+    "url": "https://www.tsinghua.edu.cn/",
+    "requestedHomepage": "https://www.tsinghua.edu.cn/",
+    "capture": "5040c5ded9a88e62ffc9bd89a2ad7935c3238e710eba10788b0dc1b8c56a419a",
+    "device": "desktop",
+    "category": "education",
+    "language": "zh-Hans",
+    "homepage": true,
+    "domSkewMs": 48.15741309374789,
+    "transition": "motion",
+    "context": "reading",
+    "beforeBlank": false,
+    "difference": {
+      "changedRatio": 0.842529296875,
+      "maxDelta": 235,
+      "meanDelta": 60.8162841796875,
+      "nearIdentical": false
+    },
+    "dom": {
+      "before": "dom/5de1595d4c1953a8b48b74a9d11c222940218cfe0df84e3f442972847a121c5c.json",
+      "after": "dom/12565afca13c09a6d2b3f2b4779fa43a447ba59456bee83a0e9a734bca1a2970.json"
+    }
+  },
+  {
+    "id": "H09",
+    "sourceId": "nasa-desktop-8",
+    "site": "nasa",
+    "url": "https://www.nasa.gov/",
+    "requestedHomepage": "https://www.nasa.gov/",
+    "capture": "acafc31f8a1645efb86af3be274f78fe69c1c966b027fe3e0a0a6deebb6b5f59",
+    "device": "desktop",
+    "category": "government-science",
+    "language": "en",
+    "homepage": true,
+    "domSkewMs": 48.39352150000013,
+    "transition": "motion",
+    "context": "reading",
+    "beforeBlank": false,
+    "difference": {
+      "changedRatio": 0.0883026123046875,
+      "maxDelta": 169,
+      "meanDelta": 6.7087554931640625,
+      "nearIdentical": false
+    },
+    "dom": {
+      "before": "dom/63400c7e13cc4974df2b458160cddb5885461efc94783dc3bb62979faadb2fe5.json",
+      "after": "dom/c46e8baeb872d6f78e7a24cf99e860188bbcbfff39d5e24d1b159ee6ba6cbd6c.json"
+    }
+  },
+  {
+    "id": "H10",
+    "sourceId": "europa-desktop-natural-9",
+    "site": "europa",
+    "url": "https://european-union.europa.eu/index_en",
+    "requestedHomepage": "https://european-union.europa.eu/",
+    "capture": "09f5cd47464d8077ce0498899545a8d26cc3f59b0754da43c57961899c84fd0f",
+    "device": "desktop",
+    "category": "government-services",
+    "language": "en",
+    "homepage": true,
+    "domSkewMs": 41.93338671874881,
+    "transition": "layout",
+    "context": "layout",
+    "beforeBlank": false,
+    "difference": {
+      "changedRatio": 0.6367950439453125,
+      "maxDelta": 255,
+      "meanDelta": 57.02943420410156,
+      "nearIdentical": false
+    },
+    "dom": {
+      "before": "dom/007974864783f22d140c2a40052bd72ad5298d9ea405def94ca126772f06c0cd.json",
+      "after": "dom/ed90e327db92aeae7f57392d8972588eb17643db1805db4a2eb7d472b2f193a5.json"
+    }
+  },
+  {
+    "id": "H11",
+    "sourceId": "govuk-mobile-natural-4",
+    "site": "govuk",
+    "url": "https://www.gov.uk/",
+    "requestedHomepage": "https://www.gov.uk/",
+    "capture": "e47eced6968a9f2bd48a156722984da10c9958ea8c15c344aa1d8fc99f12f67e",
+    "device": "mobile",
+    "category": "government-services",
+    "language": "en",
+    "homepage": true,
+    "domSkewMs": 5.593913078124842,
+    "transition": "layout",
+    "context": "layout",
+    "beforeBlank": false,
+    "difference": {
+      "changedRatio": 0.88238525390625,
+      "maxDelta": 255,
+      "meanDelta": 158.6222381591797,
+      "nearIdentical": false
+    },
+    "dom": {
+      "before": "dom/fae68a739ff7f0916f906e19e9de067cd955fc61593666804e340f7c021b2e23.json",
+      "after": "dom/4695ed053dc79cf0d8d262260418ba1a9d2fb59443c203694d2ebc99619388a8.json"
+    }
+  },
+  {
+    "id": "H12",
+    "sourceId": "archive-mobile-12",
+    "site": "archive",
+    "url": "https://archive.org/",
+    "requestedHomepage": "https://archive.org/",
+    "capture": "e226dab4ad2c867ec53e182700536b25cb8707b66440f40d5c5eb9bebb426566",
+    "device": "mobile",
+    "category": "library",
+    "language": "en",
+    "homepage": true,
+    "domSkewMs": 8.874376953124738,
+    "transition": "layout",
+    "context": "layout",
+    "beforeBlank": false,
+    "difference": {
+      "changedRatio": 0.1834869384765625,
+      "maxDelta": 252,
+      "meanDelta": 20.377029418945312,
+      "nearIdentical": false
+    },
+    "dom": {
+      "before": "dom/7e1ebb8ec2fda0f2c0f11164542ac63256c3b362e97e1611051c4278a4126b43.json",
+      "after": "dom/218269330d5c3698dce2b24f01198b0d7bbf5a8f9be5c6d8f571ad41e85a9a96.json"
+    }
+  },
+  {
+    "id": "H13",
+    "sourceId": "soundcloud-desktop-natural-3",
+    "site": "soundcloud",
+    "url": "https://soundcloud.com/",
+    "requestedHomepage": "https://soundcloud.com/",
+    "capture": "a1335401e446ea6f4e82ef91e94504385e68b318760d877ebe960d50801b21de",
+    "device": "desktop",
+    "category": "music",
+    "language": "en",
+    "homepage": true,
+    "domSkewMs": 42.98962892187501,
+    "transition": "layout",
+    "context": "layout",
+    "beforeBlank": false,
+    "difference": {
+      "changedRatio": 0.4578704833984375,
+      "maxDelta": 238,
+      "meanDelta": 50.39825439453125,
+      "nearIdentical": false
+    },
+    "dom": {
+      "before": "dom/4d22e77de05030a5cc0db9efd1f80dcdcbd8c5d62398338eb6421404d2ffed2e.json",
+      "after": "dom/0f6c41ab81395fc1afe95246e3da416a9de9b1a3d8e04cd20f7f693852286629.json"
+    }
+  },
+  {
+    "id": "H14",
+    "sourceId": "soundcloud-desktop-natural-5",
+    "site": "soundcloud",
+    "url": "https://soundcloud.com/",
+    "requestedHomepage": "https://soundcloud.com/",
+    "capture": "a1335401e446ea6f4e82ef91e94504385e68b318760d877ebe960d50801b21de",
+    "device": "desktop",
+    "category": "music",
+    "language": "en",
+    "homepage": true,
+    "domSkewMs": 22.886992187499345,
+    "transition": "motion",
+    "context": "banner",
+    "beforeBlank": false,
+    "difference": {
+      "changedRatio": 0.5527191162109375,
+      "maxDelta": 255,
+      "meanDelta": 40.6798095703125,
+      "nearIdentical": false
+    },
+    "dom": {
+      "before": "dom/82297fa36ad904f4a8fcb7f9f36829ae1719eb43a70d11db0ca8566bf6a4d758.json",
+      "after": "dom/76357c5a28587e327fcd2c0c8eec0e4eb5ae28be3822326f442ba6ac6a810816.json"
+    }
+  },
+  {
+    "id": "H15",
+    "sourceId": "bbc-mobile-natural-12",
+    "site": "bbc",
+    "url": "https://www.bbc.com/",
+    "requestedHomepage": "https://www.bbc.com/",
+    "capture": "79a51565be82c40f5dfb55d1745e891e11c050419906e85d2451158e389bd640",
+    "device": "mobile",
+    "category": "news",
+    "language": "en",
+    "homepage": true,
+    "domSkewMs": 9.72162501562525,
+    "transition": "steady",
+    "context": "overlay",
+    "beforeBlank": false,
+    "difference": {
+      "changedRatio": 0.7787017822265625,
+      "maxDelta": 255,
+      "meanDelta": 95.89854431152344,
+      "nearIdentical": false
+    },
+    "dom": {
+      "before": "dom/584c0f4b609e782e0c74b3cb38e72c71e298cb307724d3b48009d445cb7c3178.json",
+      "after": "dom/3411858c442980d62a2cb772ca7735a01eedf3bf3b5fb836cd85a6a99e77a1f5.json"
+    }
+  },
+  {
+    "id": "H16",
+    "sourceId": "dw-mobile-5",
+    "site": "dw",
+    "url": "https://www.dw.com/en/top-stories/s-9097",
+    "requestedHomepage": "https://www.dw.com/",
+    "capture": "f6f60ed24d539cc3d4f0727b9c8cbb4f8d5b0829436823f1f5a8376aa7a129c4",
+    "device": "mobile",
+    "category": "news",
+    "language": "en",
+    "homepage": true,
+    "domSkewMs": 47.03875684374907,
+    "transition": "layout",
+    "context": "layout",
+    "beforeBlank": false,
+    "difference": {
+      "changedRatio": 0.8547515869140625,
+      "maxDelta": 255,
+      "meanDelta": 106.53053283691406,
+      "nearIdentical": false
+    },
+    "dom": {
+      "before": "dom/50b1fabdd93e7c5006f4c587683034fc0afca89ee2438f95db1d310e545ca424.json",
+      "after": "dom/9008b1f57e0f2f4119f8bd28a19e5d07b0a0e21c4361f685cb1e3d2661b61b6f.json"
+    }
+  },
+  {
+    "id": "H17",
+    "sourceId": "guardian-mobile-natural-13",
+    "site": "guardian",
+    "url": "https://www.theguardian.com/europe",
+    "requestedHomepage": "https://www.theguardian.com/",
+    "capture": "e8465ba9705b8ee6eff8e45ae834ae27f0b4ddb2bd2d5040507301b26c7e4014",
+    "device": "mobile",
+    "category": "news",
+    "language": "en",
+    "homepage": true,
+    "domSkewMs": 36.532917953123615,
+    "transition": "steady",
+    "context": "overlay",
+    "beforeBlank": false,
+    "difference": {
+      "changedRatio": 0.1794586181640625,
+      "maxDelta": 254,
+      "meanDelta": 12.0186767578125,
+      "nearIdentical": false
+    },
+    "dom": {
+      "before": "dom/f7cfd446be695e44971edcfe82f8ee0ed21fb34ee000718155f8eb3a85775708.json",
+      "after": "dom/20b4a6eae88603dcf0b41da2269cef7bf000ee478d3f1f29eaa19d80660b86d1.json"
+    }
+  },
+  {
+    "id": "H18",
+    "sourceId": "independent-mobile-natural-13",
+    "site": "independent",
+    "url": "https://www.independent.co.uk/",
+    "requestedHomepage": "https://www.independent.co.uk/",
+    "capture": "3d9659d7ebfdef75908bcacecff8c3d30bb4c3018668a260c92867d77b7fcf99",
+    "device": "mobile",
+    "category": "news",
+    "language": "en",
+    "homepage": true,
+    "domSkewMs": 6.708307625000089,
+    "transition": "steady",
+    "context": "overlay",
+    "beforeBlank": false,
+    "difference": {
+      "changedRatio": 0.2759857177734375,
+      "maxDelta": 255,
+      "meanDelta": 24.416961669921875,
+      "nearIdentical": false
+    },
+    "dom": {
+      "before": "dom/48eeaf3eeb609a69bf4c71ae155086b1faba6e021470e1163c319ec67e690246.json",
+      "after": "dom/7bc68833baa4f1283e2f81443dda07a2c881312a44112a4681e5a46eb615666d.json"
+    }
+  },
+  {
+    "id": "H19",
+    "sourceId": "lefigaro-mobile-natural-12",
+    "site": "lefigaro",
+    "url": "https://www.lefigaro.fr/",
+    "requestedHomepage": "https://www.lefigaro.fr/",
+    "capture": "5b02abeb99a168d5c987245c90fbcff3aa1b8a768cd9da89a269b09ec3c0f59c",
+    "device": "mobile",
+    "category": "news",
+    "language": "fr",
+    "homepage": true,
+    "domSkewMs": 37.407496093750524,
+    "transition": "motion",
+    "context": "banner",
+    "beforeBlank": false,
+    "difference": {
+      "changedRatio": 0.1833953857421875,
+      "maxDelta": 107,
+      "meanDelta": 18.001785278320312,
+      "nearIdentical": false
+    },
+    "dom": {
+      "before": null,
+      "after": "dom/c58aeed6b6f2dfb7c594f256691d81eb2885885cd9dfe492f6f44ca530aa28df.json"
+    }
+  },
+  {
+    "id": "H20",
+    "sourceId": "spiegel-mobile-natural-4",
+    "site": "spiegel",
+    "url": "https://www.spiegel.de/",
+    "requestedHomepage": "https://www.spiegel.de/",
+    "capture": "1f23dfdba602f296128569e49d81fa58ff74dfafd674751e27a7ddca6a32dc2e",
+    "device": "mobile",
+    "category": "news",
+    "language": "de",
+    "homepage": true,
+    "domSkewMs": 47.18073731250024,
+    "transition": "steady",
+    "context": "banner",
+    "beforeBlank": false,
+    "difference": {
+      "changedRatio": 0.132843017578125,
+      "maxDelta": 251,
+      "meanDelta": 24.080856323242188,
+      "nearIdentical": false
+    },
+    "dom": {
+      "before": null,
+      "after": "dom/977e549db09dd13d00a260c19dd020fd1bf2b4b9461872c49f21f3ffb69cfb25.json"
+    }
+  },
+  {
+    "id": "H21",
+    "sourceId": "nhs-desktop-3",
+    "site": "nhs",
+    "url": "https://www.nhs.uk/",
+    "requestedHomepage": "https://www.nhs.uk/",
+    "capture": "a2ec93cf301d4bc19d4206700bfc317f993d061356ad8babe4162fc3727b148a",
+    "device": "desktop",
+    "category": "public-health",
+    "language": "en",
+    "homepage": true,
+    "domSkewMs": 15.343355468750815,
+    "transition": "layout",
+    "context": "layout",
+    "beforeBlank": false,
+    "difference": {
+      "changedRatio": 0.846832275390625,
+      "maxDelta": 255,
+      "meanDelta": 174.06243896484375,
+      "nearIdentical": false
+    },
+    "dom": {
+      "before": "dom/314e8b6328848da6ee0563ca7b24b240968b571fd1d8a5e1dcafbd402f52ea04.json",
+      "after": "dom/38328637441eb4ea5c54616d250c820a56351261a01cc3ae050a06479087dbb4.json"
+    }
+  },
+  {
+    "id": "H22",
+    "sourceId": "who-mobile-3",
+    "site": "who",
+    "url": "https://www.who.int/",
+    "requestedHomepage": "https://www.who.int/",
+    "capture": "a1c8043aa8eeac55f51150951f8d538a8aef4c5fa54a3b99106c92ea351c1da7",
+    "device": "mobile",
+    "category": "public-health",
+    "language": "en",
+    "homepage": true,
+    "domSkewMs": 8.015153328125962,
+    "transition": "motion",
+    "context": "reading",
+    "beforeBlank": false,
+    "difference": {
+      "changedRatio": 0.1718597412109375,
+      "maxDelta": 245,
+      "meanDelta": 24.919479370117188,
+      "nearIdentical": false
+    },
+    "dom": {
+      "before": "dom/0d50f204e00e56162dbdf6f8202a356f0101350af8b7541f0b962a72aecb1931.json",
+      "after": "dom/af85f8d0efd0cd07b062553415565c2f9eb818e2cb3e4d2b6c822142e69bd67b.json"
+    }
+  },
+  {
+    "id": "H23",
+    "sourceId": "npr-mobile-8",
+    "site": "npr",
+    "url": "https://www.npr.org/",
+    "requestedHomepage": "https://www.npr.org/",
+    "capture": "030295a0da621640456df34e444e42d18cf6603f5066ee33e08c651020c00b72",
+    "device": "mobile",
+    "category": "public-media",
+    "language": "en",
+    "homepage": true,
+    "domSkewMs": 46.5831797031251,
+    "transition": "steady",
+    "context": "reading",
+    "beforeBlank": false,
+    "difference": {
+      "changedRatio": 0.1466064453125,
+      "maxDelta": 255,
+      "meanDelta": 15.651535034179688,
+      "nearIdentical": false
+    },
+    "dom": {
+      "before": null,
+      "after": "dom/7463f33e0a5fa73eaecf367fc46d1c62114631fb6066f87f1aa6ed4add0eef2b.json"
+    }
+  },
+  {
+    "id": "H24",
+    "sourceId": "wikimedia-desktop-natural-1",
+    "site": "wikimedia",
+    "url": "https://www.wikimedia.org/",
+    "requestedHomepage": "https://www.wikimedia.org/",
+    "capture": "641bfeaf5c0c950f72f637d5edc75f5723140c2d43831b832327ef44c009b27b",
+    "device": "desktop",
+    "category": "reference",
+    "language": "en",
+    "homepage": true,
+    "domSkewMs": 22.498117187500156,
+    "transition": "initial",
+    "context": "reading",
+    "beforeBlank": true,
+    "difference": {
+      "changedRatio": 0.580902099609375,
+      "maxDelta": 213,
+      "meanDelta": 15.733123779296875,
+      "nearIdentical": false
+    },
+    "dom": {
+      "before": "dom/86ee349c2fe4e9074998fcf50d8a20b240076d4f443cd8a3c1079b95820ef8bb.json",
+      "after": "dom/1c272151961746abd109fc98d99f9d614bfaa7b0b06b0e9cb1209e5ee94c7b98.json"
+    }
+  },
+  {
+    "id": "H25",
+    "sourceId": "wikipedia-desktop-2",
+    "site": "wikipedia",
+    "url": "https://www.wikipedia.org/",
+    "requestedHomepage": "https://www.wikipedia.org/",
+    "capture": "4b45884ee1ff0f1a67dfce776c164991468cdab67507ecc9c0f6b22cd3aefb58",
+    "device": "desktop",
+    "category": "reference",
+    "language": "en",
+    "homepage": true,
+    "domSkewMs": 19.694814453124764,
+    "transition": "steady",
+    "context": "reading",
+    "beforeBlank": false,
+    "difference": {
+      "changedRatio": 0.05224609375,
+      "maxDelta": 167,
+      "meanDelta": 3.3088226318359375,
+      "nearIdentical": false
+    },
+    "dom": {
+      "before": "dom/6db6c2c040a6ce186517a0aefddada0b33baa81b1907e06573ad7fbe88962ca2.json",
+      "after": "dom/aba44a58c5cbf1c4922c8dfc77a392b3a28280bf8352a4f5df3a3fd75bf8eab3.json"
+    }
+  },
+  {
+    "id": "H26",
+    "sourceId": "target-mobile-natural-2",
+    "site": "target",
+    "url": "https://www.target.com/",
+    "requestedHomepage": "https://www.target.com/",
+    "capture": "89a12434a39bab3ffdb06bd96faec7c9d114c33d4c63cd4cf0443b176d97d32d",
+    "device": "mobile",
+    "category": "retail",
+    "language": "en",
+    "homepage": true,
+    "domSkewMs": 13.26055760937561,
+    "transition": "steady",
+    "context": "reading",
+    "beforeBlank": false,
+    "difference": {
+      "changedRatio": 0.715667724609375,
+      "maxDelta": 255,
+      "meanDelta": 144.0506134033203,
+      "nearIdentical": false
+    },
+    "dom": {
+      "before": "dom/1fc637245142e9e1d7f2dcfe4b0c6f2d83b2b4c2b765de92de123801b11b9047.json",
+      "after": "dom/8e09bc85e4d4e53837d0444b6d3a8fcd11788f9c6c8b0dbd25be2bc0924681fc.json"
+    }
+  },
+  {
+    "id": "H27",
+    "sourceId": "google-mobile-2",
+    "site": "google",
+    "url": "https://www.google.com/",
+    "requestedHomepage": "https://www.google.com/",
+    "capture": "557520b7eba0d40d03cc92bf4acaea0f287ca96707e6b7c663c33640a350d035",
+    "device": "mobile",
+    "category": "search",
+    "language": "fr",
+    "homepage": true,
+    "domSkewMs": 20.40221581249989,
+    "transition": "motion",
+    "context": "reading",
+    "beforeBlank": false,
+    "difference": {
+      "changedRatio": 0.324615478515625,
+      "maxDelta": 255,
+      "meanDelta": 36.43341064453125,
+      "nearIdentical": false
+    },
+    "dom": {
+      "before": "dom/53ff6fa6f022937547c47d2f4db591c496d235082b2e2d512a705c02be8494e9.json",
+      "after": "dom/9508a559afd110f8fc0ab8d8c6b63fe3fa96be0991ca9f683bcd9f533da809ea.json"
+    }
+  },
+  {
+    "id": "H28",
+    "sourceId": "google-desktop-7",
+    "site": "google",
+    "url": "https://www.google.com/",
+    "requestedHomepage": "https://www.google.com/",
+    "capture": "75473c81180ebd64e969172610d4dbc5a06f2ba6363318d3ce83ef3dacb07f3d",
+    "device": "desktop",
+    "category": "search",
+    "language": "fr",
+    "homepage": true,
+    "domSkewMs": 16.33593456250037,
+    "transition": "layout",
+    "context": "layout",
+    "beforeBlank": false,
+    "difference": {
+      "changedRatio": 0.0067138671875,
+      "maxDelta": 52,
+      "meanDelta": 0.2572479248046875,
+      "nearIdentical": false
+    },
+    "dom": {
+      "before": "dom/17dab5ba086ebe952438a39419158bc3b588b88515d3f6589640c5bb480260e9.json",
+      "after": "dom/ace011f86b55ebe0793a1b63d4725c10d35c93a4595166e94dc3a0a03ac99c67.json"
+    }
+  },
+  {
+    "id": "H29",
+    "sourceId": "mdn-desktop-5",
+    "site": "mdn",
+    "url": "https://developer.mozilla.org/en-US/",
+    "requestedHomepage": "https://developer.mozilla.org/",
+    "capture": "e28649d4b5e826c9518ea832502f14ecf6bf547344e80302d41f740346cceb63",
+    "device": "desktop",
+    "category": "technology",
+    "language": "en",
+    "homepage": true,
+    "domSkewMs": 28.71881445312465,
+    "transition": "layout",
+    "context": "layout",
+    "beforeBlank": false,
+    "difference": {
+      "changedRatio": 0.405303955078125,
+      "maxDelta": 255,
+      "meanDelta": 85.28590393066406,
+      "nearIdentical": false
+    },
+    "dom": {
+      "before": "dom/f68347458d4b991194c1bf9a2ffcdcf44beeea25931322fc86d8a02ae9a9548f.json",
+      "after": "dom/77714bcd9391b07915ac7a52ed9d06f9a36b53a1369680591e3f3cb377a5021c.json"
+    }
+  },
+  {
+    "id": "H30",
+    "sourceId": "mozilla-mobile-6",
+    "site": "mozilla",
+    "url": "https://www.mozilla.org/",
+    "requestedHomepage": "https://www.mozilla.org/",
+    "capture": "033f486d45d8652c03eee9ed1902503acc07fb7ea0e149169735e260a4aec3f5",
+    "device": "mobile",
+    "category": "technology",
+    "language": "en",
+    "homepage": true,
+    "domSkewMs": 19.922577156249645,
+    "transition": "layout",
+    "context": "layout",
+    "beforeBlank": false,
+    "difference": {
+      "changedRatio": 0.105377197265625,
+      "maxDelta": 255,
+      "meanDelta": 11.977645874023438,
+      "nearIdentical": false
+    },
+    "dom": {
+      "before": "dom/216ec912669f713cded94fe28fe6cbe0c440f17b7ff0dc04cc2d98091717ec22.json",
+      "after": "dom/b7a2b6a18285bfe44ef84ba4bdf36d143649cf9ebd431566d80a06ff66289d4d.json"
+    }
+  },
+  {
+    "id": "H31",
+    "sourceId": "python-desktop-4",
+    "site": "python",
+    "url": "https://www.python.org/",
+    "requestedHomepage": "https://www.python.org/",
+    "capture": "2f64337ac300c2096803a8e2a8e3bd382520f1083810e9d88e8ca4a4c6b40261",
+    "device": "desktop",
+    "category": "technology",
+    "language": "en",
+    "homepage": true,
+    "domSkewMs": 15.595360343750144,
+    "transition": "layout",
+    "context": "layout",
+    "beforeBlank": false,
+    "difference": {
+      "changedRatio": 0.60162353515625,
+      "maxDelta": 249,
+      "meanDelta": 106.91065979003906,
+      "nearIdentical": false
+    },
+    "dom": {
+      "before": "dom/e981c9acb4ec3b6f1c794f6dff904134b4a97ae75598f337993fbf591681b7c5.json",
+      "after": "dom/0bebf63aef5c3cf7b27ac4a58772ec0a29aa99fefa974e8160c7ac245e1bb58c.json"
+    }
+  },
+  {
+    "id": "H32",
+    "sourceId": "svelte-desktop-4",
+    "site": "svelte",
+    "url": "https://svelte.dev/",
+    "requestedHomepage": "https://svelte.dev/",
+    "capture": "10ec1e35d7f652927f71b72f326cd1d8528b729f4ea12ea47201e918950ce7ba",
+    "device": "desktop",
+    "category": "technology",
+    "language": "en",
+    "homepage": true,
+    "domSkewMs": 30.634580078125055,
+    "transition": "motion",
+    "context": "reading",
+    "beforeBlank": false,
+    "difference": {
+      "changedRatio": 0.0904541015625,
+      "maxDelta": 222,
+      "meanDelta": 14.281387329101562,
+      "nearIdentical": false
+    },
+    "dom": {
+      "before": "dom/931c7fafb8f546a9a16a1c0d425c7b40b4fc02a4fa0b91bbb0440d7bd3a55290.json",
+      "after": "dom/554725ced384cdb1a23952efa16064aa2a8321ef21fcc5d6893746e03479f3e4.json"
+    }
+  },
+  {
+    "id": "H33",
+    "sourceId": "vercel-mobile-9",
+    "site": "vercel",
+    "url": "https://vercel.com/",
+    "requestedHomepage": "https://vercel.com/",
+    "capture": "ba180d1251a8ad8ec2078afe85c9cebfb22dd9e77efb2aa6a5e28dae085486ba",
+    "device": "mobile",
+    "category": "technology",
+    "language": "en",
+    "homepage": true,
+    "domSkewMs": 41.92941017187513,
+    "transition": "motion",
+    "context": "reading",
+    "beforeBlank": false,
+    "difference": {
+      "changedRatio": 0.01177978515625,
+      "maxDelta": 240,
+      "meanDelta": 1.243499755859375,
+      "nearIdentical": false
+    },
+    "dom": {
+      "before": "dom/30b6e0a52c92051ffe54eecfca1d5ef453931e89c37f6c430bbb504880cf82a5.json",
+      "after": "dom/cece3545b480466a18a7f2b2628c994b666eef1268e90ee54fea54cd671fb013.json"
+    }
+  },
+  {
+    "id": "H34",
+    "sourceId": "w3-mobile-2",
+    "site": "w3",
+    "url": "https://www.w3.org/",
+    "requestedHomepage": "https://www.w3.org/",
+    "capture": "c346a0b83f281e34d58281de8d00452ca91e97c520035cd225f317f0975eb3f1",
+    "device": "mobile",
+    "category": "technology",
+    "language": "en",
+    "homepage": true,
+    "domSkewMs": 4.682421874999818,
+    "transition": "layout",
+    "context": "layout",
+    "beforeBlank": false,
+    "difference": {
+      "changedRatio": 0.21014404296875,
+      "maxDelta": 255,
+      "meanDelta": 16.84979248046875,
+      "nearIdentical": false
+    },
+    "dom": {
+      "before": "dom/3569f6c47ce1b8ddfaf770f01d86480cdcfaad7c80417e337cefe8aa274ac9c3.json",
+      "after": "dom/9c1b6ac5312ce6852dc8235f800202c62580ac95bb0b4db439879e07688f9e12.json"
+    }
+  },
+  {
+    "id": "H35",
+    "sourceId": "airbnb-mobile-6",
+    "site": "airbnb",
+    "url": "https://www.airbnb.com/",
+    "requestedHomepage": "https://www.airbnb.com/",
+    "capture": "bc9ab11ff022f5779f5f05dcbdb92b0c6d91490c8361b794ddcbd8522cef590f",
+    "device": "mobile",
+    "category": "travel",
+    "language": "en",
+    "homepage": true,
+    "domSkewMs": 9.881611328124563,
+    "transition": "motion",
+    "context": "reading",
+    "beforeBlank": false,
+    "difference": {
+      "changedRatio": 0.2395172119140625,
+      "maxDelta": 233,
+      "meanDelta": 20.986053466796875,
+      "nearIdentical": false
+    },
+    "dom": {
+      "before": "dom/222d9fa0ec2485d466455b0ef55846c7901c8a883fc2549918599247c3a1eddb.json",
+      "after": "dom/7207c3461ae3189338c9a956bacc73a16ebf10ec88e47b55bbc68c33f02e10bb.json"
+    }
+  },
+  {
+    "id": "H36",
+    "sourceId": "japantravel-desktop-natural-10",
+    "site": "japantravel",
+    "url": "https://www.japan.travel/fr/fr/",
+    "requestedHomepage": "https://www.japan.travel/",
+    "capture": "72983441b4ff299b13df396a7a065299e70348cedd6c72fc9a34fca76706fd51",
+    "device": "desktop",
+    "category": "travel",
+    "language": "fr",
+    "homepage": true,
+    "domSkewMs": 44.40185742187896,
+    "transition": "motion",
+    "context": "banner",
+    "beforeBlank": false,
+    "difference": {
+      "changedRatio": 0.6379547119140625,
+      "maxDelta": 137,
+      "meanDelta": 46.954345703125,
+      "nearIdentical": false
+    },
+    "dom": {
+      "before": null,
+      "after": "dom/abf8faf780fcf71215d17dad8fbccbb85f3d2d7a6cff1fcaa180e259ff4dc020.json"
+    }
+  },
+  {
+    "id": "H37",
+    "sourceId": "japantravel-desktop-natural-4",
+    "site": "japantravel",
+    "url": "https://www.japan.travel/fr/fr/",
+    "requestedHomepage": "https://www.japan.travel/",
+    "capture": "72983441b4ff299b13df396a7a065299e70348cedd6c72fc9a34fca76706fd51",
+    "device": "desktop",
+    "category": "travel",
+    "language": "fr",
+    "homepage": true,
+    "domSkewMs": 44.18617479687509,
+    "transition": "steady",
+    "context": "reading",
+    "beforeBlank": false,
+    "difference": {
+      "changedRatio": 0.6788177490234375,
+      "maxDelta": 255,
+      "meanDelta": 69.31941223144531,
+      "nearIdentical": false
+    },
+    "dom": {
+      "before": "dom/8318143ff04e4da01ba9343ad18c80c192fd7ce534bba90fa723ff3c434ee47b.json",
+      "after": "dom/a6f9fd6a8c8e4c593efedd797ea237031454412bfd2c1ce21de4df73e592a7f4.json"
+    }
+  },
+  {
+    "id": "H38",
+    "sourceId": "bilibili-mobile-13",
+    "site": "bilibili",
+    "url": "https://www.bilibili.com/",
+    "requestedHomepage": "https://www.bilibili.com/",
+    "capture": "59f887e8d63f09a0f5d1d9608cbddb9df79207149f6d251883f8a9cbe86a93ec",
+    "device": "mobile",
+    "category": "video-community",
+    "language": "zh-Hans",
+    "homepage": true,
+    "domSkewMs": 15.927263671876062,
+    "transition": "motion",
+    "context": "reading",
+    "beforeBlank": false,
+    "difference": {
+      "changedRatio": 0.0211029052734375,
+      "maxDelta": 201,
+      "meanDelta": 4.0116119384765625,
+      "nearIdentical": false
+    },
+    "dom": {
+      "before": "dom/6d8e6ea38bf37c979c3f8a2e2b3e97a7ae09cb2c582153c73fd3f74c8259b1af.json",
+      "after": "dom/ee2930d51161012f0c1692f7bd2b01aeed7190d6c5564824e7e5d233e6ad29e1.json"
+    }
+  },
+  {
+    "id": "H39",
+    "sourceId": "cwb-mobile-11",
+    "site": "cwb",
+    "url": "https://www.cwa.gov.tw/V8/C/",
+    "requestedHomepage": "https://www.cwa.gov.tw/",
+    "capture": "f1a64f576c5ea1bcfc762be426c1d9f0e478d78f49b0991f272e22f173fd3c1f",
+    "device": "mobile",
+    "category": "weather",
+    "language": "zh-Hant",
+    "homepage": true,
+    "domSkewMs": 41.78619726562465,
+    "transition": "layout",
+    "context": "layout",
+    "beforeBlank": false,
+    "difference": {
+      "changedRatio": 0.52825927734375,
+      "maxDelta": 244,
+      "meanDelta": 45.0771484375,
+      "nearIdentical": false
+    },
+    "dom": {
+      "before": "dom/a25024ee3f5f55fd5a62c3bb6b91b8c7f4e13527a08e5551affe2e4c6001f861.json",
+      "after": "dom/c34846a7df30e5bb9d1ddda0b0d01147f5aab65138da253b12138e4f5ce36710.json"
+    }
+  },
+  {
+    "id": "H40",
+    "sourceId": "metoffice-mobile-4",
+    "site": "metoffice",
+    "url": "https://www.metoffice.gov.uk/",
+    "requestedHomepage": "https://www.metoffice.gov.uk/",
+    "capture": "e25968c8411e462d4faf4a88fef672e1a39d910dc4923c4e9c64e7ae3ae2440c",
+    "device": "mobile",
+    "category": "weather",
+    "language": "en",
+    "homepage": true,
+    "domSkewMs": 11.86828612499994,
+    "transition": "layout",
+    "context": "layout",
+    "beforeBlank": false,
+    "difference": {
+      "changedRatio": 0.347320556640625,
+      "maxDelta": 229,
+      "meanDelta": 46.6976318359375,
+      "nearIdentical": false
+    },
+    "dom": {
+      "before": "dom/e9b8066896774ba5174849b4254d25dbed083c1b46e8ea12d6b8ebd81169cd77.json",
+      "after": "dom/a870147f15a13bd57c1f67d4bbcaa3b9711e88fd649a1553de40565abf6c5911.json"
+    }
+  }
+]
