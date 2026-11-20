@@ -1,5 +1,5 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { arbiterSchemaVersion, timestampMs, type ArbiterChoice } from "@peek/contracts";
 import {
   cassetteKey,
@@ -11,7 +11,7 @@ import {
   ruleChoice,
   writeCassette,
 } from "@peek/arbiter-jev";
-import { loadCorpus, type Sample } from "./corpus.ts";
+import { corpusRoot, loadCorpus, type Sample } from "./corpus.ts";
 import { scorePredictions, type Prediction } from "./score.ts";
 export type EvaluationMode = "offline" | "live" | "replay";
 export const defaultThresholds = {
@@ -64,7 +64,9 @@ interface Options {
   thresholds?: typeof defaultThresholds;
 }
 export async function evaluate(options: Options, request = requestChoice) {
-  const rows = await loadCorpus(options.annotations, options.root),
+  const bundled = options.root === undefined;
+  const annotations = options.annotations ?? (bundled ? join(corpusRoot, "annotations.jsonl") : undefined);
+  const rows = await loadCorpus(annotations, options.root),
     ready = readiness(rows),
     thresholds = options.thresholds ?? defaultThresholds;
   if (!Number.isInteger(options.concurrency) || options.concurrency < 1 || options.concurrency > 3)
@@ -91,10 +93,21 @@ export async function evaluate(options: Options, request = requestChoice) {
   try {
     const apiKey = process.env.JEV_API_KEY;
     if (options.mode === "live" && !apiKey) throw Error("Set JEV_API_KEY for live calibration.");
-    if (options.mode === "replay" && !options.cassettes)
-      throw Error("Replay requires --cassettes DIRECTORY.");
+    if (options.mode === "replay" && !bundled && !options.cassettes)
+      throw Error("Replay of a custom corpus requires --cassettes DIRECTORY.");
     let cursor = 0;
-    const recordDirectory = options.cassettes ?? join(options.destination, "cassettes");
+    const recordDirectory =
+      options.cassettes ?? join(options.mode === "replay" ? corpusRoot : options.destination, "cassettes");
+    if (options.mode === "live") {
+      await mkdir(dirname(recordDirectory), { recursive: true });
+      try {
+        await mkdir(recordDirectory);
+      } catch (error) {
+        if (error instanceof Error && "code" in error && error.code === "EEXIST")
+          throw Error("Live calibration requires a new cassette directory.");
+        throw error;
+      }
+    }
     let replayTimings: Record<string, number> = {};
     if (options.mode === "replay")
       replayTimings = JSON.parse(await readFile(join(recordDirectory, "latencies.json"), "utf8"));
@@ -149,7 +162,6 @@ export async function evaluate(options: Options, request = requestChoice) {
       Array.from({ length: options.mode === "offline" ? 1 : options.concurrency }, () => worker()),
     );
     if (options.mode === "live" && requests.length) {
-      await mkdir(recordDirectory, { recursive: true });
       await writeFile(
         join(recordDirectory, "latencies.json"),
         JSON.stringify(Object.fromEntries(requests.map((r) => [r.id + ":" + r.key, r.latencyMs])), null, 2) +
@@ -167,7 +179,7 @@ export async function evaluate(options: Options, request = requestChoice) {
         : options.mode === "offline"
           ? "offline-complete"
           : options.mode === "replay"
-            ? "replay-complete"
+            ? assessment!.status === "pass" ? "replay-complete" : "replay-failed"
             : assessment!.status;
     return save({ ...info, status, onlineRequests, metrics, assessment, predictions, requests });
   } catch (error) {

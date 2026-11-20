@@ -169,13 +169,23 @@ test("AUDIT-EVAL3 live orchestration respects its concurrency limit and records 
     assert.ok(peak <= 3 && peak > 1);
     assert.equal(result.onlineRequests, rows.length);
     assert.equal(result.status, "pass");
+    const cassettes = join(dir, "live", "cassettes");
+    const reused = (await evaluate(
+      { annotations: file, destination: join(dir, "retry"), mode: "live", concurrency: 3, cassettes },
+      () => {
+        throw Error("An existing recording must be rejected before any live calls");
+      },
+    )) as { status: string; onlineRequests: number; error: string };
+    assert.equal(reused.status, "incomplete");
+    assert.equal(reused.onlineRequests, 0);
+    assert.match(reused.error, /new cassette directory/u);
     const replay = (await evaluate(
       {
         annotations: file,
         destination: join(dir, "replay"),
         mode: "replay",
         concurrency: 3,
-        cassettes: join(dir, "live", "cassettes"),
+        cassettes,
       },
       () => {
         throw Error("Replay must not call provider");
@@ -186,6 +196,34 @@ test("AUDIT-EVAL3 live orchestration respects its concurrency limit and records 
   } finally {
     if (previous === undefined) delete process.env.JEV_API_KEY;
     else process.env.JEV_API_KEY = previous;
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("AUDIT-EVAL4 bundled replay checks all seven gates without contacting the provider", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "peek-golden-replay-"));
+  try {
+    for (const [status, tokenLimit, exitCode] of [
+      ["replay-complete", undefined, 0],
+      ["replay-failed", "1", 1],
+    ] as const) {
+      const destination = join(dir, status);
+      const child = await promisify(execFile)(
+        process.execPath,
+        ["--import", "tsx", "verification/golden-eval/eval.ts", "--mode", "replay", "--out", destination],
+        { env: { ...process.env, JEV_API_KEY: "", PEEK_JEV_MAX_PAGE_TOKENS: tokenLimit, PEEK_JEV_P95_MS: undefined } },
+      ).then(() => 0, (error: { code: number }) => error.code);
+      const record = JSON.parse(await readFile(join(destination, "calibration.json"), "utf8"));
+      assert.equal(record.status, status);
+      assert.equal(child, exitCode);
+      assert.equal(record.reviewed, 40);
+      assert.equal(record.onlineRequests, 0);
+      assert.equal(record.acceptanceEligible, false);
+      assert.equal(Object.keys(record.assessment.checks).length, 7);
+      assert.equal(record.assessment.checks.tokens, exitCode === 0);
+      assert.equal(record.assessment.status, exitCode === 0 ? "pass" : "fail");
+    }
+  } finally {
     await rm(dir, { recursive: true, force: true });
   }
 });

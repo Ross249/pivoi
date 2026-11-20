@@ -59,7 +59,7 @@
     "verify:lean": "Lake builds MetricsInvariants.lean",
     "verify:fixtures": "Chromium F01–F12 (including portrait filmstrip geometry), strict Jev and full audit replay, timeout fault, CLI exit-2 budget gate and CLI diff through the built CLI",
     "verify:report-ui": "Playwright property fuzzing of the generated report",
-    "verify:jev-eval": "Evaluate reviewed geometry: --mode offline for rule diagnostics, live for provider acceptance, replay for recorded provider responses; --concurrency 1..3.",
+    "verify:jev-eval": "Evaluate bundled human geometry: --mode offline for rule diagnostics, live for provider acceptance, replay for a network-free seven-gate check of recorded provider responses; --concurrency 1..3.",
     "verify:full": "Run the offline gates and write artifacts/verify/<id>/verification-manifest.json",
     "verify:sum": "Compare ONNX UI-condition inference against the upstream PyTorch output for a fixed tensor",
     "review:golden": "Serve the review sheet on loopback. Use --bundle for a self-contained offline HTML file.",
@@ -108,6 +108,8 @@
   ],
   "calibration": {
     "source": "verification/golden-eval/dataset.jsonl",
+    "annotations": "verification/golden-eval/annotations.jsonl",
+    "replayCassettes": "verification/golden-eval/cassettes",
     "minSamples": 30,
     "maxSamples": 50,
     "top1AgreementMin": 0.82,

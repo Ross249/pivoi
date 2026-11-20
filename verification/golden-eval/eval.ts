@@ -28,10 +28,16 @@ const result = (await evaluate({
   ...(values.dataset ? { annotations: values.dataset } : {}),
   ...(values.corpus ? { root: values.corpus } : {}),
   ...(values.cassettes ? { cassettes: values.cassettes } : {}),
-})) as { status: string; metrics?: unknown; reviewed: number; samples: number };
+})) as { status: string; metrics?: unknown; assessment?: unknown; reviewed: number; samples: number };
 process.stdout.write(
   JSON.stringify(
-    { status: result.status, reviewed: result.reviewed, samples: result.samples, metrics: result.metrics },
+    {
+      status: result.status,
+      reviewed: result.reviewed,
+      samples: result.samples,
+      metrics: result.metrics,
+      assessment: result.assessment,
+    },
     null,
     2,
   ) +

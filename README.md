@@ -102,11 +102,13 @@ node peek.mjs review --bundle --out ~/Downloads/peek-review.html
 `peek-review/4` 保存正規化輪廓、截圖雜湊、視線起終點、是否看過差異圖、用時及備註，不包含模型候選或預測。幾何採 even-odd 填色規則，允許自交筆畫。完成後補寫備註保留完成狀態；幾何變更會退回草稿。進度按題目與審核者保存；受限瀏覽器仍可留在本頁匯出。使用 `--annotations FILE` 可續標，同一題已完成的較新答案優先於舊草稿。舊版「沒有明顯變化」語義不明確，因此不自動轉換舊版匯出；先前檔案保留作歷史資料。
 
 ```bash
-pnpm review:synthesize --annotations ~/Downloads/peek-painted.jsonl --out ./painted-ground-truth
-pnpm verify:jev-eval --mode offline --dataset ~/Downloads/peek-painted.jsonl --out ./offline-eval
-pnpm verify:jev-eval --mode live --dataset ~/Downloads/peek-painted.jsonl --concurrency 3 --out ./live-eval
-pnpm verify:jev-eval --mode replay --dataset ~/Downloads/peek-painted.jsonl --cassettes ./live-eval/cassettes --out ./replay-eval
+pnpm review:synthesize --annotations verification/golden-eval/annotations.jsonl --out ./painted-ground-truth
+pnpm verify:jev-eval --mode offline
+pnpm verify:jev-eval --mode live --concurrency 3
+pnpm verify:jev-eval --mode replay
 ```
+
+預設評估讀取 repo 內的 `verification/golden-eval/annotations.jsonl`，與待審題目分開保存。重播預設使用同目錄的 `cassettes/`，任一門檻不過即非零退出。用 `--dataset FILE` 換人工答案；若換 `--corpus DIRECTORY`，重播時也要指定 `--cassettes DIRECTORY`。線上評估一律重新呼叫 API，錄到新的目錄，不覆寫舊錄製。
 
 DOM 合成會列出每個圈選的節點、重疊比例及來源，保留多個元素、部分重疊、未匹配與過期狀態。跨域 iframe 只能對應實際取得的外層節點，不推測內部 DOM。原始 JSONL 與合成結果分開保存；重複輸出到非空目錄會提示選新目錄。自訂題庫加上 `--corpus DIRECTORY`。
 
@@ -116,7 +118,7 @@ DOM 合成會列出每個圈選的節點、重疊比例及來源，保留多個�
 
 離線模式不需要 API key，提供規則基線與候選覆蓋診斷，不能充當 Jev 驗收。線上模式最多 3 個並發請求，留存原始 provider cassettes、狀態雜湊與延遲；重播不呼叫網路，也不視為新的線上實測。`peek-jev/4` 將前幀是否空白、像素變化等級、區域變化、位移、遮罩與場景分類整理為精簡文字狀態，透過 `choice`（視線落點）與 `noul`（視線劫持程度）一次完成判定。數值 0、0.25、0.5、0.75、1 是明示的量化等級，不是原始像素百分比。F01–F08 cassettes 隨契約重新錄製。
 
-40 題真實首頁自由圈選標註已完成線上驗收（Top-1 一致率 92.5%、劫持召回率 100%、劫持精準率 85.7%、誤報率 3.03%、10-bin ECE 0.0784、每 15 幀推估 14,820 tokens、p95 延遲 1,080 ms，7/7 門檻通過）；留一校準溫度 `0.65` 已設為 CLI 預設值，可透過 `PEEK_JEV_TEMPERATURE` 覆寫。
+入庫的歷史驗收錄製來自 2026-11-20 15:19 的 40 題重跑，可離線重現 7/7：Top-1 92.5%、劫持召回率 100%、精準率 85.7%、誤報率 3.03%、10-bin ECE 0.0941、每 15 幀推估 14,820 tokens、p95 延遲 1,188 ms。CLI 預設校準溫度為 `0.65`，可透過 `PEEK_JEV_TEMPERATURE` 覆寫。
 
 ### 從採集報告建置題庫
 
