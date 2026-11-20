@@ -1,0 +1,199 @@
+import assert from "node:assert/strict";
+import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import sharp from "sharp";
+import {
+  arbiterChoiceSchema, captureBundleSchema, count, failure, frameSchema, saliencyFrameSchema, score,
+  success, timestampMs, type ArbiterPort, type CapturePort, type Clock, type MathPort, type SaliencyPort,
+} from "@peek/contracts";
+import { parseArguments } from "./src/args.ts";
+import { main } from "./src/index.ts";
+
+test("CLI-1 parseArguments handles valid commands and rejects conflicting or malformed flags", () => {
+  assert.deepEqual(parseArguments([]), { kind: "help" });
+  assert.deepEqual(parseArguments(["--help"]), { kind: "help" });
+  assert.deepEqual(parseArguments(["--version"]), { kind: "version" });
+  assert.deepEqual(parseArguments(["diff", "a.json", "b.json"]), { kind: "diff", baseline: "a.json", current: "b.json" });
+  assert.deepEqual(parseArguments(["self-verify", "--suite", "full", "--out", "./out"]), {
+    kind: "self-verify", suite: "full", directory: "./out",
+  });
+
+  const shorthand = parseArguments(["https://example.test/", "--viewport=1280x720", "--throttle", "4g",
+    "--offline-jev", "--saliency", "heuristic", "--no-open", "--max-pcls", "0.08", "--max-hijacks", "0"]);
+  assert.equal(shorthand.kind, "run");
+  if (shorthand.kind === "run") {
+    assert.equal(shorthand.options.capture.viewport.width, 1280);
+    assert.equal(shorthand.options.capture.throttle, "4g");
+    assert.equal(shorthand.options.mode, "offline");
+    assert.equal(shorthand.options.open, false);
+    assert.equal(shorthand.options.budgets.pCLS, 0.08);
+    assert.equal(shorthand.options.budgets.hijackCount, 0);
+  }
+
+  for (const invalid of [
+    ["unknown"],
+    ["run"],
+    ["run", "https://example.test/", "--viewport", "bad"],
+    ["run", "https://example.test/", "--offline-jev", "--jev-mode", "live"],
+    ["run", "https://example.test/", "--open", "--no-open"],
+    ["run", "https://example.test/", "--record"],
+    ["run", "https://example.test/", "--saliency", "heuristic", "--model", "sum.onnx"],
+    ["run", "https://example.test/", "--max-hijacks", "1.5"],
+    ["run", "https://example.test/", "--out", "a", "--out", "b"],
+    ["diff", "only-one.json"],
+    ["self-verify", "--suite", "invalid"],
+    ["review", "--port", "99999"],
+  ]) {
+    assert.throws(() => parseArguments(invalid), invalid.join(" "));
+  }
+});
+
+async function makeMockPorts(metricsOverrides: Partial<{
+  pCLS: number;
+  TTFA: number | null;
+  hijackCount: number;
+  churn: number;
+  failCapture: boolean;
+}> = {}) {
+  const png = (await sharp({ create: { width: 320, height: 200, channels: 3, background: "#ffffff" } }).png().toBuffer()).toString("base64");
+  const frame = frameSchema.parse({ id: 1, timestampMs: 100, png, dom: null, staleDom: true });
+  const clock: Clock = { now: () => timestampMs(100), after: () => () => {} };
+  const capture: CapturePort = {
+    async capture(options, _signal, notify) {
+      if (metricsOverrides.failCapture) return failure("TARGET_GONE", "Renderer crashed");
+      notify({ action: "frame", frame });
+      notify({ action: "drain" });
+      return success(captureBundleSchema.parse({
+        url: options.url, viewport: options.viewport, frames: [frame], events: [],
+        ttiMs: 100, durationMs: 100, endedBy: "QUIET", degradations: [],
+      }));
+    },
+  };
+  const saliency: SaliencyPort = {
+    async analyze(bundle) {
+      return success({
+        model: "heuristic", degradations: [],
+        frames: bundle.frames.map(item => saliencyFrameSchema.parse({
+          frameId: item.id, map: { columns: 1, rows: 1, values: [1] },
+          motionPeak: 0, staticPeak: 0, change: 0, motionPoint: null, entropy: 0, anomalies: [],
+        })),
+      });
+    },
+  };
+  const arbiter: ArbiterPort = {
+    modelId: "jev-test",
+    async choose() {
+      return success({
+        source: "rule", degradations: [],
+        choice: arbiterChoiceSchema.parse({
+          index: null, confidence: 1, probabilities: [1], attribution: "NORMAL", tokens: null,
+        }),
+      });
+    },
+  };
+  const hijackCount = metricsOverrides.hijackCount ?? 0;
+  const pCLS = metricsOverrides.pCLS ?? 0;
+  const TTFA = metricsOverrides.TTFA === undefined ? 100 : metricsOverrides.TTFA;
+  const churn = metricsOverrides.churn ?? 1;
+  const math: MathPort = {
+    qualityFlags: () => [],
+    ground: () => [],
+    measure: bundle => ({
+      metrics: {
+        pCLS: score(pCLS), rawCLS: score(pCLS), TTFA: TTFA === null ? null : timestampMs(TTFA),
+        AHI: 0 as never, churn: score(churn), closedLoopDistance: 0 as never,
+        hijackCount: count(hijackCount), focalDeadGazeMs: timestampMs(0), focalDeadGazeSelector: null,
+        entropy: bundle.frames.map(item => ({ frameId: item.id, timestampMs: item.timestampMs, bits: score(0) })),
+      },
+      shifts: [],
+      hijacks: Array.from({ length: hijackCount }, () => ({
+        timestampMs: timestampMs(100), frameId: frame.id, selector: null, category: "CLS_HIJACK" as const, distance: 100 as never,
+      })),
+      anomalies: [],
+      degradations: [],
+    }),
+  };
+  return { clock, capture, saliency, arbiter, math };
+}
+
+test("CLI-2 main enforces metric budgets with exit code 2 while still writing full report artifacts", async () => {
+  const root = await mkdtemp(join(tmpdir(), "peek-cli-"));
+  try {
+    const run = async (args: string[], overrides?: Parameters<typeof makeMockPorts>[0]) => {
+      let stdout = "", stderr = "";
+      const ports = await makeMockPorts(overrides);
+      const code = await main(args, {
+        version: "0.2.0",
+        directory: () => join(root, "default"),
+        ports: () => ports,
+        stdout: v => { stdout += v; },
+        stderr: v => { stderr += v; },
+        open: async () => success(true),
+        review: async () => 0,
+        verify: async () => 0,
+      });
+      return { code, stdout, stderr };
+    };
+
+    const okDir = join(root, "ok");
+    const passed = await run(["run", "https://example.test/", "--saliency", "heuristic", "--no-open",
+      "--max-pcls", "0.08", "--max-ttfa", "400", "--max-hijacks", "0", "--max-churn", "1.15", "--out", okDir]);
+    assert.equal(passed.code, 0, passed.stderr);
+    assert.ok((await stat(join(okDir, "report.json"))).size > 0);
+
+    const overPclsDir = join(root, "over-pcls");
+    const overPcls = await run(["run", "https://example.test/", "--saliency", "heuristic", "--no-open",
+      "--max-pcls", "0.05", "--out", overPclsDir], { pCLS: 0.12 });
+    assert.equal(overPcls.code, 2);
+    assert.match(overPcls.stderr, /Budget exceeded/u);
+    assert.ok((await stat(join(overPclsDir, "report.html"))).size > 0);
+    assert.ok((await stat(join(overPclsDir, "scanpath-filmstrip.png"))).size > 0);
+
+    const nullTtfaDir = join(root, "null-ttfa");
+    const nullTtfa = await run(["run", "https://example.test/", "--saliency", "heuristic", "--no-open",
+      "--max-ttfa", "400", "--out", nullTtfaDir], { TTFA: null });
+    assert.equal(nullTtfa.code, 2, "Unobserved TTFA must fail --max-ttfa with exit code 2.");
+    assert.match(nullTtfa.stderr, /TTFA unobserved/u);
+
+    const diffed = await run(["diff", join(okDir, "report.json"), join(overPclsDir, "report.json")]);
+    assert.equal(diffed.code, 0, diffed.stderr);
+    const delta = JSON.parse(diffed.stdout);
+    assert.ok(Math.abs(delta.pCLS.delta - 0.12) < 1e-9);
+    assert.equal(delta.TTFA.delta, 0);
+
+    const nullDiff = await run(["diff", join(okDir, "report.json"), join(nullTtfaDir, "report.json")]);
+    assert.equal(nullDiff.code, 0);
+    assert.equal(JSON.parse(nullDiff.stdout).TTFA.delta, null);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("CLI-3 main returns exit code 1 and writes failure diagnostics when runAudit aborts", async () => {
+  const root = await mkdtemp(join(tmpdir(), "peek-cli-fail-"));
+  try {
+    const out = join(root, "failed");
+    let stderr = "";
+    const ports = await makeMockPorts({ failCapture: true });
+    const code = await main(["run", "https://example.test/", "--saliency", "heuristic", "--no-open", "--out", out], {
+      version: "0.2.0",
+      directory: () => out,
+      ports: () => ports,
+      stdout: () => {},
+      stderr: v => { stderr += v; },
+      open: async () => success(true),
+      review: async () => 0,
+      verify: async () => 0,
+    });
+    assert.equal(code, 1);
+    assert.match(stderr, /TARGET_GONE/u);
+    const errorFile = JSON.parse(await readFile(join(out, "error.json"), "utf8"));
+    assert.equal(errorFile.code, "TARGET_GONE");
+    assert.ok((await stat(join(out, "statechart.mmd"))).size > 0);
+    assert.ok((await stat(join(out, "state-trace.jsonl"))).size > 0);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
