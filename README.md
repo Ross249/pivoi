@@ -1,95 +1,133 @@
-# lighthouse
+# peek
 
-A local web developer tool for inspecting what might draw attention while a page loads. Record a fresh Chromium session, score selected screenshots with Jev, and inspect visual regions, DOM events, layout shifts, and prominence changes along a synchronized timeline.
+peek 是網站冷啟動的視覺注意力審計 CLI。它用 Chromium 拍下首屏載入過程，將畫面變化、版面位移與可見 DOM 對齊，估計每個關鍵幀的視線焦點。報告保留截圖、CSS 選擇器、指標來源及降級原因，可在離線環境開啟。視線落點是模型估計，人工審核集可用來衡量其準確度。
 
-Plain TypeScript + Bun, native HTML/CSS/SVG, Playwright, and Sharp. Oxc (`oxlint`) handles linting. No frontend framework, database service, or hosted queue.
+## 在原始碼目錄執行
 
-## Run
-
-Requires Bun 1.4.4 or later.
+需要 Node.js 24、pnpm 10.13.1 與 Chromium。
 
 ```sh
-bun install
-bunx playwright install chromium
-# Create .env with JEV_API_KEY=your-key (or use explicit heuristic preview).
-bun start
+pnpm install --frozen-lockfile
+pnpm exec playwright-core install chromium
+pnpm setup:hooks
+pnpm build
+node peek.mjs run https://example.org/
 ```
 
-Open http://127.0.0.1:3000. The server binds to loopback only. `bun dev` is a local development alias: frontend assets use Bun's HTML hot reload; restart the process after backend edits. Backend watch mode is intentionally disabled because Bun reuses its PID and would conflict with report ownership recovery.
-
-Enter an HTTP(S) URL or domain, such as `typesafe.ai` or `paper.design`. Every run starts fresh Desktop and Mobile captures together and presents them in Desktop and Mobile tabs. Switching tabs retains each device’s frame and annotations. Settings contain duration (up to 4 minutes), interval, Top N, analyzer, and an optional ready condition. Capture targets must be public; a local development mode is not exposed. A fixed observation deadline does **not** mean the page is interactive. Explicit readiness checks either an enabled visible selector or `window.appReady === true` (using your chosen property name).
-
-Capture uses Playwright's bundled `chromium` channel in new headless mode, installed by the command above. This permits hardware WebGL where available; hardware acceleration and speed vary by platform. It can take longer to launch than headless shell, before the real zero-second screenshot starts the observation clock. The capture records its browser channel/version and configures the same viewport metrics on its screenshot CDP session so native window bounds cannot crop or pad the image. PNGs remain fresh, lossless viewport captures; animations and target scripts continue normally.
-
-Domains without a scheme start with HTTPS and display the completed address. If that initial connection fails because HTTPS is unsupported or the connection is refused/reset, capture may retry the same address once over HTTP within the original observation window. Reports record that retry and the effective URL. Explicit HTTPS, certificate errors, DNS failures, HTTP responses (including redirects), and blocked destinations never trigger a downgrade. Repeating or reopening a domain-based run preserves its original transport choice until the URL is edited.
-
-Frames and attention results appear while capture is still running. The viewer advances after local visibility tracking is ready, keeping the screenshot and labels together while the next sample prepares. Selecting any frame pauses following until you choose **Follow latest**; manually opened pending frames show their preparation state. Per-frame status distinguishes model requests, completed results, and frames bypassed in favor of a newer sample. Annotations and playback become available when the audit completes. Reports include region overlays, synchronized events, label timelines, diagnostics, JSON export, and a draggable screenshot carousel. Report files survive restarts and explicit links can be reopened. Each device completes independently; failures never silently become heuristic results.
-
-Diagnostics name captured DOM tags and selectors above sanitized HTML. Direct, sampled, parent, and overlapping associations are distinguished, including multiple possible sources. Missing historical evidence stays unavailable, with coordinates collapsed. Tip sits below Diagnostics and explains measurement limits.
-
-## CLI
+互動終端預設開啟報告。CI 或腳本可指定 `--no-open`。每次執行預設使用新的 `artifacts/audit/` 子目錄，`--out` 可指定尚未使用的目的地。從 npm tarball 安裝後，執行檔名稱為 `peek`。
 
 ```sh
-bun run audit https://typesafe.ai --analyzer jev
-bun run audit https://paper.design/ --duration 8000
-bun run audit https://example.com --analyzer heuristic --selector '#start'
+node peek.mjs run https://example.org/ --viewport 1440x900 --throttle 4g --max-pcls 0.08 --out ./audit-4g
+node peek.mjs diff ./audit-baseline/report.json ./audit-4g/report.json
+node peek.mjs self-verify --suite fast
 ```
 
-Run `bun run audit --help` for options. Stop the web server before using the CLI with the same report directory, or choose a different `DATA_DIR`. One process owns each report directory to protect active jobs and annotations; stale ownership is recovered after process death. The CLI also captures both devices. Open its returned `/?pair=<id>` link after starting the web app with the same report directory (`DATA_DIR` if customized). Existing `/?audit=<id>` links still open a single report without starting another capture. Exit status is nonzero if either device fails.
-
-## Files and configuration
-
-Reports, captured PNGs, and annotations default to `~/Downloads/lighthouse-vai/audits/<id>/`. Each device report is `audit.json`; screenshots use relative filenames. Pair manifests under `.pairs/` link the two reports. Development review notes and smoke artifacts are also under Downloads, outside Git.
-
-| Environment variable | Meaning |
+| 退出碼 | 意義 |
 | --- | --- |
-| `JEV_API_KEY` | Jev/TypeSafe API credential, server-side only |
-| `DATA_DIR` | Optional absolute report directory |
-| `PORT` | Local server port, default 3000 |
-| `VAI_TRUST_FAKE_IP_DNS=1` | Explicit local proxy DNS compatibility, below |
+| 0 | 執行成功，指定的預算均通過 |
+| 1 | 輸入、執行、回放或驗證失敗 |
+| 2 | 報告已寫入，至少一個指定指標超過預算，或設定 TTFA 預算時未觀察到焦點 |
 
-Some local proxy clients map public hostnames to `198.18.0.0/15`. These reserved addresses are rejected by default. On such a machine, use `VAI_TRUST_FAKE_IP_DNS=1 bun start`, or the CLI `--proxy-dns` flag. This mode accepts **hostnames only**, verifies their real A/AAAA records through Cloudflare HTTPS DNS, and still rejects private/reserved destinations and raw reserved-IP URLs. It assumes the local proxy is trusted. Normal environments do not need this setting.
+`--max-ttfa` 的單位為毫秒。`--max-pcls`、`--max-hijacks`、`--max-churn` 可獨立使用。`peek --help` 列出所有參數。
 
-## Measurement and model limits
+## 視覺模型與離線模式
 
-- Cold start means a new browser context with cache disabled; the target server is not restarted. Recording, DNS validation, and instrumentation introduce overhead. This is not a Lighthouse or field Web Vitals replacement.
-- All captured frames are retained. An empty zero-second screenshot starts its own baseline assessment during capture; the first visibly changed sample starts content analysis without waiting for that response and is protected until its request starts. Content has one active workflow, one protected scene-change sample, and one latest pending sample per device. At most two uncancelled workflows run per device (four for a paired audit), including the baseline. The final sample is preserved. Every screenshot still receives local change detection and visible-target tracking; **Held** labels keep their original scoring time and are not new model measurements.
-- Intermediate screenshots matching the initial empty baseline within pixel tolerance are coalesced without another model request or a fabricated blank judgment. Colored screens and tiny painted features count as content; DOM metadata alone does not. A late zero-second result updates only its own assessment and cannot clear the current label window.
-- Candidate extraction favors visible text lines, leaf controls, and local image detail, including open shadow roots and same-origin frames. Cross-origin frames and closed shadow roots remain available as screenshot pixels. Up to eight compact candidates are scored per sample; areas outside that set can still attract attention. Jev Box can refine the bounds; stored localization metadata distinguishes model refinement from candidate bounds.
-- Top N is a sliding active window: visible incumbents remain at full opacity until scored candidates replace them. Freshness declines internally to give changed candidates a chance to enter; it does not make the displayed window disappear. Visible pixel and geometry changes renew attention; captured DOM signatures classify visible DOM changes; observed animation requires visible pixel or geometry change. Missing targets are removed, and tracked scores retain their original measurement time.
-- A DOM remount can retain a held label only with unique semantic, geometric, and pixel agreement. An icon-only control may use its independently captured child icon as the pixel anchor when surrounding page content changes. `regionId` identifies the current node; `tracking.sourceRegionId` preserves the original scored node. Ambiguous matches and intervening disappearance remove continuity.
-- Each measured frame keeps its actual `scoreMeasurements` batch (at most eight candidates). A bounded pool of 32 continuously validated positive-score targets survives across batches and fills compatible Top N vacancies immediately, including the completed source frame. Existing visible labels keep priority; a new measurement replaces the same target's old score, including zero. Lost reserves cannot return without a new measurement. Held-score provenance can point to a measurement outside the source frame's Top N labels.
-- DOM candidates retain their scoring source while using the most recent continuously validated DOM appearance to check a later remount. Full DOM snapshots keep ambiguity checks intact; a disappearance still clears the target. Visual patches retain their original measurement raster across samples and batches, so small changes cannot accumulate into an unrelated image while keeping an old score. Localization provenance remains separate from scoring time.
-- Chromatic transitions have their own candidate budget, using smoothed color differences at multiple scales. Jev first attempts Box localization. When Box is uncertain, it ranks smaller overlapping tiles inside the candidate. At most three plausible tiles per boundary enter one separate verification batch, with the original choice preferred and an explicit "none" respected. A Jev presence assessment must confirm the transition (≥0.8), and coherent chromatic pixel differences must verify both sides. The inspector distinguishes candidate bounds, **Jev Box**, and **Jev-verified boundary**; a ranked alternative shows its rank and probability rather than inheriting the winning choice's confidence. Tiles identify a smaller transition area, not a pixel contour.
-- To cover different visible features, text fragments from one DOM element share priority, and Top N ≥ 3 can reserve one verified color-transition label with positive Jev prominence, even when its global prominence is low. Unverified color candidates still require at least 0.5/4. Such labels explicitly report **color-feature coverage**; this is a coverage policy, not a claim that their raw prominence exceeds every omitted text or control. Top 1 and Top 2 use the ordinary window ranking.
-- An inconclusive new localization does not erase an earlier verified boundary while its current pixels still match and pass the chromatic gate. Prominence can be freshly scored while geometry is preserved; the inspector and exported provenance distinguish these two measurement times.
-- The saved 0s pre-navigation screenshot is handed to the live analyzer before navigation starts; its Jev request runs concurrently with capture. Candidate-free samples receive an explicit blank/content/uncertain assessment and do not manufacture focus boxes. `capturedAtEpochMs`, capture start/end epochs, and per-frame `liveAnalysis` queue/request/completion times distinguish screenshot time from actual request timing. Capture continues while the provider is busy, and completion waits for the latest pending sample without rerunning offline analysis.
-- Validated initial Jev scores enter the live attention pool before Box/tile localization finishes, using candidate bounds. `scoresPublishedAtEpochMs` records this publication; the sample remains analyzing until `completedAtEpochMs`. Refinement changes geometry without a new prominence score, cannot revive a target lost since publication, and does not erase earlier published historical windows. Detail crop preparation runs at most three candidate pairs concurrently.
-- After measured attention has existed, a compatible window below Top N and a changing sample that differs in at least 65% of pixels from the active or previous model scene can prioritize a new scene. Valid survivors remain visible; the pool need not be empty. The local change need not reach 65%, allowing gradual transitions. Initial score publication rechecks the newest prepared sample before refinement; an earlier observed cut stays eligible even if this newest sample is locally unchanged. An obsolete active workflow is aborted; its late callbacks cannot publish. The first priority sample survives latest-sample coalescing. Priorities are limited to three per device, normally separated by at least 1500 capture milliseconds; active priority work is normally protected until its initial scores publish. Once per device, a completely empty validated window and a genuine cut affecting at least 65% of both adjacent and active-scene pixels may bypass either guard. This emergency consumes the existing three-priority budget, and `priorityException: "empty-window-emergency"` records it. Nonempty windows, unchanged samples, and the baseline cannot use this exception. A later qualifying cut may interrupt its remaining localization while preserving the already published scores. `supersededAtEpochMs` and `supersededByFrameId` identify interrupted work without claiming completion.
-- An empty protected scene may send one identical initial-score backup after 750ms if its live window remains empty. There are at most two attempts per group and three extra requests per device, with no nested retries or localization duplicates. The first fully valid batch wins, including zero scores; HTTP4xx stops immediately, while an early invalid/transport failure may use that one backup immediately. `liveAnalysis.scoreRequests` records attempt IDs and actual fetch times, with the winner identified separately from the first request. Local cancellation cannot guarantee that provider processing or billing stops.
-- Each model workflow and the final post-capture drain have a 60-second limit, including response-body reads. A failed workflow is shown immediately and stops capture on the next sample; late responses cannot publish after cancellation.
-- A delayed result is checked against all intervening screenshots before it can update the latest attention window. A disappeared target cannot be resurrected merely because similar pixels return later. Visible incumbents remain until validated replacement or removal, rather than fading while a request is pending.
-- Sampling intervals follow the observation clock, including capture work rather than waiting another interval after it. Missed ticks coalesce into one fresh attempt; event-triggered attempts stay at least 100ms apart by start time. Commands remain serial, so a slow browser can still miss the requested cadence without creating catch-up queues or extending the deadline.
-- Each screenshot is bracketed by DOM observations with separate `domBeforeTimestampMs` and `domTimestampMs`. An immediate sample with no scheduled idle may share the preceding frame's actual post-observation as its precheck, identified by `domBeforeReusedFromFrameId`. This requires an observation no older than one sampling interval, the same document time origin and navigation generations, and a mandatory new postcheck. Errors, timeouts, navigation and pending commands discard the saved endpoint; it is detached from downstream label changes. Only unchanged node identity, content, resource, style signature, geometry and hit-test evidence is retained; this is a conservative sequential check, not an atomic snapshot. Post-only first paint and moving DOM geometry remain image evidence until a stable bracket is available. Oversized resource identities are omitted rather than compared as truncated URL prefixes. Up to 256 viewport hit-test points and 128 distinct source nodes provide additional DOM associations without enlarging visual change bounds. Selectors identify nodes within their captured document or shadow scope; `>>>` denotes an open shadow root and `::frame` an accessible frame. Inaccessible internals retain host evidence only. Hit tests and geometric overlaps do not prove which node painted every changed pixel, and later frames are never used to invent missing earlier evidence.
-- A busy renderer can miss a sample without failing the entire audit. Screenshot timeouts leave explicit gaps; post-image DOM timeouts retain only the fresh image, without earlier geometry. `domObservation` distinguishes a completed bracket, including an empty one, from unavailable evidence. A postcheck timeout records its earlier observation time and document origin only when the precheck was valid and no context loss or navigation contradicted it; other failures have separate reasons. A pre-image DOM timeout skips that attempt, then permits one image-only recovery after the unfinished command actually settles; it cannot queue a screenshot behind a stalled command. At most one underlying capture command remains outstanding, late results are discarded, and recovery stays within the original deadline. Warnings report missing evidence; capture completion does not imply every requested interval was sampled. Unknown transport errors, closed targets, and observer failures still fail the run.
-- Jev `jev-1.14.0` returns experimental 0–4 prominence ratings and contributing factors. They are **not eye-tracking probabilities**, a real gaze path, or a website quality score. The [official image API](https://docs.typesafe.ai/images) is experimental.
-- Heuristic preview is explicitly labeled and ranks local pixel contrast and changes; it does not interpret content or use Jev.
-- Changes are measured on every captured frame, independently of AI sampling, with aspect-preserving RGB rasters up to 1024 pixels. Connected components retain tiny changes; large or dense changes split into bounded local regions. Values below the pixel threshold and changes between captures can still be missed. Label persistence includes validated held labels across recorded frames, not dwell time; layout correlation is temporal association, not causation.
-- CLS uses the maximum session window during the recording, excluding recent-input shifts. FCP/LCP are observations within this bounded, instrumented session.
-- Human rectangles are subjective reference annotations, not eye-tracking ground truth. Reports and screenshots stay local, but **Jev mode sends selected screenshots and candidate metadata to TypeSafe's API**.
-- General HTTP(S) sites, valid custom ports, redirects, and SPA fragments are supported. The API and CLI accept public destinations only, excluding internal and reserved addresses. Desktop and Mobile use distinct browser profiles, viewport sizes, and touch behavior.
-- Authentication, CAPTCHA, browser verification, and site-specific access restrictions may prevent content capture. Recognized challenges and HTTP failures are reported as such. This is a single-user local app, not a hosted audit service or server cold-start orchestrator.
-
-## Checks
+本機預設尋找 SUM 的 ONNX 圖，以 256 × 256 RGB 影像及 UI condition 3 推論。從原始碼可用 Python 3.11 匯出固定版本的上游權重，並比對 PyTorch 與 ONNX 的數值輸出。macOS 可透過 `PEEK_PYTHON` 選擇原生架構的 Python。
 
 ```sh
-bun run check
+pnpm setup:sum
+pnpm verify:sum
+node peek.mjs run https://example.org/ --saliency sum
 ```
 
-Runs Oxc lint, TypeScript, and Bun tests. Chromium fixture tests cover frame/event alignment, stable region IDs, readiness, mobile coordinates, and network boundaries. API tests cover persistence, failure states, annotations and export. Analyzer tests cover Jev wire format/errors, image dimensions, real pixel difference, sampling, candidate selection and temporal metrics. Tests do not require a live Jev key or call the paid API.
+模型位於 `.cache/peek-models/sum-ui.onnx`。已安裝的 CLI 可用 `--model /path/to/sum-ui.onnx` 或 `PEEK_SUM_ONNX` 指定同一檔案。UMSI++ 的切換方式為 `--saliency umsi --model /path/to/umsi.onnx`，接受固定尺寸 NCHW RGB、輸出單張浮點顯著圖的本機模型。若模型無法載入或推論，報告會記錄 `SALIENCY_MODEL_UNAVAILABLE`，並使用像素對比、動態差圖及位移通道。也可明確指定 `--saliency heuristic`。
 
-With the local server running, `bun run smoke` explicitly runs two paired submissions through the UI (**four live paid Jev audits**: Desktop and Mobile for both typesafe.ai and paper.design). It checks device tab switching, DOM evidence and source links, named code blocks, Tip placement, carousel dragging and unclipped timestamps, overlays, annotations, JSON export, selected-tab reload, and mobile layout. Set `VAI_SMOKE_ANALYZER=heuristic` for local checks without paid API calls. Evidence is saved under `~/Downloads/lighthouse-vai-v6/acceptance`; this is not part of CI.
+每次審計最多保留 15 個關鍵幀。對齊 DOM 的容許誤差為 50 毫秒。SUM 與 UMSI++ 每頁共用推論工作階段。靜態畫面相對上次模型幀的平均像素差不超過 0.2%、最高區塊差不超過 10%，且區間內沒有 layout shift 時，可以沿用上一張靜態圖。`frames[].staticReferenceFrame` 指向實際推論幀，動態差圖與幾何歸因逐幀重算。SUM 的原始模型、權重來源與授權可見上游專案。[SUM](https://github.com/Arhosseini77/SUM) · [模型權重](https://huggingface.co/safe-models/SUM)
 
-## Modules
+## Jev 仲裁與回放
 
-`src/capture.ts` publishes saved browser frames/events. `src/live-analyzer.ts` coordinates incremental analysis and the bounded model queue; `src/audit-runner.ts` shares the capture/analysis lifecycle between server and CLI. `src/jev.ts` implements the official HTTP image API. `src/analyzer.ts` supplies candidate selection and the offline analysis helper; `src/metrics.ts` aggregates results. `src/api.ts` manages jobs and routes. `web/` is the report viewer.
+預設 `--jev-mode offline` 使用可重現的封閉選項規則。選擇 `live` 時，將 `JEV_API_KEY` 放在環境變數或工作目錄的 `.env`。Jev 收到的是候選標籤、角色與量化後的顯著性、位置、動態等欄位。截圖留在本機報告。即時請求失敗或逾時會留下錯誤碼並採用規則仲裁。[TypeSafe System One API](https://docs.typesafe.ai/api/system-one)
+
+```sh
+node peek.mjs run https://example.org/ --jev-mode live --record --cassettes ./recordings
+node peek.mjs run https://example.org/ --jev-mode replay --cassettes ./recordings
+```
+
+回放必須命中相同狀態、schema 版本與模型 ID 的 SHA-256 錄製檔。頁面內容改變可造成 cache miss，程式以退出碼 1 回報。離線 fixtures 隨專案附上已錄製的 Jev 回應。
+
+## 指標與報告
+
+| 指標 | 定義 |
+| --- | --- |
+| pCLS | 對可見位移依先前焦點的重疊與顯著性加權，採用 CLS 的 session window |
+| TTFA | 冷啟動後第一個有焦點關鍵幀的時間，無觀測時為 `null` |
+| AHI | 劫持次數除以有焦點幀之間的可用轉場數，值域為 0–1 |
+| Churn | 視線總路徑長除以首尾直線距離。閉合路徑另附 `closedLoopDistance` |
+| H(t) | 各幀顯著性機率分布的 Shannon entropy，單位為 bits |
+| Focal Dead-Gaze | 從首次注視互動元素到觀察到水合的等待時間，以焦點離開或採集截止為上限 |
+
+水合證據來自直接綁到已連入頁面按鈕的互動監聽器，或頁面提供的 `performance.mark("peek:hydrated:#selector")`。尚待水合的元素可標記 `data-peek-unhydrated`。框架委派到根節點的事件無法單靠直接監聽器探針定位到某一個按鈕。資源錯誤、逾時與過期 DOM 都列入 `degradations`。
+
+每份報告包含可播放並切換視圖的 `report.html`、機器可讀的 `report.json`、`scanpath-filmstrip.png`、`statechart.mmd` 與 `state-trace.jsonl`。
+
+## 驗證
+
+完整原始碼驗證需要 Java 17+。首次設定會取得固定版本的 TLC、Lean 與 Mathlib。完成依賴安裝後，日常驗證使用回放與本機伺服器。
+
+```sh
+pnpm setup:formal
+pnpm verify:full
+```
+
+總驗證涵蓋靜態約束、schema 往返、TLA+、Lean、fast-check、Jev 回放、本機 Chromium 情境、待審樣本完整性，以及報告的 50 步離線互動。每次產物位於 `artifacts/verify/<id>/`，認證檔為 `verification-manifest.json`。各門禁與 fixture 的對照列在專案功能圖。[功能圖](docs/feature-map.json)
+
+原始碼內的 `self-verify --suite full` 會執行完整門禁。從 tarball 安裝時，同一指令會以已安裝的 CLI 執行全部瀏覽器情境、回放與故障注入，並產生標有 `scope: installed-cli` 的獨立認證檔。`--suite fast` 採用前三個情境與回放。
+
+## 人工審核與線上校準
+
+題庫以 40 組真實首頁轉場為目標，至少 30 個網站、12 種類型與 5 個語系，每站最多 2 題。桌面與手機均納入；近乎相同的畫面、破圖、未渲染主內容、攔截頁與不同步 DOM 會隔離。每筆正式樣本的後幀保留同次採集、誤差不超過 50 ms 的可見 DOM 快照。至少 30 題有效人工答案才能正式校準，備用題容許部分圖片被標記為無法判讀。
+
+```bash
+pnpm build
+node peek.mjs review --no-open
+node peek.mjs review --bundle --out ~/Downloads/peek-review.html
+```
+
+**標註的是後一幀當下最吸引注意的區域。即使前後沒有變化，畫面仍可能有焦點。** 填入審核者代號，按住畫筆圈選，可圈多處、復原、放大。只有後幀本身無明確焦點（例如全白／純雜訊）才按「畫面無明確焦點」；壞圖另外標記。像素差異是選用輔助，不能代替對焦點的判斷。
+
+若突發變化把視線拉走，按「標記視線轉移」，點前幀起點及後幀終點，再按「完成本題」。未標記轉移則記為無劫持；前幀空白記為不適用。原始 Δt 與慢速重播時長分開顯示。B 畫筆、Z 復原、D 差異圖、空白鍵閃切、Enter 完成、方向鍵換題；輸入備註時不會觸發快捷鍵。
+
+`peek-review/4` 保存正規化輪廓、截圖雜湊、視線起終點、是否看過差異圖、用時及備註，不包含模型候選或預測。幾何採 even-odd 填色規則，允許自交筆畫。完成後補寫備註保留完成狀態；幾何變更會退回草稿。進度按題目與審核者保存；受限瀏覽器仍可留在本頁匯出。使用 `--annotations FILE` 可續標，同一題已完成的較新答案優先於舊草稿。舊版「沒有明顯變化」語義不明確，因此不自動轉換舊版匯出；先前檔案保留作歷史資料。
+
+```bash
+pnpm review:synthesize --annotations ~/Downloads/peek-painted.jsonl --out ./painted-ground-truth
+pnpm verify:jev-eval --mode offline --dataset ~/Downloads/peek-painted.jsonl --out ./offline-eval
+pnpm verify:jev-eval --mode live --dataset ~/Downloads/peek-painted.jsonl --concurrency 3 --out ./live-eval
+pnpm verify:jev-eval --mode replay --dataset ~/Downloads/peek-painted.jsonl --cassettes ./live-eval/cassettes --out ./replay-eval
+```
+
+DOM 合成會列出每個圈選的節點、重疊比例及來源，保留多個元素、部分重疊、未匹配與過期狀態。跨域 iframe 只能對應實際取得的外層節點，不推測內部 DOM。原始 JSONL 與合成結果分開保存；重複輸出到非空目錄會提示選新目錄。自訂題庫加上 `--corpus DIRECTORY`。
+
+計分以模型注視點落在人工輪廓內為基本規則。圈選被跨域遮罩包含 ≥50%，或被有同幀 DOM 佐證的最內層大型語義單位包含 ≥60%，也算該候選命中；整頁容器不適用。這些規則在收集新答案前固定，不改寫人工輪廓。報告分開列出候選覆蓋率、覆蓋後 Top-1 一致率與整體一致率。
+
+劫持指標涵蓋 CLS、周邊動態及骨架結構突變；白屏起點與壞圖不計入正負例。原門檻維持一致率 ≥82%、召回率 ≥90%、10-bin ECE ≤0.12、每 15 幀 ≤15,000 tokens、單次 p95 ≤1,800 ms；另加精準率 ≥80%、誤報率 ≤10% 防止一律報劫持通過。沒有正例或負例均不能宣告通過。溫度縮放按網站留一驗證。
+
+離線模式不需要 API key，提供規則基線與候選覆蓋診斷，不能充當 Jev 驗收。線上模式最多 3 個並發請求，留存原始 provider cassettes、狀態雜湊與延遲；重播不呼叫網路，也不視為新的線上實測。`peek-jev/3` 將前幀是否空白、像素變化等級、區域變化、位移及遮罩證據送入狀態。數值 0、0.25、0.5、0.75、1 是明示的量化等級，不是原始像素百分比。F01–F08 cassettes 隨契約重新錄製。
+
+目前等待新版自由圈選答案；自動化測試的圈選及模型替身只驗證工程流程，不計為人工標註，也不代表品質門檻已通過。
+
+### 從採集報告建置題庫
+
+JSON 清單指定連續兩幀、網站、裝置及採樣分類。建置器保留原始截圖與 WebP 預覽雜湊、截圖綁定的 `dom/*.json`，並將低品質樣本及原因放入 `quarantine.jsonl`。原始截圖不改動。
+
+```json
+[{"id":"S01","report":"audit/report.json","beforeId":2,"afterId":3,"pageGroup":"example","context":"reading","device":"desktop","category":"education","language":"en","homepage":true}]
+```
+
+```bash
+pnpm corpus:build manifest.json ./review-corpus
+node peek.mjs review --corpus ./review-corpus
+```
+
+
+人工圈選評估保留原始多邊形與截圖雜湊，DOM 合成不會把未匹配區域改成無焦點。候選清單可使用剩餘的第八個名額補上未覆蓋區域的變化內容，保留原先排序。`priorFocus` 是前幀顯著性估計（並非實測眼動），只供本地連續性檢查：相同語義單元、實際焦點位置差不超過 1px，且量化位移為零時，不把該單元的像素更新算作視線跳躍。原始 Jev 歸因仍保存在 cassette 與評估的 `rawChoice`，`choice` 記錄實際採用結果。溫度校準按網站留一驗證，以已選答案是否正確作二元損失，包含候選未涵蓋的錯誤。
