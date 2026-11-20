@@ -1,17 +1,79 @@
 {
-  "name": "lighthouse",
-  "private": true,
+  "name": "peek",
+  "version": "0.2.0",
+  "description": "Cold-start visual attention auditing for websites",
+  "license": "MIT",
   "type": "module",
-  "scripts": {
-    "dev": "bun src/server.ts",
-    "start": "bun src/server.ts",
-    "audit": "bun scripts/audit.ts",
-    "smoke": "bun scripts/smoke.ts",
-    "test": "bun test tests",
-    "lint": "oxlint --deny-warnings src web tests scripts",
-    "typecheck": "tsc --noEmit",
-    "check": "bun run lint && bun run typecheck && bun test tests"
+  "packageManager": "pnpm@10.13.1",
+  "engines": {
+    "node": ">=24"
   },
-  "dependencies": { "playwright": "^1.65.0", "sharp": "^0.34.5" },
-  "devDependencies": { "@types/bun": "^1.3.0", "oxlint": "^1.27.0", "typescript": "7.0.2" }
+  "bin": {
+    "peek": "./peek.mjs"
+  },
+  "files": [
+    "peek.mjs",
+    "dist/peek.mjs",
+    "dist/fixture.ttf",
+    "verification/cassettes/*.json",
+    "dist/review-client.js",
+    "verification/golden-eval/dataset.jsonl",
+    "verification/golden-eval/review.template.html",
+    "verification/golden-eval/images/*.webp",
+    "verification/golden-eval/dom/*.json",
+    "verification/golden-eval/sampling.json",
+    "verification/golden-eval/source-matrix.json"
+  ],
+  "scripts": {
+    "build": "node tooling/build.mjs",
+    "prepack": "pnpm build",
+    "peek": "node --import tsx tooling/entry.ts",
+    "audit": "node --import tsx tooling/entry.ts run",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint packages verification tooling",
+    "verify:static": "node tooling/static.mjs",
+    "verify:fixtures": "pnpm build && node --import tsx verification/fixtures-server/verify.ts",
+    "verify:pbt": "node --import tsx --test packages/01-core-math/metrics.test.ts",
+    "verify:tla": "node tooling/formal.mjs tla",
+    "verify:lean": "node tooling/formal.mjs lean",
+    "verify:report-ui": "node --import tsx --test verification/report-ui-fuzz/report.spec.ts",
+    "verify:full": "node tooling/verify.mjs full",
+    "verify:fast": "node tooling/verify.mjs fast",
+    "verify:jev-eval": "node --env-file-if-exists=.env --import tsx verification/golden-eval/eval.ts",
+    "check": "pnpm verify:full",
+    "test": "node --import tsx --test packages/03-engine-saliency/saliency.test.ts packages/04-arbiter-jev/arbiter.test.ts packages/05-orchestrator/protocol.test.ts packages/06-reporter/reporter.test.ts packages/07-cli/cli.test.ts verification/fixtures-server/capture-race.test.ts",
+    "setup:formal": "sh tooling/setup-formal.sh",
+    "record:cassettes": "node --env-file-if-exists=.env --import tsx verification/cassettes/record.ts",
+    "setup:sum": "sh tooling/setup-sum.sh",
+    "verify:sum": "node tooling/verify-sum.mjs",
+    "review:golden": "node peek.mjs review",
+    "review:synthesize": "node --import tsx verification/golden-eval/synthesize.ts",
+    "setup:hooks": "git config --local core.hooksPath .githooks",
+    "corpus:build": "node --import tsx verification/golden-eval/build-corpus.ts"
+  },
+  "dependencies": {
+    "playwright-core": "1.65.0",
+    "sharp": "0.34.5"
+  },
+  "optionalDependencies": {
+    "onnxruntime-node": "1.23.2"
+  },
+  "devDependencies": {
+    "@peek/contracts": "workspace:*",
+    "@peek/core-math": "workspace:*",
+    "@peek/driver-cdp": "workspace:*",
+    "@peek/engine-saliency": "workspace:*",
+    "@peek/arbiter-jev": "workspace:*",
+    "@peek/orchestrator": "workspace:*",
+    "@peek/reporter": "workspace:*",
+    "@peek/cli": "workspace:*",
+    "@types/node": "^24.12.0",
+    "@typescript-eslint/parser": "8.57.0",
+    "dependency-cruiser": "^17.3.8",
+    "esbuild": "^0.25.12",
+    "eslint": "^9.39.4",
+    "fast-check": "^4.6.0",
+    "tsx": "^4.21.0",
+    "typescript": "5.9.3"
+  }
 }

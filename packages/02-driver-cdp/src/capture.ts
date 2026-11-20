@@ -147,9 +147,10 @@ async function observe(
     const lastTime = frames.frames.at(-1)?.timestampMs ?? 0;
     const needsInterval = events.some(event => event.kind === "LAYOUT_SHIFT" && !event.hadRecentInput
       && event.timestampMs > lastTime && event.timestampMs <= cutoff);
-    if (needsInterval || !quiet || frames.frames.length < 2) {
+    const missingAlignedDom = frames.frames.length >= 2 && frames.frames.slice(1).every(frame => frame.staleDom);
+    if (needsInterval || !quiet || frames.frames.length < 2 || missingAlignedDom) {
       try {
-        await frames.seal(cutoff, needsInterval);
+        await frames.seal(cutoff, needsInterval || missingAlignedDom);
       } catch (error) {
         degrade("DOM_SNAPSHOT_UNAVAILABLE", `A final screenshot was unavailable. ${errorMessage(error)}`);
       }

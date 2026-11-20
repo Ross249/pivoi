@@ -1,13 +1,35 @@
-name: Checks
+name: peek verification
 on: [push, pull_request]
+permissions:
+  contents: read
 jobs:
-  check:
+  verify:
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
-      - uses: oven-sh/setup-bun@v2
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
         with:
-          bun-version: 1.4.4
-      - run: bun install --frozen-lockfile
-      - run: bunx playwright install --with-deps chromium
-      - run: bun run check
+          node-version: 24
+          cache: pnpm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright-core install --with-deps chromium
+      - uses: actions/cache@v4
+        with:
+          path: |
+            .cache/peek-tools
+            verification/specs/lean/.lake
+          key: formal-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('verification/specs/lean/lean-toolchain', 'verification/specs/lean/lake-manifest.json', 'tooling/setup-formal.sh') }}
+      - run: pnpm setup:formal
+      - run: pnpm verify:full
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: peek-verification
+          path: artifacts/verify/
+          if-no-files-found: error

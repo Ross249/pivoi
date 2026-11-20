@@ -15,7 +15,8 @@ export function document(body: string, style = "", script = ""): string {
 function clean(): string {
   return document(`<main><header><h1 id="hero-title">A better first look</h1><button id="hero-cta">Get started</button></header>
   <section><p>Fresh tools for a calm and focused workspace.</p><img width="260" height="130"
-  style="aspect-ratio:2/1;max-width:100%" alt="" src="/asset/reserved.svg"></section></main>`);
+  style="aspect-ratio:2/1;max-width:100%" alt="" src="/asset/reserved.svg"></section></main>`,
+  `#hero-title{max-width:none;white-space:nowrap}`);
 }
 
 function focalShift(): string {

@@ -121,3 +121,80 @@ test("CDP-2 waitForCdpQuietWindow waits for commit, inflight requests, activity 
   aborting.abort("hard timeout");
   assert.equal(await aborted.settled, false);
 });
+
+test("CDP-3 stale painted screencast frame triggers bounded aligned recovery seal", async () => {
+  let now = 25;
+  let domCalls = 0;
+  const clock: Clock = { now: () => timestampMs(now), after: () => () => {} };
+  const paintedSnapshot = {
+    strings: ["", "main", "H1", "id", "hero-title", "Still here", "rgb(0, 0, 0)", "rgb(255, 255, 255)", "18px", "block", "visible", "1", "static", "auto"],
+    documents: [{
+      frameId: 1,
+      nodes: {
+        parentIndex: [-1, 0],
+        nodeType: [1, 3],
+        nodeName: [2, 0],
+        nodeValue: [0, 5],
+        attributes: [[3, 4], []],
+      },
+      layout: {
+        nodeIndex: [0],
+        bounds: [[40, 40, 300, 60]],
+        styles: [[6, 7, 8, 9, 10, 11, 12, 13]],
+      },
+    }],
+  };
+  const session = {
+    async send(command: string) {
+      if (command === "Page.captureScreenshot") {
+        now += 6;
+        return { data: "Aw==" };
+      }
+      if (command === "DOMSnapshot.captureSnapshot") {
+        domCalls++;
+        if (domCalls === 1) {
+          now += 5;
+          return { strings: [], documents: [] };
+        }
+        if (domCalls === 2) {
+          now += 55;
+          return paintedSnapshot;
+        }
+        now += 8;
+        return paintedSnapshot;
+      }
+      return {};
+    },
+  } as unknown as CDPSession;
+  const protocol = new CaptureProtocol();
+  protocol.record("begin", timestampMs(0));
+  const screen = new Screencast(
+    session, "main", viewportSchema.parse({ width: 800, height: 600 }),
+    clock, timestampMs(0), timestampMs(1000), new AbortController().signal,
+    note => {
+      if (note.action === "drain") protocol.record("drain", timestampMs(now));
+      else protocol.record(note.action, timestampMs(now), note.frame);
+    },
+    () => {},
+    () => {},
+  );
+  await screen.seal(timestampMs(0), false);
+  screen.navigate(false);
+  now = 138;
+  screen.receive({ data: "Ag==", metadata: { timestamp: 1.138 }, sessionId: 1 });
+  await new Promise(resolve => setImmediate(resolve));
+  await screen.stop();
+  assert.equal(screen.frames.length, 3, "Expected initial frame, stale screencast frame, and one aligned recovery frame.");
+  assert.equal(screen.frames[1]?.staleDom, true);
+  assert.equal(screen.frames[2]?.staleDom, false);
+  assert.ok((screen.frames[2]?.dom?.nodes.length ?? 0) >= 1, "Recovery frame must preserve aligned DOM nodes.");
+  assert.ok((screen.frames[2]?.timestampMs ?? 0) > (screen.frames[1]?.timestampMs ?? 0));
+  protocol.record("drain", timestampMs(now + 10));
+  protocol.record("score", timestampMs(now + 20));
+  for (const [index, frame] of screen.frames.entries()) {
+    protocol.record("request", timestampMs(now + 30 + index * 10), frame.id);
+    protocol.record("resolve", timestampMs(now + 35 + index * 10), frame.id);
+  }
+  protocol.record("complete", timestampMs(now + 100));
+  assert.deepEqual(CaptureProtocol.validate(protocol.trace), { ok: true, value: "DONE" });
+});
