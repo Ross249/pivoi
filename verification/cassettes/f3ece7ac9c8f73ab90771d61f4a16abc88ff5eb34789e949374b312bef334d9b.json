@@ -50,15 +50,15 @@
     }
   },
   "choice": {
-    "index": null,
-    "confidence": 1,
+    "index": 0,
+    "confidence": 0.43,
     "probabilities": [
-      0,
-      0,
-      1
+      0.43,
+      0.23,
+      0.34
     ],
     "attribution": "NORMAL",
-    "tokens": 555
+    "tokens": 553
   },
   "origin": "live"
 }

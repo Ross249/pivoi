@@ -59,7 +59,7 @@ export function sceneKind(state: ArbiterState): ArbiterSceneKind {
   if (state.transition === "initial" || state.observation?.beforeBlank) return "initial-load";
   if (state.transition === "skeleton") return "skeleton-mismatch";
   if (state.transition === "motion" && isolatedEdgeMotion) return "peripheral-motion";
-  if (frameChange === 0) return "static-or-reflow";
+  if (frameChange === 0 && state.transition !== "steady") return "static-or-reflow";
   if (state.transition === "layout" && newCount === 0 && largeShiftCount === 0 && maxVisualChange <= 0.75)
     return "static-or-reflow";
   if (existingOverlay && frameChange <= 0.25 && newCount === 0) return "static-or-reflow";

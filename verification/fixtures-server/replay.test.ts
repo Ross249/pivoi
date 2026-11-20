@@ -10,7 +10,7 @@ test("F11 repeated Jev states report the same calibrated choice that can be repl
   const directory = await mkdtemp(join(tmpdir(), "peek-repeated-state-"));
   try {
     let probability = 0.95;
-    context.mock.method(globalThis, "fetch", async () => {
+    const http = context.mock.method(globalThis, "fetch", async () => {
       const choice = probability;
       probability = 0.75;
       return Response.json({
@@ -32,6 +32,7 @@ test("F11 repeated Jev states report the same calibrated choice that can be repl
     const arbiter = createArbiter({ directory, apiKey: "fixture-no-secret", record: true, temperature: defaultArbiterTemperature });
     const signal = new AbortController().signal;
     const live = await Promise.all([arbiter.choose(input, signal), arbiter.choose(input, signal)]);
+    assert.equal(http.mock.callCount(), 1, "Duplicate live states within an audit must share one provider call.");
     const replay = await arbiter.choose({ ...input, mode: "replay" }, signal);
     assert.ok(replay.ok);
     assert.equal(replay.value.source, "replay");

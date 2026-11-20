@@ -13,7 +13,7 @@ import {
   type AuditError,
   type TimestampMs,
 } from "@peek/contracts";
-import { readCassette, writeCassette } from "./cassette.ts";
+import { cassetteKey, readCassette, writeCassette } from "./cassette.ts";
 import { jevModel, officialEndpoint, requestChoice } from "./remote.ts";
 
 export { canonicalJson, cassetteKey, readCassette, writeCassette } from "./cassette.ts";
@@ -172,6 +172,8 @@ export function createArbiter(options: Options): ArbiterPort {
   const modelId = options.modelId ?? jevModel;
   const endpoint = options.endpoint ?? officialEndpoint;
   const origin = endpoint === officialEndpoint ? "live" : "fixture-mock";
+  const inflight = new Map<string, Promise<Awaited<ReturnType<ArbiterPort["choose"]>>>>();
+  const recorded = new Map<string, ArbiterChoice>();
   return {
     modelId,
     async choose(input, signal) {
@@ -190,44 +192,60 @@ export function createArbiter(options: Options): ArbiterPort {
             })
           : replay;
       }
-      const degradations: AuditError[] = [];
-      try {
-        if (!options.apiKey) throw Error("JEV_API_KEY is missing.");
-        let choice = await requestChoice(
-          state,
-          {
-            endpoint,
-            modelId,
-            apiKey: options.apiKey,
-            timeoutMs: options.timeoutMs ?? timestampMs(1800),
-          },
-          signal,
-        );
-        if (options.record) {
-          const saved = await writeCassette(options.directory, {
-            schemaVersion: arbiterSchemaVersion,
-            modelId,
+      const key = cassetteKey(state, modelId);
+      const persisted = options.record ? recorded.get(key) : undefined;
+      if (persisted) {
+        return success({ choice: calibrate(constrainAttribution(state, persisted), temperature), source: "live", degradations: [] });
+      }
+      const pending = inflight.get(key);
+      if (pending) return pending;
+      const run = (async (): Promise<Awaited<ReturnType<ArbiterPort["choose"]>>> => {
+        const degradations: AuditError[] = [];
+        try {
+          if (!options.apiKey) throw Error("JEV_API_KEY is missing.");
+          let choice = await requestChoice(
             state,
-            choice,
-            origin,
-          });
-          if (!saved.ok) return saved;
-          choice = saved.value.choice;
-        }
-        return success({ choice: calibrate(constrainAttribution(state, choice), temperature), source: "live", degradations });
-      } catch (error) {
-        if (signal.aborted) return failure("AUDIT_DEADLINE", "Jev arbitration was cancelled.");
-        if (error instanceof Error && error.name === "TimeoutError") {
+            {
+              endpoint,
+              modelId,
+              apiKey: options.apiKey,
+              timeoutMs: options.timeoutMs ?? timestampMs(1800),
+            },
+            signal,
+          );
+          if (options.record) {
+            const saved = await writeCassette(options.directory, {
+              schemaVersion: arbiterSchemaVersion,
+              modelId,
+              state,
+              choice,
+              origin,
+            });
+            if (!saved.ok) return saved;
+            choice = saved.value.choice;
+            recorded.set(key, choice);
+          }
+          return success({ choice: calibrate(constrainAttribution(state, choice), temperature), source: "live", degradations });
+        } catch (error) {
+          if (signal.aborted) return failure("AUDIT_DEADLINE", "Jev arbitration was cancelled.");
+          if (error instanceof Error && error.name === "TimeoutError") {
+            degradations.push({
+              code: "JEV_TIMEOUT_FALLBACK_USED",
+              message: "The Jev deadline elapsed and rule arbitration completed the frame.",
+            });
+          }
           degradations.push({
-            code: "JEV_TIMEOUT_FALLBACK_USED",
-            message: "The Jev deadline elapsed and rule arbitration completed the frame.",
+            code: "JEV_UNAVAILABLE_RULE_FALLBACK",
+            message: errorMessage(error).slice(0, 230),
           });
+          return success({ choice: constrainAttribution(state, ruleChoice(state)), source: "rule", degradations });
         }
-        degradations.push({
-          code: "JEV_UNAVAILABLE_RULE_FALLBACK",
-          message: errorMessage(error).slice(0, 230),
-        });
-        return success({ choice: constrainAttribution(state, ruleChoice(state)), source: "rule", degradations });
+      })();
+      inflight.set(key, run);
+      try {
+        return await run;
+      } finally {
+        inflight.delete(key);
       }
     },
   };
