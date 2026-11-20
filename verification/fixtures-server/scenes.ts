@@ -107,4 +107,7 @@ export const fixtures: Readonly<Record<string, () => string>> = {
   "11-offline-audit-replay": () => document(`<main><header><h1 id="replay-headline">The first edition</h1>
     <button id="replay-cta">See the highlights</button></header></main>`, "",
     `setTimeout(()=>{document.querySelector("#replay-headline").textContent="The evening edition"},350)`),
+  "12-portrait-filmstrip": () => document(`<main><h1>Product preview</h1>
+    <svg role="img" aria-label="Blue swatch" width="150" height="150"><rect width="150" height="150" fill="blue"/></svg></main>`,
+    `main{padding:100px 30px}h1{font-size:34px}`),
 };
