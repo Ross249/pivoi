@@ -104,4 +104,7 @@ export const fixtures: Readonly<Record<string, () => string>> = {
   "09-rapid-first-paint": () => document('<main><header><h1 id="hero-title">First paint</h1></header></main>', "",
     `requestAnimationFrame(()=>{document.querySelector("h1").style.color="#162655";document.body.append(document.createElement("hr"))})`),
   "10-section-discontinuity": sectionDiscontinuity,
+  "11-offline-audit-replay": () => document(`<main><header><h1 id="replay-headline">The first edition</h1>
+    <button id="replay-cta">See the highlights</button></header></main>`, "",
+    `setTimeout(()=>{document.querySelector("#replay-headline").textContent="The evening edition"},350)`),
 };

@@ -34,8 +34,9 @@ Run options
   --jev-mode offline|live|replay
   --saliency sum|umsi|heuristic
   --model FILE               Local ONNX graph for the selected model
-  --cassettes DIRECTORY      Jev replay and recording directory
-  --record                   Save validated live Jev responses for replay
+  --cassettes DIRECTORY      Capture and Jev recordings directory
+  --record                   Save capture and validated live Jev responses
+  --recapture                In replay mode, fetch the site (Jev still replays)
   --quiet-window MS          Activity-free window (default 1150)
   --timeout MS               Capture deadline (default 4500)
   --out DIRECTORY            Report output directory

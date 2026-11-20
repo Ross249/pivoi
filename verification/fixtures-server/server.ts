@@ -32,6 +32,17 @@ async function serve(request: IncomingMessage, response: ServerResponse): Promis
     return;
   }
   if (url.pathname === "/jev") {
+    if (url.searchParams.get("ok") === "1") {
+      let body = "";
+      for await (const chunk of request) body += String(chunk);
+      const { model, questions } = JSON.parse(body);
+      const keys = Object.keys(questions.focus.criteria);
+      const probabilities = Object.fromEntries(keys.map(key => [key, key === "c0" ? 0.75 : 0.25 / (keys.length - 1)]));
+      response.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({
+        model, answers: { focus: { type: "choice", choice: "c0", probabilities }, hijack: { type: "noul", noul: 0 } },
+      }));
+      return;
+    }
     request.resume();
     if (url.searchParams.get("hang") === "1") return;
     response.writeHead(503, { "Content-Type": "application/json" }).end('{"error":"fixture unavailable"}');

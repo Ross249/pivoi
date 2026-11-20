@@ -42,7 +42,7 @@ export async function readCassette(directory: string, state: ArbiterState, model
   }
 }
 
-export async function writeCassette(directory: string, value: Cassette): Promise<Result<string>> {
+export async function writeCassette(directory: string, value: Cassette): Promise<Result<Cassette>> {
   const cassette = cassetteSchema.parse(value);
   const key = cassetteKey(cassette.state, cassette.modelId);
   const target = join(directory, `${key}.json`);
@@ -55,11 +55,13 @@ export async function writeCassette(directory: string, value: Cassette): Promise
     } catch (error) {
       if (errorCode(error) !== "EEXIST") throw error;
       const existing = await readCassette(directory, cassette.state, cassette.modelId);
-      if (!existing.ok) return existing;
+      if (existing.ok && existing.value.origin !== cassette.origin)
+        return failure("JEV_CASSETTE_INVALID", `Cassette ${key} has a different recording origin.`);
+      return existing;
     } finally {
       await rm(staging, { force: true });
     }
-    return success(key);
+    return success(cassette);
   } catch (error) {
     return failure("JEV_CASSETTE_WRITE_FAILED", `Could not record cassette ${key}. ${errorMessage(error).slice(0, 200)}`);
   }
