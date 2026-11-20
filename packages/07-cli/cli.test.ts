@@ -21,6 +21,7 @@ test("CLI-1 parseArguments handles valid commands and rejects conflicting or mal
   });
   const replay = parseArguments(["run", "https://example.test/", "--jev-mode", "replay", "--recapture"]);
   assert.ok(replay.kind === "run" && replay.options.recapture);
+  assert.equal(replay.options.capture.timeoutMs, 8000);
 
   const shorthand = parseArguments(["https://example.test/", "--viewport=1280x720", "--throttle", "4g",
     "--offline-jev", "--saliency", "heuristic", "--no-open", "--max-pcls", "0.08", "--max-hijacks", "0"]);
@@ -28,11 +29,14 @@ test("CLI-1 parseArguments handles valid commands and rejects conflicting or mal
   if (shorthand.kind === "run") {
     assert.equal(shorthand.options.capture.viewport.width, 1280);
     assert.equal(shorthand.options.capture.throttle, "4g");
+    assert.equal(shorthand.options.capture.timeoutMs, 12000);
     assert.equal(shorthand.options.mode, "offline");
     assert.equal(shorthand.options.open, false);
     assert.equal(shorthand.options.budgets.pCLS, 0.08);
     assert.equal(shorthand.options.budgets.hijackCount, 0);
   }
+  const explicitTimeout = parseArguments(["run", "https://example.test/", "--throttle", "4g", "--timeout", "5000"]);
+  assert.ok(explicitTimeout.kind === "run" && explicitTimeout.options.capture.timeoutMs === 5000);
 
   for (const invalid of [
     ["unknown"],
