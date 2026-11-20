@@ -57,7 +57,7 @@
     "verify:pbt": "fast-check metric invariant suite with 1,000 runs per property",
     "verify:tla": "TLC checks CapturePipeline.tla",
     "verify:lean": "Lake builds MetricsInvariants.lean",
-    "verify:fixtures": "Chromium F01–F11, strict Jev and full audit replay, timeout fault, CLI exit-2 budget gate and CLI diff through the built CLI",
+    "verify:fixtures": "Chromium F01–F12 (including portrait filmstrip geometry), strict Jev and full audit replay, timeout fault, CLI exit-2 budget gate and CLI diff through the built CLI",
     "verify:report-ui": "Playwright property fuzzing of the generated report",
     "verify:jev-eval": "Evaluate reviewed geometry: --mode offline for rule diagnostics, live for provider acceptance, replay for recorded provider responses; --concurrency 1..3.",
     "verify:full": "Run the offline gates and write artifacts/verify/<id>/verification-manifest.json",
@@ -90,7 +90,8 @@
     "F08": "08-chaos-resilience",
     "F09": "09-rapid-first-paint",
     "F10": "10-section-discontinuity",
-    "F11": "11-offline-audit-replay"
+    "F11": "11-offline-audit-replay",
+    "F12": "12-portrait-filmstrip"
   },
   "fixtureAssertions": "verification/fixtures-server/verify.ts",
   "evidence": [

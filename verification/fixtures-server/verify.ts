@@ -3,6 +3,7 @@ import { spawn } from "node:child_process";
 import { copyFile, mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import sharp from "sharp";
 import { auditReportSchema, type AuditReport } from "@peek/contracts";
 import { CaptureProtocol } from "@peek/orchestrator";
 import { fixtures } from "./scenes.ts";
@@ -20,7 +21,7 @@ export interface FixtureCheck {
   error?: string;
 }
 
-const checks: Record<string, (report: AuditReport) => void> = {
+const checks: Record<string, (report: AuditReport, directory: string) => void | Promise<void>> = {
   "01-clean-baseline"(report) {
     const { metrics } = report;
     assert.equal(metrics.pCLS, 0);
@@ -76,6 +77,25 @@ const checks: Record<string, (report: AuditReport) => void> = {
       "Expected a Lab color discontinuity >= 18.");
     assert.ok(report.anomalies.some(event => event.code === "SECTION_SPACING_DISCONTINUITY" && event.magnitude >= 35),
       "Expected a section spacing discontinuity >= 35px.");
+  },
+  async "12-portrait-filmstrip"(report, directory) {
+    assert.equal(report.viewport.width, 412);
+    assert.equal(report.viewport.height, 839);
+    const { data, info } = await sharp(join(directory, "scanpath-filmstrip.png")).removeAlpha().raw()
+      .toBuffer({ resolveWithObject: true });
+    let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+    for (let y = 0; y < 236; y++) {
+      for (let x = info.width - 272; x < info.width - 12; x++) {
+        const offset = (y * info.width + x) * info.channels;
+        if (data[offset]! >= 130 || data[offset + 1]! >= 90 || data[offset + 2]! <= 130) continue;
+        left = Math.min(left, x);
+        top = Math.min(top, y);
+        right = Math.max(right, x);
+        bottom = Math.max(bottom, y);
+      }
+    }
+    const width = right - left + 1, height = bottom - top + 1;
+    assert.ok(height >= 35 && Math.abs(width - height) <= 2, `A rendered square cannot be stretched: ${width}×${height}`);
   },
 };
 const offlineReplay = "11-offline-audit-replay";
@@ -169,7 +189,7 @@ export async function verifyFixtures(destination: string, options: Options): Pro
           continue;
         }
         const child = await runCli(options.cli, [
-          "run", `${server.origin}/fixtures/${fixture}`, "--viewport", "1440x900", "--saliency", "heuristic",
+          "run", `${server.origin}/fixtures/${fixture}`, "--viewport", fixture === "12-portrait-filmstrip" ? "412x839" : "1440x900", "--saliency", "heuristic",
           "--jev-mode", mock ? "live" : replay ? "replay" : "offline", "--out", directory,
           ...(replay ? ["--recapture"] : []),
         ], mock ? { ...env, PEEK_JEV_MOCK_ENDPOINT: `${server.origin}/jev?hang=${Number(timeout)}` } : env, 10_000);
@@ -181,7 +201,7 @@ export async function verifyFixtures(destination: string, options: Options): Pro
         assert.ok(report.frames.some(frame => frame.candidates.length && !frame.staleDom), "Expected aligned DOM evidence.");
         const check = checks[fixture];
         assert.ok(check, `Missing assertions for ${fixture}`);
-        check(report);
+        await check(report, directory);
         if (replay) assert.ok(report.frames.some(frame => frame.source === "replay"));
         if (timeout) assert.ok(report.degradations.some(error => error.code === "JEV_TIMEOUT_FALLBACK_USED"));
         run.push({ name, exitCode: 0, durationMs: Math.round(performance.now() - start) });
