@@ -202,21 +202,17 @@ test("CDP-3 pre-navigation screencast frames are acknowledged without stalling f
   assert.deepEqual(CaptureProtocol.validate(protocol.trace), { ok: true, value: "DONE" });
 });
 
-test("CDP-4 seal overlaps screenshot and DOM snapshot to keep skew within 50ms under heavy DOM load", async () => {
+test("CDP-4 seal anchors timestamp after PNG encode so slow screenshot encoding does not inflate DOM skew", async () => {
   let now = 1000;
-  const order: string[] = [];
-  const screenshotGate = Promise.withResolvers<void>();
-  const domGate = Promise.withResolvers<void>();
   const clock: Clock = { now: () => timestampMs(now), after: () => () => {} };
   const session = {
     async send(command: string) {
-      order.push(command);
       if (command === "Page.captureScreenshot") {
-        await screenshotGate.promise;
+        now += 90;
         return { data: "Aw==" };
       }
       if (command === "DOMSnapshot.captureSnapshot") {
-        await domGate.promise;
+        now += 15;
         return { strings: [], documents: [] };
       }
       return {};
@@ -227,15 +223,8 @@ test("CDP-4 seal overlaps screenshot and DOM snapshot to keep skew within 50ms u
     clock, timestampMs(0), timestampMs(1000), new AbortController().signal,
     () => {}, () => {}, () => {},
   );
-  const sealed = screen.seal(timestampMs(990), true);
-  assert.deepEqual(order, ["DOMSnapshot.captureSnapshot", "Page.captureScreenshot"]);
-  now = 1030;
-  screenshotGate.resolve();
-  await Promise.resolve();
-  now = 1045;
-  domGate.resolve();
-  await sealed;
+  await screen.seal(timestampMs(990), true);
   assert.equal(screen.frames.length, 1);
-  assert.equal(screen.frames[0]?.staleDom, false, "Concurrent seal must keep skew (30ms) within the 50ms bound.");
-  assert.ok((screen.frames[0]?.domSkewMs ?? 999) <= 30.1);
+  assert.equal(screen.frames[0]?.staleDom, false, "90ms PNG encode + 15ms DOMSnapshot must have 15ms skew, not 60ms.");
+  assert.equal(screen.frames[0]?.domSkewMs, 15);
 });

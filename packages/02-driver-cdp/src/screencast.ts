@@ -86,20 +86,10 @@ export class Screencast {
 
   async seal(cutoff: TimestampMs, needsInterval: boolean): Promise<void> {
     const generation = this.#generation;
-    const begin = this.elapsed();
-    if (needsInterval || !this.frames.length) {
-      const pending = this.#captureDom();
-      const screenshot = await this.session.send("Page.captureScreenshot", { format: "png", fromSurface: true },
-        { signal: this.signal, timeout: 350 });
-      const timestamp = timestampMs(Math.max(cutoff + 0.001, (begin + this.elapsed()) / 2));
-      const measured = await pending;
-      this.#commit({ data: screenshot.data, timestamp, generation }, measured);
-      return;
-    }
     const screenshot = await this.session.send("Page.captureScreenshot", { format: "png", fromSurface: true },
       { signal: this.signal, timeout: 350 });
-    const timestamp = timestampMs(Math.max(cutoff + 0.001, (begin + this.elapsed()) / 2));
-    if (screenshot.data === this.frames.at(-1)?.png) return;
+    const timestamp = timestampMs(Math.max(cutoff + 0.001, this.elapsed()));
+    if (!needsInterval && screenshot.data === this.frames.at(-1)?.png) return;
     await this.#record({ data: screenshot.data, timestamp, generation });
   }
 
@@ -118,43 +108,28 @@ export class Screencast {
     }
   }
 
-  async #captureDom(): Promise<{ before: TimestampMs; after: TimestampMs; nodes: ReturnType<typeof decodeDom> } | null> {
+  async #record(sample: Sample): Promise<void> {
+    if (sample.timestamp <= (this.frames.at(-1)?.timestampMs ?? -1)) return;
     const before = this.elapsed();
+    let dom: DomSnapshot | null = null;
+    let domSkewMs: TimestampMs | undefined;
     try {
       const snapshot = await this.session.send("DOMSnapshot.captureSnapshot", { computedStyles },
         { signal: this.signal, timeout: 100 });
       const after = this.elapsed();
-      return { before, after, nodes: decodeDom(snapshot, this.frame, this.viewport) };
-    } catch (error) {
-      if (!this.signal.aborted) this.degrade("DOM_SNAPSHOT_UNAVAILABLE", `DOM snapshot failed. ${errorMessage(error)}`);
-      return null;
-    }
-  }
-
-  async #record(sample: Sample): Promise<void> {
-    if (sample.timestamp <= (this.frames.at(-1)?.timestampMs ?? -1)) return;
-    const measured = await this.#captureDom();
-    this.#commit(sample, measured);
-  }
-
-  #commit(
-    sample: Sample,
-    measured: { before: TimestampMs; after: TimestampMs; nodes: ReturnType<typeof decodeDom> } | null,
-  ): void {
-    if (this.signal.aborted || this.#generation !== sample.generation
-      || sample.timestamp <= (this.frames.at(-1)?.timestampMs ?? -1)) return;
-    let dom: DomSnapshot | null = null;
-    let domSkewMs: TimestampMs | undefined;
-    if (measured) {
-      const midpoint = timestampMs((measured.before + measured.after) / 2);
-      const skew = Math.max(Math.abs(measured.before - sample.timestamp), Math.abs(measured.after - sample.timestamp));
+      const midpoint = timestampMs((before + after) / 2);
+      const skew = Math.max(Math.abs(before - sample.timestamp), Math.abs(after - sample.timestamp));
       domSkewMs = timestampMs(skew);
       if (skew <= maxDomSkewMs) {
-        dom = { id: this.#nextId, timestampMs: midpoint, skewMs: timestampMs(skew), nodes: measured.nodes };
+        dom = { id: this.#nextId, timestampMs: midpoint, skewMs: timestampMs(skew), nodes: decodeDom(snapshot, this.frame, this.viewport) };
       } else {
         this.degrade("DOM_SNAPSHOT_STALE", "One or more frames exceeded the 50ms DOM alignment bound.");
       }
+    } catch (error) {
+      if (!this.signal.aborted) this.degrade("DOM_SNAPSHOT_UNAVAILABLE", `DOM snapshot failed. ${errorMessage(error)}`);
     }
+    if (this.signal.aborted || this.#generation !== sample.generation
+      || sample.timestamp <= (this.frames.at(-1)?.timestampMs ?? -1)) return;
     if (this.frames.length >= maxKeyframes) this.#retire(sample.timestamp);
     const frame: CapturedFrame = {
       id: frameId(this.#nextId++), timestampMs: sample.timestamp, png: sample.data, dom, staleDom: dom === null,
