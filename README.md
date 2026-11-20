@@ -133,5 +133,8 @@ pnpm corpus:build manifest.json ./review-corpus
 node peek.mjs review --corpus ./review-corpus
 ```
 
-
 人工圈選評估保留原始多邊形與截圖雜湊，DOM 合成不會把未匹配區域改成無焦點。候選清單可使用剩餘的第八個名額補上未覆蓋區域的變化內容，保留原先排序。`priorFocus` 是前幀顯著性估計（並非實測眼動），只供本地連續性檢查：相同語義單元、實際焦點位置差不超過 1px，且量化位移為零時，不把該單元的像素更新算作視線跳躍。原始 Jev 歸因仍保存在 cassette 與評估的 `rawChoice`，`choice` 記錄實際採用結果。溫度校準按網站留一驗證，以已選答案是否正確作二元損失，包含候選未涵蓋的錯誤。
+
+### 每週 Jev 校準
+
+在 GitHub repo 的 Actions secrets 設定 `JEV_API_KEY`（也可執行 `gh secret set JEV_API_KEY`）。[`Jev live calibration`](.github/workflows/jev-eval.yml) 於每週一 03:23 UTC 從預設分支執行；也可在 Actions 頁面按 **Run workflow** 手動觸發。它以 `--mode live --concurrency 1` 量測，每輪重新呼叫 API，門檻未過會標為失敗並仍上傳 `jev-calibration` 內的 `calibration.json`。日常 PR 驗證不使用金鑰，也不呼叫 Jev API。

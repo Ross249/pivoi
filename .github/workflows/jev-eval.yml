@@ -1,0 +1,40 @@
+name: Jev live calibration
+on:
+  schedule:
+    - cron: '23 3 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: jev-live-calibration
+  cancel-in-progress: false
+
+jobs:
+  calibrate:
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Run live calibration
+        id: calibration
+        env:
+          JEV_API_KEY: ${{ secrets.JEV_API_KEY }}
+        run: pnpm verify:jev-eval --mode live --concurrency 1 --out artifacts/eval/weekly
+      - name: Upload calibration results
+        if: always() && (steps.calibration.outcome == 'success' || steps.calibration.outcome == 'failure')
+        uses: actions/upload-artifact@v4
+        with:
+          name: jev-calibration
+          path: artifacts/eval/weekly/calibration.json
+          if-no-files-found: error
