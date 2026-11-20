@@ -1,0 +1,189 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { chromium } from "playwright-core";
+import { captureBundleSchema, saliencyFrameSchema, viewportSchema } from "@peek/contracts";
+import { coreMath } from "@peek/core-math";
+import { computedStyles, decodeDom } from "../../packages/02-driver-cdp/src/dom.ts";
+
+const viewport = viewportSchema.parse({ width: 1440, height: 900 });
+async function observe(html: string) {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ viewport });
+    await page.route("**/*", (route) =>
+      route.fulfill({
+        contentType: "text/html",
+        body: route.request().url().includes("third.test")
+          ? "<p>Other origin</p>"
+          : "<style>body{margin:0}svg,img{display:block}</style>" + html,
+      }),
+    );
+    await page.goto("https://first.test/");
+    const session = await page.context().newCDPSession(page);
+    const { frameTree } = await session.send("Page.getFrameTree");
+    const snapshot = await session.send("DOMSnapshot.captureSnapshot", { computedStyles });
+    const nodes = decodeDom(snapshot, frameTree.frame.id, viewport);
+    const bundle = captureBundleSchema.parse({
+      url: "https://first.test",
+      viewport,
+      events: [],
+      durationMs: 1,
+      ttiMs: 1,
+      endedBy: "QUIET",
+      degradations: [],
+      frames: [
+        {
+          id: 1,
+          timestampMs: 1,
+          png: "AA==",
+          staleDom: false,
+          dom: { id: 1, timestampMs: 1, skewMs: 0, nodes },
+        },
+      ],
+    });
+    const sense = saliencyFrameSchema.parse({
+      frameId: 1,
+      map: { columns: 1, rows: 1, values: [1] },
+      staticPeak: 1,
+      motionPeak: 0,
+      motionPoint: null,
+      change: 0,
+      entropy: 0,
+      anomalies: [],
+    });
+    return { nodes, candidates: coreMath.ground(bundle, sense) };
+  } finally {
+    await browser.close();
+  }
+}
+test("GROUND-1 visible labels omit hidden DOM and stylesheet syntax, accessible names take precedence", async () => {
+  const { nodes } = await observe(
+    '<button id="go">Go<style>.x{display:none;--var:red}</style><script type="application/json">"script"</script><noscript>fallback</noscript><template>template</template><span aria-hidden="true">secret</span><i style="display:none">hide</i><i style="visibility:hidden">ghost</i></button><button title="Search the site">Icon</button><button aria-label=".malformed{display:none}">Visible</button>',
+  );
+  assert.equal(nodes.find((n) => n.selector === "#go")?.label, "Go");
+  assert.ok(nodes.some((n) => n.label === "Search the site"));
+  assert.ok(nodes.every((n) => !/\{\s*display\s*:|--var|secret|ghost/u.test(n.label)));
+});
+test("GROUND-2 character spans and paragraph fragments aggregate at their rendered semantic owner", async () => {
+  const { nodes, candidates } = await observe(
+    '<h1 id="headline"><span><span>Soft</span><span>ware</span></span> <span>still</span> matters</h1><p id="sentence">Read <span>the</span> <strong>whole</strong> paragraph.</p>',
+  );
+  assert.equal(nodes.find((n) => n.selector === "#headline")?.label, "Software still matters");
+  assert.equal(nodes.find((n) => n.selector === "#sentence")?.label, "Read the whole paragraph.");
+  assert.ok(!candidates.some((n) => ["Soft", "ware", "the", "still", "whole"].includes(n.label)));
+});
+test("GROUND-3 interactive and card units win over child media, clipped viewport slivers are removed", async () => {
+  const { candidates } = await observe(
+    '<button id="buy" aria-label="Buy" style="width:150px;height:90px"><svg id="glyph" width="34" height="32" aria-label="Cart"></svg></button><a id="news" href="/news" style="display:block;width:400px;height:150px"><img id="thumb" alt="News photo" width="180" height="72"><h2>News today</h2></a><a id="edge" style="position:absolute;bottom:-32px;height:40px;width:500px" href="#">Bottom strip</a>',
+  );
+  assert.ok(candidates.some((n) => n.selector === "#buy") && candidates.some((n) => n.selector === "#news"));
+  assert.ok(!candidates.some((n) => ["#glyph", "#thumb", "#edge"].includes(n.selector ?? "")));
+});
+test("GROUND-4 generic media labels are unique, full-size cross-origin frames are marked", async () => {
+  const result = await observe(
+    '<video id="intro" aria-label="video region" width="160" height="100"></video><video id="demo" aria-label="video region" width="160" height="100"></video>',
+  );
+  const media = result.candidates.filter((n) => ["#intro", "#demo"].includes(n.selector ?? ""));
+  assert.equal(media.length, 2);
+  assert.equal(new Set(media.map((n) => n.label)).size, 2);
+  const frame = await observe(
+    '<iframe id="consent" title="Privacy preferences" style="width:100vw;height:100vh;border:0" src="https://third.test/consent"></iframe>',
+  );
+  assert.ok(
+    frame.candidates.some((n) => n.selector === "#consent" && "isOpaqueOverlay" in n && n.isOpaqueOverlay),
+  );
+});
+test("GROUND-5 the corpus quarantines challenge and stale screen-space transitions and records blank starts", async () => {
+  const { loadCorpus } = await import("../golden-eval/corpus.ts");
+  const rows = await loadCorpus();
+  assert.ok(
+    !rows.some((r) =>
+      r.state.candidates.some((c) => /reference id:|redirect to your|please wait\.{2}/iu.test(c.label)),
+    ),
+  );
+  assert.ok(
+    !rows.some(
+      (r) => "domSkewMs" in r.provenance && Number(r.provenance.domSkewMs) > 50 && r.candidates.length <= 1,
+    ),
+  );
+  assert.ok(rows.every((s) => "beforeIsBlank" in s && typeof s.beforeIsBlank === "boolean"));
+  assert.ok(rows.some((s) => "beforeIsBlank" in s && s.beforeIsBlank));
+});
+
+test("GROUND-6 CSS-spaced words and media-only controls keep the label and bounds of their semantic container", async () => {
+  const { nodes, candidates } = await observe(
+    '<h1 id="title"><span>Soft</span><span>ware</span><span style="margin-left:.4em">still</span><br>matters</h1><a id="read" href="/news" style="display:block;width:200px;height:90px"><img id="thumbnail" alt="Read the story" width="120" height="65"></a><button id="gear"><svg width="30" height="30"><title>Settings</title></svg></button>',
+  );
+  assert.equal(nodes.find((n) => n.selector === "#title")?.label, "Software still matters");
+  assert.equal(candidates.find((n) => n.selector === "#read")?.label, "Read the story");
+  assert.equal(candidates.find((n) => n.selector === "#gear")?.label, "Settings");
+  assert.ok(!candidates.some((n) => n.selector === "#thumbnail"));
+});
+
+test("GROUND-7 quality flags distinguish measured skew, an ordinary single DOM focus, and challenge text", async () => {
+  const { qualityFlags } = await import("@peek/core-math");
+  const { candidateFocusSchema, timestampMs, cssSelector } = await import("@peek/contracts");
+  const spot = candidateFocusSchema.parse({
+    frameId: 1,
+    selector: null,
+    label: "Visual focus",
+    role: "other",
+    rect: { x: 0, y: 0, width: 30, height: 30 },
+    point: { x: 15, y: 15 },
+    saliency: 1,
+    motion: 0,
+    interactive: false,
+    pendingHydration: false,
+  });
+  assert.deepEqual(qualityFlags([], false, timestampMs(51), [spot]), ["single-candidate-fallback"]);
+  assert.deepEqual(qualityFlags([], false, timestampMs(50), [spot]), []);
+  assert.deepEqual(qualityFlags([], true, timestampMs(49), [spot]), []);
+  assert.deepEqual(
+    qualityFlags([], false, timestampMs(160), [{ ...spot, selector: cssSelector("#consent") }]),
+    [],
+  );
+  assert.deepEqual(
+    qualityFlags(
+      ["Please wait...", "Reference ID: XY975301", "We will redirect to your requested page"],
+      false,
+      timestampMs(18),
+      [spot],
+    ),
+    ["bot-challenge"],
+  );
+  const { readFile } = await import("node:fs/promises");
+  const quarantined = (await readFile(new URL("../golden-eval/quarantine.jsonl", import.meta.url), "utf8"))
+    .trim()
+    .split("\n")
+    .map((l) => JSON.parse(l));
+  assert.ok(quarantined.some((s) => s.qualityFlags.includes("bot-challenge")));
+  assert.ok(
+    quarantined.some(
+      (s) => s.provenance.domSkewMs > 50 && s.qualityFlags.includes("single-candidate-fallback"),
+    ),
+  );
+});
+
+test("GROUND-8 inherited iframe origins and clipped covers below 80 percent are not opaque overlays", async () => {
+  const inherited = await observe(
+    '<iframe id="local" src="about:blank" title="Local panel" style="width:100vw;height:100vh;border:0"></iframe>',
+  );
+  assert.ok(!inherited.nodes.some((n) => n.isOpaqueOverlay));
+  const clipping = await observe(
+    '<iframe id="partial" src="https://third.test/panel" title="Partial panel" style="position:absolute;left:21vw;top:0;width:100vw;height:100vh;border:0"></iframe>',
+  );
+  assert.ok(!clipping.nodes.some((n) => n.isOpaqueOverlay));
+  const edge = await observe(
+    '<iframe id="cover" src="https://third.test/panel" title="Privacy controls" style="position:absolute;left:20vw;top:0;width:100vw;height:100vh;border:0"></iframe>',
+  );
+  assert.ok(edge.candidates.some((c) => c.selector === "#cover" && c.isOpaqueOverlay));
+});
+
+test("GROUND-9 anonymous images use source names and broken image notices do not become focus candidates", async () => {
+  const { nodes, candidates } = await observe(
+    '<img src="/Wikipedia-logo-v2.svg" width="200" height="200"><img id="broken" alt="image unavailable" width="400" height="250"><img id="unnamed" alt="image" src="/A1B7B17267448C65F4954558058_91495096_3C4D4.jpg" width="100" height="100"><h1>Read the article</h1>',
+  );
+  assert.ok(nodes.some((n) => n.label === "Wikipedia logo v2"));
+  assert.equal(nodes.find((n) => n.selector === "#unnamed")?.label, "Image on first.test");
+  assert.ok(!candidates.some((n) => n.selector === "#broken"));
+});

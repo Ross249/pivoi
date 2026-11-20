@@ -1,0 +1,81 @@
+{
+  "schemaVersion": "peek-jev/4",
+  "modelId": "jev-1.14.0",
+  "state": {
+    "priorFocus": {
+      "label": "Stay in focus",
+      "role": "heading",
+      "currentIndex": 0,
+      "stationary": true
+    },
+    "candidates": [
+      {
+        "label": "Stay in focus",
+        "role": "heading",
+        "position": "center",
+        "weight": "strong",
+        "motion": false,
+        "interactive": false,
+        "visualChange": {
+          "mean": 0,
+          "peak": 0,
+          "share": 0,
+          "changedArea": 0
+        },
+        "displacement": 0,
+        "overlay": false
+      },
+      {
+        "label": "Chat now",
+        "role": "button",
+        "position": "edge",
+        "weight": "strong",
+        "motion": true,
+        "interactive": true,
+        "visualChange": {
+          "mean": 0.5,
+          "peak": 0.75,
+          "share": 1,
+          "changedArea": 1
+        },
+        "displacement": 0,
+        "overlay": false
+      },
+      {
+        "label": "Read more",
+        "role": "button",
+        "position": "center",
+        "weight": "weak",
+        "motion": false,
+        "interactive": true,
+        "visualChange": {
+          "mean": 0,
+          "peak": 0,
+          "share": 0,
+          "changedArea": 0
+        },
+        "displacement": 0,
+        "overlay": false
+      }
+    ],
+    "transition": "motion",
+    "observation": {
+      "beforeBlank": false,
+      "change": 0,
+      "peak": 0.75
+    }
+  },
+  "choice": {
+    "index": 1,
+    "confidence": 0.88,
+    "probabilities": [
+      0.03,
+      0.88,
+      0,
+      0.09
+    ],
+    "attribution": "NORMAL",
+    "tokens": 606
+  },
+  "origin": "live"
+}

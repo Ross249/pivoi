@@ -1,0 +1,2019 @@
+[
+  {
+    "fixture": "01-clean-baseline",
+    "input": {
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "candidates": [
+        {
+          "frameId": 3,
+          "selector": "#hero-title",
+          "label": "A better first look",
+          "role": "heading",
+          "rect": {
+            "x": 172.796875,
+            "y": 130.5,
+            "width": 786.90625,
+            "height": 101
+          },
+          "point": {
+            "x": 566.25,
+            "y": 181
+          },
+          "saliency": 1,
+          "motion": 0,
+          "visualChange": {
+            "mean": 0.28248187741070374,
+            "peak": 0.6334117647058823,
+            "share": 0.3139048395058251,
+            "changedArea": 1
+          },
+          "interactive": false,
+          "pendingHydration": false
+        },
+        {
+          "frameId": 3,
+          "selector": "#hero-cta",
+          "label": "Get started",
+          "role": "button",
+          "rect": {
+            "x": 172.796875,
+            "y": 257.5,
+            "width": 168.015625,
+            "height": 60
+          },
+          "point": {
+            "x": 256.8046875,
+            "y": 287.5
+          },
+          "saliency": 0.8326850487303192,
+          "motion": 0.7123137254901961,
+          "visualChange": {
+            "mean": 0.5313773581438545,
+            "peak": 0.7123137254901961,
+            "share": 0.07489744787177915,
+            "changedArea": 1
+          },
+          "interactive": true,
+          "pendingHydration": false
+        }
+      ],
+      "transition": "steady",
+      "mode": "replay",
+      "observation": {
+        "beforeBlank": true,
+        "change": 0.055186385020997084,
+        "peak": 0.7123137254901961
+      }
+    },
+    "key": "982d028655197ccf076cada83b11e2e09ef2533178a6c79d88088acd6b759b7e"
+  },
+  {
+    "fixture": "02-focal-cls-hijack",
+    "input": {
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "candidates": [
+        {
+          "frameId": 3,
+          "selector": "html:nth-of-type(1) > body:nth-of-type(1) > main:nth-of-type(1) > section:nth-of-type(1) > p:nth-of-type(1)",
+          "label": "A focused workspace for your next project.",
+          "role": "text",
+          "rect": {
+            "x": 172.796875,
+            "y": 511,
+            "width": 498.015625,
+            "height": 21
+          },
+          "prevRect": {
+            "x": 172.796875,
+            "y": 511,
+            "width": 498.015625,
+            "height": 21
+          },
+          "point": {
+            "x": 421.8046875,
+            "y": 521.5
+          },
+          "saliency": 0.6642081574516894,
+          "motion": 0,
+          "visualChange": {
+            "mean": 0.09193911210935389,
+            "peak": 0.13375163398692808,
+            "share": 0.03126405344543978,
+            "changedArea": 1
+          },
+          "interactive": false,
+          "pendingHydration": false
+        },
+        {
+          "frameId": 3,
+          "selector": "html:nth-of-type(1) > body:nth-of-type(1) > main:nth-of-type(1) > section:nth-of-type(2) > p:nth-of-type(1)",
+          "label": "Start with the essentials.",
+          "role": "text",
+          "rect": {
+            "x": 172.796875,
+            "y": 701,
+            "width": 498.015625,
+            "height": 21
+          },
+          "prevRect": {
+            "x": 172.796875,
+            "y": 701,
+            "width": 498.015625,
+            "height": 21
+          },
+          "point": {
+            "x": 421.8046875,
+            "y": 711.5
+          },
+          "saliency": 0.4203857355179084,
+          "motion": 0,
+          "visualChange": {
+            "mean": 0.06145250188834805,
+            "peak": 0.13898039215686267,
+            "share": 0.020897029124102594,
+            "changedArea": 1
+          },
+          "interactive": false,
+          "pendingHydration": false
+        }
+      ],
+      "transition": "steady",
+      "mode": "replay",
+      "observation": {
+        "beforeBlank": true,
+        "change": 0.023730794733352198,
+        "peak": 0.13898039215686267
+      }
+    },
+    "key": "48abdc7d3611e9eea0d333d2ab82f0ea252dba13f4991686d0fafdf27354b490"
+  },
+  {
+    "fixture": "02-focal-cls-hijack",
+    "input": {
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "candidates": [
+        {
+          "frameId": 4,
+          "selector": "#hero-title",
+          "label": "A better first look",
+          "role": "heading",
+          "rect": {
+            "x": 172.796875,
+            "y": 170.5,
+            "width": 786.90625,
+            "height": 101
+          },
+          "point": {
+            "x": 566.25,
+            "y": 221
+          },
+          "saliency": 1,
+          "motion": 0.617202614379085,
+          "visualChange": {
+            "mean": 0.2640119836724875,
+            "peak": 0.617202614379085,
+            "share": 0.9489356620024094,
+            "changedArea": 0.7761755343316115
+          },
+          "interactive": false,
+          "pendingHydration": false
+        }
+      ],
+      "previousFocus": {
+        "frameId": 3,
+        "selector": "html:nth-of-type(1) > body:nth-of-type(1) > main:nth-of-type(1) > section:nth-of-type(1) > p:nth-of-type(1)",
+        "label": "A focused workspace for your next project.",
+        "role": "text",
+        "rect": {
+          "x": 172.796875,
+          "y": 511,
+          "width": 498.015625,
+          "height": 21
+        },
+        "prevRect": {
+          "x": 172.796875,
+          "y": 511,
+          "width": 498.015625,
+          "height": 21
+        },
+        "point": {
+          "x": 421.8046875,
+          "y": 521.5
+        },
+        "saliency": 0.6642081574516894,
+        "motion": 0,
+        "visualChange": {
+          "mean": 0.09193911210935389,
+          "peak": 0.13375163398692808,
+          "share": 0.03126405344543978,
+          "changedArea": 1
+        },
+        "interactive": false,
+        "pendingHydration": false
+      },
+      "transition": "steady",
+      "mode": "replay",
+      "observation": {
+        "beforeBlank": false,
+        "change": 0.017061854693568246,
+        "peak": 0.617202614379085
+      }
+    },
+    "key": "ae7946bc335db9690926a49a8ad44dc4431782f70ae2fd2abc12ea7a43b9e411"
+  },
+  {
+    "fixture": "02-focal-cls-hijack",
+    "input": {
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "candidates": [
+        {
+          "frameId": 5,
+          "selector": "#promo-banner",
+          "label": "FLASH SALE TODAY",
+          "role": "banner",
+          "rect": {
+            "x": 0,
+            "y": 0,
+            "width": 1440,
+            "height": 140
+          },
+          "point": {
+            "x": 720,
+            "y": 70
+          },
+          "saliency": 1,
+          "motion": 0.7099084967320259,
+          "visualChange": {
+            "mean": 0.6250679982137757,
+            "peak": 0.7099084967320259,
+            "share": 0.6693890362672452,
+            "changedArea": 1
+          },
+          "interactive": false,
+          "pendingHydration": false
+        },
+        {
+          "frameId": 5,
+          "selector": "#hero-title",
+          "label": "A better first look",
+          "role": "heading",
+          "rect": {
+            "x": 172.796875,
+            "y": 310.5,
+            "width": 786.90625,
+            "height": 101
+          },
+          "prevRect": {
+            "x": 172.796875,
+            "y": 170.5,
+            "width": 786.90625,
+            "height": 101
+          },
+          "point": {
+            "x": 566.25,
+            "y": 361
+          },
+          "saliency": 1,
+          "motion": 0,
+          "visualChange": {
+            "mean": 0.2570441921719997,
+            "peak": 0.6875816993464053,
+            "share": 0.10852079494062611,
+            "changedArea": 0.8760810603379614
+          },
+          "interactive": false,
+          "pendingHydration": false
+        }
+      ],
+      "previousFocus": {
+        "frameId": 4,
+        "selector": "#hero-title",
+        "label": "A better first look",
+        "role": "heading",
+        "rect": {
+          "x": 172.796875,
+          "y": 170.5,
+          "width": 786.90625,
+          "height": 101
+        },
+        "point": {
+          "x": 566.25,
+          "y": 221
+        },
+        "saliency": 1,
+        "motion": 0.617202614379085,
+        "visualChange": {
+          "mean": 0.2640119836724875,
+          "peak": 0.617202614379085,
+          "share": 0.9489356620024094,
+          "changedArea": 0.7761755343316115
+        },
+        "interactive": false,
+        "pendingHydration": false
+      },
+      "transition": "layout",
+      "mode": "replay",
+      "observation": {
+        "beforeBlank": false,
+        "change": 0.14525603864734354,
+        "peak": 0.7099084967320259
+      }
+    },
+    "key": "013161e0693e881f8dff4b0f3767864d2a7b09a6fd4345aaa9b8ff9bc117cc83"
+  },
+  {
+    "fixture": "03-below-fold-cls-noise",
+    "input": {
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "candidates": [
+        {
+          "frameId": 3,
+          "selector": "#hero-title",
+          "label": "Build with focus",
+          "role": "heading",
+          "rect": {
+            "x": 172.796875,
+            "y": 130.5,
+            "width": 786.90625,
+            "height": 101
+          },
+          "prevRect": {
+            "x": 172.796875,
+            "y": 130.5,
+            "width": 786.90625,
+            "height": 101
+          },
+          "point": {
+            "x": 566.25,
+            "y": 181
+          },
+          "saliency": 1,
+          "motion": 0,
+          "visualChange": {
+            "mean": 0.27082042207999657,
+            "peak": 0.6212287581699346,
+            "share": 0.3128977495202939,
+            "changedArea": 1
+          },
+          "interactive": false,
+          "pendingHydration": false
+        },
+        {
+          "frameId": 3,
+          "selector": "#hero-cta",
+          "label": "Get started",
+          "role": "button",
+          "rect": {
+            "x": 172.796875,
+            "y": 257.5,
+            "width": 168.015625,
+            "height": 60
+          },
+          "prevRect": {
+            "x": 172.796875,
+            "y": 257.5,
+            "width": 168.015625,
+            "height": 60
+          },
+          "point": {
+            "x": 256.8046875,
+            "y": 287.5
+          },
+          "saliency": 0.8785049161534813,
+          "motion": 0.7123137254901961,
+          "visualChange": {
+            "mean": 0.5314044616647577,
+            "peak": 0.7123137254901961,
+            "share": 0.07787584625848201,
+            "changedArea": 1
+          },
+          "interactive": true,
+          "pendingHydration": false
+        }
+      ],
+      "transition": "steady",
+      "mode": "replay",
+      "observation": {
+        "beforeBlank": true,
+        "change": 0.053078462947175574,
+        "peak": 0.7123137254901961
+      }
+    },
+    "key": "862fa049ad3861e611aa5720274720f0c93a227822b54c6d61d3512ed2a37902"
+  },
+  {
+    "fixture": "03-below-fold-cls-noise",
+    "input": {
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "candidates": [
+        {
+          "frameId": 4,
+          "selector": "#hero-title",
+          "label": "Build with focus",
+          "role": "heading",
+          "rect": {
+            "x": 172.796875,
+            "y": 130.5,
+            "width": 786.90625,
+            "height": 101
+          },
+          "prevRect": {
+            "x": 172.796875,
+            "y": 130.5,
+            "width": 786.90625,
+            "height": 101
+          },
+          "point": {
+            "x": 566.25,
+            "y": 181
+          },
+          "saliency": 1,
+          "motion": 0,
+          "visualChange": {
+            "mean": 0,
+            "peak": 0,
+            "share": 0,
+            "changedArea": 0
+          },
+          "interactive": false,
+          "pendingHydration": false
+        },
+        {
+          "frameId": 4,
+          "selector": "#hero-cta",
+          "label": "Get started",
+          "role": "button",
+          "rect": {
+            "x": 172.796875,
+            "y": 257.5,
+            "width": 168.015625,
+            "height": 60
+          },
+          "prevRect": {
+            "x": 172.796875,
+            "y": 257.5,
+            "width": 168.015625,
+            "height": 60
+          },
+          "point": {
+            "x": 256.8046875,
+            "y": 287.5
+          },
+          "saliency": 0.4555985400694257,
+          "motion": 0,
+          "visualChange": {
+            "mean": 0,
+            "peak": 0,
+            "share": 0,
+            "changedArea": 0
+          },
+          "interactive": true,
+          "pendingHydration": false
+        }
+      ],
+      "previousFocus": {
+        "frameId": 3,
+        "selector": "#hero-title",
+        "label": "Build with focus",
+        "role": "heading",
+        "rect": {
+          "x": 172.796875,
+          "y": 130.5,
+          "width": 786.90625,
+          "height": 101
+        },
+        "prevRect": {
+          "x": 172.796875,
+          "y": 130.5,
+          "width": 786.90625,
+          "height": 101
+        },
+        "point": {
+          "x": 566.25,
+          "y": 181
+        },
+        "saliency": 1,
+        "motion": 0,
+        "visualChange": {
+          "mean": 0.27082042207999657,
+          "peak": 0.6212287581699346,
+          "share": 0.3128977495202939,
+          "changedArea": 1
+        },
+        "interactive": false,
+        "pendingHydration": false
+      },
+      "transition": "steady",
+      "mode": "replay",
+      "observation": {
+        "beforeBlank": false,
+        "change": 0.00003858419374190899,
+        "peak": 0.02222222222222222
+      }
+    },
+    "key": "f3ece7ac9c8f73ab90771d61f4a16abc88ff5eb34789e949374b312bef334d9b"
+  },
+  {
+    "fixture": "04-fout-font-flash",
+    "input": {
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "candidates": [
+        {
+          "frameId": 3,
+          "selector": "#font-title",
+          "label": "WIDE WORK FOR WEB",
+          "role": "heading",
+          "rect": {
+            "x": 172.796875,
+            "y": 136.203125,
+            "width": 890,
+            "height": 89.59375
+          },
+          "prevRect": {
+            "x": 172.796875,
+            "y": 136.203125,
+            "width": 890,
+            "height": 89.59375
+          },
+          "point": {
+            "x": 617.796875,
+            "y": 181
+          },
+          "saliency": 1,
+          "motion": 0,
+          "visualChange": {
+            "mean": 0.27293413395288846,
+            "peak": 0.6425098039215686,
+            "share": 0.30480092924232294,
+            "changedArea": 1
+          },
+          "interactive": false,
+          "pendingHydration": false
+        },
+        {
+          "frameId": 3,
+          "selector": "#hero-cta",
+          "label": "Read more",
+          "role": "button",
+          "rect": {
+            "x": 172.796875,
+            "y": 251.796875,
+            "width": 161.828125,
+            "height": 60
+          },
+          "prevRect": {
+            "x": 172.796875,
+            "y": 251.796875,
+            "width": 161.828125,
+            "height": 60
+          },
+          "point": {
+            "x": 253.7109375,
+            "y": 281.796875
+          },
+          "saliency": 0.8780367586877399,
+          "motion": 0.7233986928104578,
+          "visualChange": {
+            "mean": 0.5661179045802264,
+            "peak": 0.7233986928104578,
+            "share": 0.0769844223411981,
+            "changedArea": 1
+          },
+          "interactive": true,
+          "pendingHydration": false
+        }
+      ],
+      "transition": "steady",
+      "mode": "replay",
+      "observation": {
+        "beforeBlank": true,
+        "change": 0.05509399766347754,
+        "peak": 0.7233986928104578
+      }
+    },
+    "key": "0cb2cbd3ff8e75c58a57c8c4efd70567256b6314da9a659c2161be4d17b4a8cd"
+  },
+  {
+    "fixture": "04-fout-font-flash",
+    "input": {
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "candidates": [
+        {
+          "frameId": 4,
+          "selector": "#font-title",
+          "label": "WIDE WORK FOR WEB",
+          "role": "heading",
+          "rect": {
+            "x": 172.796875,
+            "y": 78,
+            "width": 890,
+            "height": 268.78125
+          },
+          "prevRect": {
+            "x": 172.796875,
+            "y": 136.203125,
+            "width": 890,
+            "height": 89.59375
+          },
+          "point": {
+            "x": 617.796875,
+            "y": 212.390625
+          },
+          "saliency": 1,
+          "motion": 0,
+          "visualChange": {
+            "mean": 0.24504632131511023,
+            "peak": 0.6598169934640523,
+            "share": 0.8229274059525497,
+            "changedArea": 0.7047093045830548
+          },
+          "interactive": false,
+          "pendingHydration": false
+        },
+        {
+          "frameId": 4,
+          "selector": "#hero-cta",
+          "label": "Read more",
+          "role": "button",
+          "rect": {
+            "x": 172.796875,
+            "y": 372.78125,
+            "width": 161.828125,
+            "height": 60
+          },
+          "prevRect": {
+            "x": 172.796875,
+            "y": 251.796875,
+            "width": 161.828125,
+            "height": 60
+          },
+          "point": {
+            "x": 253.7109375,
+            "y": 402.78125
+          },
+          "saliency": 0.8772739789546701,
+          "motion": 0.7228758169934641,
+          "visualChange": {
+            "mean": 0.5275762019249214,
+            "peak": 0.7228758169934641,
+            "share": 0.07191422629667293,
+            "changedArea": 0.9964656858835235
+          },
+          "interactive": true,
+          "pendingHydration": false
+        }
+      ],
+      "previousFocus": {
+        "frameId": 3,
+        "selector": "#font-title",
+        "label": "WIDE WORK FOR WEB",
+        "role": "heading",
+        "rect": {
+          "x": 172.796875,
+          "y": 136.203125,
+          "width": 890,
+          "height": 89.59375
+        },
+        "prevRect": {
+          "x": 172.796875,
+          "y": 136.203125,
+          "width": 890,
+          "height": 89.59375
+        },
+        "point": {
+          "x": 617.796875,
+          "y": 181
+        },
+        "saliency": 1,
+        "motion": 0,
+        "visualChange": {
+          "mean": 0.27293413395288846,
+          "peak": 0.6425098039215686,
+          "share": 0.30480092924232294,
+          "changedArea": 1
+        },
+        "interactive": false,
+        "pendingHydration": false
+      },
+      "transition": "layout",
+      "mode": "replay",
+      "observation": {
+        "beforeBlank": false,
+        "change": 0.054963026112216234,
+        "peak": 0.7228758169934641
+      }
+    },
+    "key": "ad371d049dc7bfd5edf3d876ede2c304a097063f644bf1f4b3f8746d0c9d50a7"
+  },
+  {
+    "fixture": "05-skeleton-morph-mismatch",
+    "input": {
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "candidates": [
+        {
+          "frameId": 3,
+          "selector": "#skeleton > i:nth-of-type(1)",
+          "label": "skeleton",
+          "role": "skeleton",
+          "rect": {
+            "x": 55,
+            "y": 55,
+            "width": 424.65625,
+            "height": 480
+          },
+          "prevRect": {
+            "x": 55,
+            "y": 55,
+            "width": 424.65625,
+            "height": 480
+          },
+          "point": {
+            "x": 267.328125,
+            "y": 295
+          },
+          "saliency": 0.6844358588358889,
+          "motion": 0,
+          "visualChange": {
+            "mean": 0.06972505412397303,
+            "peak": 0.09228758169934642,
+            "share": 0.2137585096909294,
+            "changedArea": 1
+          },
+          "interactive": false,
+          "pendingHydration": false
+        },
+        {
+          "frameId": 3,
+          "selector": "#skeleton > i:nth-of-type(3)",
+          "label": "skeleton",
+          "role": "skeleton",
+          "rect": {
+            "x": 960.328125,
+            "y": 55,
+            "width": 424.65625,
+            "height": 480
+          },
+          "prevRect": {
+            "x": 960.328125,
+            "y": 55,
+            "width": 424.65625,
+            "height": 480
+          },
+          "point": {
+            "x": 1172.65625,
+            "y": 295
+          },
+          "saliency": 0.6296811104464484,
+          "motion": 0.09228758169934644,
+          "visualChange": {
+            "mean": 0.06972523264265756,
+            "peak": 0.09228758169934644,
+            "share": 0.2137590569818343,
+            "changedArea": 1
+          },
+          "interactive": false,
+          "pendingHydration": false
+        },
+        {
+          "frameId": 3,
+          "selector": "#skeleton > i:nth-of-type(2)",
+          "label": "skeleton",
+          "role": "skeleton",
+          "rect": {
+            "x": 507.65625,
+            "y": 55,
+            "width": 424.671875,
+            "height": 480
+          },
+          "prevRect": {
+            "x": 507.65625,
+            "y": 55,
+            "width": 424.671875,
+            "height": 480
+          },
+          "point": {
+            "x": 719.9921875,
+            "y": 295
+          },
+          "saliency": 0.6058465286095478,
+          "motion": 0,
+          "visualChange": {
+            "mean": 0.068857161084543,
+            "peak": 0.09098039215686274,
+            "share": 0.2111055472161949,
+            "changedArea": 1
+          },
+          "interactive": false,
+          "pendingHydration": false
+        }
+      ],
+      "transition": "steady",
+      "mode": "replay",
+      "observation": {
+        "beforeBlank": true,
+        "change": 0.05130257964699567,
+        "peak": 0.09228758169934644
+      }
+    },
+    "key": "000a0993a6c0ff8424cde12df17f43d1b0a937d56c777dc312fc413f4a6aec77"
+  },
+  {
+    "fixture": "05-skeleton-morph-mismatch",
+    "input": {
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "candidates": [
+        {
+          "frameId": 4,
+          "selector": "#billboard",
+          "label": "Make a bold start",
+          "role": "banner",
+          "rect": {
+            "x": 0,
+            "y": 0,
+            "width": 1440,
+            "height": 370
+          },
+          "point": {
+            "x": 720,
+            "y": 185
+          },
+          "saliency": 1,
+          "motion": 0.789542483660131,
+          "visualChange": {
+            "mean": 0.7165594887299893,
+            "peak": 0.789542483660131,
+            "share": 0.9473846611608726,
+            "changedArea": 1
+          },
+          "interactive": false,
+          "pendingHydration": false
+        }
+      ],
+      "previousFocus": {
+        "frameId": 3,
+        "selector": "#skeleton > i:nth-of-type(1)",
+        "label": "skeleton",
+        "role": "skeleton",
+        "rect": {
+          "x": 55,
+          "y": 55,
+          "width": 424.65625,
+          "height": 480
+        },
+        "prevRect": {
+          "x": 55,
+          "y": 55,
+          "width": 424.65625,
+          "height": 480
+        },
+        "point": {
+          "x": 267.328125,
+          "y": 295
+        },
+        "saliency": 0.6844358588358889,
+        "motion": 0,
+        "visualChange": {
+          "mean": 0.06972505412397303,
+          "peak": 0.09228758169934642,
+          "share": 0.2137585096909294,
+          "changedArea": 1
+        },
+        "interactive": false,
+        "pendingHydration": false
+      },
+      "transition": "skeleton",
+      "mode": "replay",
+      "observation": {
+        "beforeBlank": false,
+        "change": 0.31094610211234314,
+        "peak": 0.789542483660131
+      }
+    },
+    "key": "94650f03dcf47b637b5d4f013a531ff2195f45b9a498e32e9b923dcb26cae849"
+  },
+  {
+    "fixture": "06-corner-motion-magnet",
+    "input": {
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "candidates": [
+        {
+          "frameId": 3,
+          "selector": "#hero-title",
+          "label": "Stay in focus",
+          "role": "heading",
+          "rect": {
+            "x": 172.796875,
+            "y": 130.5,
+            "width": 786.90625,
+            "height": 101
+          },
+          "point": {
+            "x": 566.25,
+            "y": 181
+          },
+          "saliency": 1,
+          "motion": 0,
+          "visualChange": {
+            "mean": 0.21598502046967122,
+            "peak": 0.5307712418300653,
+            "share": 0.26925307189620923,
+            "changedArea": 1
+          },
+          "interactive": false,
+          "pendingHydration": false
+        },
+        {
+          "frameId": 3,
+          "selector": "#hero-cta",
+          "label": "Read more",
+          "role": "button",
+          "rect": {
+            "x": 172.796875,
+            "y": 257.5,
+            "width": 161.828125,
+            "height": 60
+          },
+          "point": {
+            "x": 253.7109375,
+            "y": 287.5
+          },
+          "saliency": 0.8808808810686043,
+          "motion": 0.7592679738562093,
+          "visualChange": {
+            "mean": 0.5352448481783452,
+            "peak": 0.7592679738562093,
+            "share": 0.08151741792990799,
+            "changedArea": 1
+          },
+          "interactive": true,
+          "pendingHydration": false
+        }
+      ],
+      "transition": "steady",
+      "mode": "replay",
+      "observation": {
+        "beforeBlank": true,
+        "change": 0.049192889394082825,
+        "peak": 0.7592679738562093
+      }
+    },
+    "key": "8a2baff5cc58c6e04d072b0f309a50dab13677a0e4cf5890130a57f66b1582f1"
+  },
+  {
+    "fixture": "06-corner-motion-magnet",
+    "input": {
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "candidates": [
+        {
+          "frameId": 4,
+          "selector": "#help-bubble",
+          "label": "Chat now",
+          "role": "button",
+          "rect": {
+            "x": 1248,
+            "y": 736,
+            "width": 168,
+            "height": 140
+          },
+          "point": {
+            "x": 1332,
+            "y": 806
+          },
+          "saliency": 0.9225356281423036,
+          "motion": 0.5299346405228758,
+          "visualChange": {
+            "mean": 0.38480099750044916,
+            "peak": 0.5299346405228758,
+            "share": 0.8151344822333276,
+            "changedArea": 0.9744454303460514
+          },
+          "interactive": true,
+          "pendingHydration": false
+        },
+        {
+          "frameId": 4,
+          "selector": "#hero-title",
+          "label": "Stay in focus",
+          "role": "heading",
+          "rect": {
+            "x": 172.796875,
+            "y": 130.5,
+            "width": 786.90625,
+            "height": 101
+          },
+          "prevRect": {
+            "x": 172.796875,
+            "y": 130.5,
+            "width": 786.90625,
+            "height": 101
+          },
+          "point": {
+            "x": 566.25,
+            "y": 181
+          },
+          "saliency": 0.902419813321245,
+          "motion": 0,
+          "visualChange": {
+            "mean": 0,
+            "peak": 0,
+            "share": 0,
+            "changedArea": 0
+          },
+          "interactive": false,
+          "pendingHydration": false
+        },
+        {
+          "frameId": 4,
+          "selector": "#hero-cta",
+          "label": "Read more",
+          "role": "button",
+          "rect": {
+            "x": 172.796875,
+            "y": 257.5,
+            "width": 161.828125,
+            "height": 60
+          },
+          "prevRect": {
+            "x": 172.796875,
+            "y": 257.5,
+            "width": 161.828125,
+            "height": 60
+          },
+          "point": {
+            "x": 253.7109375,
+            "y": 287.5
+          },
+          "saliency": 0.39841960906845153,
+          "motion": 0,
+          "visualChange": {
+            "mean": 0,
+            "peak": 0,
+            "share": 0,
+            "changedArea": 0
+          },
+          "interactive": true,
+          "pendingHydration": false
+        }
+      ],
+      "previousFocus": {
+        "frameId": 3,
+        "selector": "#hero-title",
+        "label": "Stay in focus",
+        "role": "heading",
+        "rect": {
+          "x": 172.796875,
+          "y": 130.5,
+          "width": 786.90625,
+          "height": 101
+        },
+        "point": {
+          "x": 566.25,
+          "y": 181
+        },
+        "saliency": 1,
+        "motion": 0,
+        "visualChange": {
+          "mean": 0.21598502046967122,
+          "peak": 0.5307712418300653,
+          "share": 0.26925307189620923,
+          "changedArea": 1
+        },
+        "interactive": false,
+        "pendingHydration": false
+      },
+      "transition": "motion",
+      "mode": "replay",
+      "observation": {
+        "beforeBlank": false,
+        "change": 0.00856720659278204,
+        "peak": 0.5299346405228758
+      }
+    },
+    "key": "ea01529d66da776bf671984be20c92e1fac462d350472b53b1c3610f10a03bd1"
+  },
+  {
+    "fixture": "06-corner-motion-magnet",
+    "input": {
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "candidates": [
+        {
+          "frameId": 5,
+          "selector": "#hero-title",
+          "label": "Stay in focus",
+          "role": "heading",
+          "rect": {
+            "x": 172.796875,
+            "y": 130.5,
+            "width": 786.90625,
+            "height": 101
+          },
+          "prevRect": {
+            "x": 172.796875,
+            "y": 130.5,
+            "width": 786.90625,
+            "height": 101
+          },
+          "point": {
+            "x": 566.25,
+            "y": 181
+          },
+          "saliency": 1,
+          "motion": 0,
+          "visualChange": {
+            "mean": 0,
+            "peak": 0,
+            "share": 0,
+            "changedArea": 0
+          },
+          "interactive": false,
+          "pendingHydration": false
+        },
+        {
+          "frameId": 5,
+          "selector": "#help-bubble",
+          "label": "Chat now",
+          "role": "button",
+          "rect": {
+            "x": 1248,
+            "y": 736,
+            "width": 168,
+            "height": 140
+          },
+          "prevRect": {
+            "x": 1248,
+            "y": 736,
+            "width": 168,
+            "height": 140
+          },
+          "point": {
+            "x": 1332,
+            "y": 806
+          },
+          "saliency": 0.7239843137254902,
+          "motion": 0.3179084967320262,
+          "visualChange": {
+            "mean": 0.15058701354938106,
+            "peak": 0.3179084967320262,
+            "share": 0.8773735203018524,
+            "changedArea": 0.9411416740609285
+          },
+          "interactive": true,
+          "pendingHydration": false
+        },
+        {
+          "frameId": 5,
+          "selector": "#hero-cta",
+          "label": "Read more",
+          "role": "button",
+          "rect": {
+            "x": 172.796875,
+            "y": 257.5,
+            "width": 161.828125,
+            "height": 60
+          },
+          "prevRect": {
+            "x": 172.796875,
+            "y": 257.5,
+            "width": 161.828125,
+            "height": 60
+          },
+          "point": {
+            "x": 253.7109375,
+            "y": 287.5
+          },
+          "saliency": 0.4316504491553643,
+          "motion": 0,
+          "visualChange": {
+            "mean": 0,
+            "peak": 0,
+            "share": 0,
+            "changedArea": 0
+          },
+          "interactive": true,
+          "pendingHydration": false
+        }
+      ],
+      "previousFocus": {
+        "frameId": 4,
+        "selector": "#help-bubble",
+        "label": "Chat now",
+        "role": "button",
+        "rect": {
+          "x": 1248,
+          "y": 736,
+          "width": 168,
+          "height": 140
+        },
+        "point": {
+          "x": 1332,
+          "y": 806
+        },
+        "saliency": 0.9225356281423036,
+        "motion": 0.5299346405228758,
+        "visualChange": {
+          "mean": 0.38480099750044916,
+          "peak": 0.5299346405228758,
+          "share": 0.8151344822333276,
+          "changedArea": 0.9744454303460514
+        },
+        "interactive": true,
+        "pendingHydration": false
+      },
+      "transition": "motion",
+      "mode": "replay",
+      "observation": {
+        "beforeBlank": false,
+        "change": 0.0031148369170534568,
+        "peak": 0.3179084967320262
+      }
+    },
+    "key": "e4e88859727579848bf97cb996e3019c4a0d94c15cd9b2dbc72a521c86da55fa"
+  },
+  {
+    "fixture": "06-corner-motion-magnet",
+    "input": {
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "candidates": [
+        {
+          "frameId": 7,
+          "selector": "#hero-title",
+          "label": "Stay in focus",
+          "role": "heading",
+          "rect": {
+            "x": 172.796875,
+            "y": 130.5,
+            "width": 786.90625,
+            "height": 101
+          },
+          "prevRect": {
+            "x": 172.796875,
+            "y": 130.5,
+            "width": 786.90625,
+            "height": 101
+          },
+          "point": {
+            "x": 566.25,
+            "y": 181
+          },
+          "saliency": 1,
+          "motion": 0,
+          "visualChange": {
+            "mean": 0,
+            "peak": 0,
+            "share": 0,
+            "changedArea": 0
+          },
+          "interactive": false,
+          "pendingHydration": false
+        },
+        {
+          "frameId": 7,
+          "selector": "#help-bubble",
+          "label": "Chat now",
+          "role": "button",
+          "rect": {
+            "x": 1248,
+            "y": 736,
+            "width": 168,
+            "height": 140
+          },
+          "prevRect": {
+            "x": 1248,
+            "y": 736,
+            "width": 168,
+            "height": 140
+          },
+          "point": {
+            "x": 1332,
+            "y": 806
+          },
+          "saliency": 0.5245466010120551,
+          "motion": 0.18232679738562094,
+          "visualChange": {
+            "mean": 0.028407884893087668,
+            "peak": 0.18232679738562094,
+            "share": 1,
+            "changedArea": 0.2661934338952972
+          },
+          "interactive": true,
+          "pendingHydration": false
+        },
+        {
+          "frameId": 7,
+          "selector": "#hero-cta",
+          "label": "Read more",
+          "role": "button",
+          "rect": {
+            "x": 172.796875,
+            "y": 257.5,
+            "width": 161.828125,
+            "height": 60
+          },
+          "prevRect": {
+            "x": 172.796875,
+            "y": 257.5,
+            "width": 161.828125,
+            "height": 60
+          },
+          "point": {
+            "x": 253.7109375,
+            "y": 287.5
+          },
+          "saliency": 0.43165044915536444,
+          "motion": 0,
+          "visualChange": {
+            "mean": 0,
+            "peak": 0,
+            "share": 0,
+            "changedArea": 0
+          },
+          "interactive": true,
+          "pendingHydration": false
+        }
+      ],
+      "previousFocus": {
+        "frameId": 5,
+        "selector": "#hero-title",
+        "label": "Stay in focus",
+        "role": "heading",
+        "rect": {
+          "x": 172.796875,
+          "y": 130.5,
+          "width": 786.90625,
+          "height": 101
+        },
+        "prevRect": {
+          "x": 172.796875,
+          "y": 130.5,
+          "width": 786.90625,
+          "height": 101
+        },
+        "point": {
+          "x": 566.25,
+          "y": 181
+        },
+        "saliency": 1,
+        "motion": 0,
+        "visualChange": {
+          "mean": 0,
+          "peak": 0,
+          "share": 0,
+          "changedArea": 0
+        },
+        "interactive": false,
+        "pendingHydration": false
+      },
+      "transition": "steady",
+      "mode": "replay",
+      "observation": {
+        "beforeBlank": false,
+        "change": 0.0005155505036152947,
+        "peak": 0.18232679738562094
+      }
+    },
+    "key": "a024d572081e1101eafb5db6853364d352a4235a91cdf8750da1675ba0c98012"
+  },
+  {
+    "fixture": "06-corner-motion-magnet",
+    "input": {
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "candidates": [
+        {
+          "frameId": 8,
+          "selector": "#hero-title",
+          "label": "Stay in focus",
+          "role": "heading",
+          "rect": {
+            "x": 172.796875,
+            "y": 130.5,
+            "width": 786.90625,
+            "height": 101
+          },
+          "prevRect": {
+            "x": 172.796875,
+            "y": 130.5,
+            "width": 786.90625,
+            "height": 101
+          },
+          "point": {
+            "x": 566.25,
+            "y": 181
+          },
+          "saliency": 1,
+          "motion": 0,
+          "visualChange": {
+            "mean": 0,
+            "peak": 0,
+            "share": 0,
+            "changedArea": 0
+          },
+          "interactive": false,
+          "pendingHydration": false
+        },
+        {
+          "frameId": 8,
+          "selector": "#help-bubble",
+          "label": "Chat now",
+          "role": "button",
+          "rect": {
+            "x": 1248,
+            "y": 736,
+            "width": 168,
+            "height": 140
+          },
+          "prevRect": {
+            "x": 1248,
+            "y": 736,
+            "width": 168,
+            "height": 140
+          },
+          "point": {
+            "x": 1332,
+            "y": 806
+          },
+          "saliency": 0.7164596078431372,
+          "motion": 0.29861437908496735,
+          "visualChange": {
+            "mean": 0.1507679554913752,
+            "peak": 0.29861437908496735,
+            "share": 0.8775026609330026,
+            "changedArea": 0.9411416740609285
+          },
+          "interactive": true,
+          "pendingHydration": false
+        },
+        {
+          "frameId": 8,
+          "selector": "#hero-cta",
+          "label": "Read more",
+          "role": "button",
+          "rect": {
+            "x": 172.796875,
+            "y": 257.5,
+            "width": 161.828125,
+            "height": 60
+          },
+          "prevRect": {
+            "x": 172.796875,
+            "y": 257.5,
+            "width": 161.828125,
+            "height": 60
+          },
+          "point": {
+            "x": 253.7109375,
+            "y": 287.5
+          },
+          "saliency": 0.4316504491553643,
+          "motion": 0,
+          "visualChange": {
+            "mean": 0,
+            "peak": 0,
+            "share": 0,
+            "changedArea": 0
+          },
+          "interactive": true,
+          "pendingHydration": false
+        }
+      ],
+      "previousFocus": {
+        "frameId": 7,
+        "selector": "#hero-title",
+        "label": "Stay in focus",
+        "role": "heading",
+        "rect": {
+          "x": 172.796875,
+          "y": 130.5,
+          "width": 786.90625,
+          "height": 101
+        },
+        "prevRect": {
+          "x": 172.796875,
+          "y": 130.5,
+          "width": 786.90625,
+          "height": 101
+        },
+        "point": {
+          "x": 566.25,
+          "y": 181
+        },
+        "saliency": 1,
+        "motion": 0,
+        "visualChange": {
+          "mean": 0,
+          "peak": 0,
+          "share": 0,
+          "changedArea": 0
+        },
+        "interactive": false,
+        "pendingHydration": false
+      },
+      "transition": "motion",
+      "mode": "replay",
+      "observation": {
+        "beforeBlank": false,
+        "change": 0.00311812067822298,
+        "peak": 0.29861437908496735
+      }
+    },
+    "key": "d2cbd6d087b96ef25237e00101ae577a697a740b12f7b7c5718ae5e5f7ebd876"
+  },
+  {
+    "fixture": "06-corner-motion-magnet",
+    "input": {
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "candidates": [
+        {
+          "frameId": 9,
+          "selector": "#hero-title",
+          "label": "Stay in focus",
+          "role": "heading",
+          "rect": {
+            "x": 172.796875,
+            "y": 130.5,
+            "width": 786.90625,
+            "height": 101
+          },
+          "prevRect": {
+            "x": 172.796875,
+            "y": 130.5,
+            "width": 786.90625,
+            "height": 101
+          },
+          "point": {
+            "x": 566.25,
+            "y": 181
+          },
+          "saliency": 1,
+          "motion": 0,
+          "visualChange": {
+            "mean": 0,
+            "peak": 0,
+            "share": 0,
+            "changedArea": 0
+          },
+          "interactive": false,
+          "pendingHydration": false
+        },
+        {
+          "frameId": 9,
+          "selector": "#help-bubble",
+          "label": "Chat now",
+          "role": "button",
+          "rect": {
+            "x": 1248,
+            "y": 736,
+            "width": 168,
+            "height": 140
+          },
+          "prevRect": {
+            "x": 1248,
+            "y": 736,
+            "width": 168,
+            "height": 140
+          },
+          "point": {
+            "x": 1332,
+            "y": 806
+          },
+          "saliency": 0.7232298039215687,
+          "motion": 0.31597385620915036,
+          "visualChange": {
+            "mean": 0.1514604063847761,
+            "peak": 0.31597385620915036,
+            "share": 0.8779943700356801,
+            "changedArea": 0.9411416740609285
+          },
+          "interactive": true,
+          "pendingHydration": false
+        },
+        {
+          "frameId": 9,
+          "selector": "#hero-cta",
+          "label": "Read more",
+          "role": "button",
+          "rect": {
+            "x": 172.796875,
+            "y": 257.5,
+            "width": 161.828125,
+            "height": 60
+          },
+          "prevRect": {
+            "x": 172.796875,
+            "y": 257.5,
+            "width": 161.828125,
+            "height": 60
+          },
+          "point": {
+            "x": 253.7109375,
+            "y": 287.5
+          },
+          "saliency": 0.4316504491553643,
+          "motion": 0,
+          "visualChange": {
+            "mean": 0,
+            "peak": 0,
+            "share": 0,
+            "changedArea": 0
+          },
+          "interactive": true,
+          "pendingHydration": false
+        }
+      ],
+      "previousFocus": {
+        "frameId": 8,
+        "selector": "#hero-title",
+        "label": "Stay in focus",
+        "role": "heading",
+        "rect": {
+          "x": 172.796875,
+          "y": 130.5,
+          "width": 786.90625,
+          "height": 101
+        },
+        "prevRect": {
+          "x": 172.796875,
+          "y": 130.5,
+          "width": 786.90625,
+          "height": 101
+        },
+        "point": {
+          "x": 566.25,
+          "y": 181
+        },
+        "saliency": 1,
+        "motion": 0,
+        "visualChange": {
+          "mean": 0,
+          "peak": 0,
+          "share": 0,
+          "changedArea": 0
+        },
+        "interactive": false,
+        "pendingHydration": false
+      },
+      "transition": "motion",
+      "mode": "replay",
+      "observation": {
+        "beforeBlank": false,
+        "change": 0.0031306873796217364,
+        "peak": 0.31597385620915036
+      }
+    },
+    "key": "4d7293a077b34cf554b7a62452815ecd4f0aa1aee6ceb110f31f6a75e748bd4d"
+  },
+  {
+    "fixture": "06-corner-motion-magnet",
+    "input": {
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "candidates": [
+        {
+          "frameId": 18,
+          "selector": "#hero-title",
+          "label": "Stay in focus",
+          "role": "heading",
+          "rect": {
+            "x": 172.796875,
+            "y": 130.5,
+            "width": 786.90625,
+            "height": 101
+          },
+          "prevRect": {
+            "x": 172.796875,
+            "y": 130.5,
+            "width": 786.90625,
+            "height": 101
+          },
+          "point": {
+            "x": 566.25,
+            "y": 181
+          },
+          "saliency": 1,
+          "motion": 0,
+          "visualChange": {
+            "mean": 0,
+            "peak": 0,
+            "share": 0,
+            "changedArea": 0
+          },
+          "interactive": false,
+          "pendingHydration": false
+        },
+        {
+          "frameId": 18,
+          "selector": "#help-bubble",
+          "label": "Chat now",
+          "role": "button",
+          "rect": {
+            "x": 1248,
+            "y": 736,
+            "width": 168,
+            "height": 140
+          },
+          "prevRect": {
+            "x": 1248,
+            "y": 736,
+            "width": 168,
+            "height": 140
+          },
+          "point": {
+            "x": 1332,
+            "y": 806
+          },
+          "saliency": 0.8125158167670489,
+          "motion": 0.3969150326797387,
+          "visualChange": {
+            "mean": 0.27934948433479656,
+            "peak": 0.3969150326797387,
+            "share": 0.8704324094453655,
+            "changedArea": 0.9411416740609285
+          },
+          "interactive": true,
+          "pendingHydration": false
+        },
+        {
+          "frameId": 18,
+          "selector": "#hero-cta",
+          "label": "Read more",
+          "role": "button",
+          "rect": {
+            "x": 172.796875,
+            "y": 257.5,
+            "width": 161.828125,
+            "height": 60
+          },
+          "prevRect": {
+            "x": 172.796875,
+            "y": 257.5,
+            "width": 161.828125,
+            "height": 60
+          },
+          "point": {
+            "x": 253.7109375,
+            "y": 287.5
+          },
+          "saliency": 0.4316504491553643,
+          "motion": 0,
+          "visualChange": {
+            "mean": 0,
+            "peak": 0,
+            "share": 0,
+            "changedArea": 0
+          },
+          "interactive": true,
+          "pendingHydration": false
+        }
+      ],
+      "previousFocus": {
+        "frameId": 17,
+        "selector": "#hero-title",
+        "label": "Stay in focus",
+        "role": "heading",
+        "rect": {
+          "x": 172.796875,
+          "y": 130.5,
+          "width": 786.90625,
+          "height": 101
+        },
+        "prevRect": {
+          "x": 172.796875,
+          "y": 130.5,
+          "width": 786.90625,
+          "height": 101
+        },
+        "point": {
+          "x": 566.25,
+          "y": 181
+        },
+        "saliency": 1,
+        "motion": 0,
+        "visualChange": {
+          "mean": 0,
+          "peak": 0,
+          "share": 0,
+          "changedArea": 0
+        },
+        "interactive": false,
+        "pendingHydration": false
+      },
+      "transition": "motion",
+      "mode": "replay",
+      "observation": {
+        "beforeBlank": false,
+        "change": 0.005824318777430458,
+        "peak": 0.3969150326797387
+      }
+    },
+    "key": "ddc981a2b1b5791f07ca0b0c05763a8206902c2c0f70ab3a6a8436862e8a7f34"
+  },
+  {
+    "fixture": "07-dead-gaze-unhydrated",
+    "input": {
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "candidates": [
+        {
+          "frameId": 4,
+          "selector": "#buy-now",
+          "label": "Buy now",
+          "role": "button",
+          "rect": {
+            "x": 172.796875,
+            "y": 115,
+            "width": 680,
+            "height": 210
+          },
+          "point": {
+            "x": 512.796875,
+            "y": 220
+          },
+          "saliency": 0.9854666605092025,
+          "motion": 0.7973856209150331,
+          "visualChange": {
+            "mean": 0.7061368102245872,
+            "peak": 0.7973856209150331,
+            "share": 0.9177383249501085,
+            "changedArea": 0.9997857057225064
+          },
+          "interactive": true,
+          "pendingHydration": false
+        }
+      ],
+      "transition": "motion",
+      "mode": "replay",
+      "observation": {
+        "beforeBlank": true,
+        "change": 0.0847799564270152,
+        "peak": 0.7973856209150331
+      }
+    },
+    "key": "e776f4a665af06c9c73ab6d36f574bfdca07f80d551b8df836287f0220c58ff0"
+  },
+  {
+    "fixture": "08-chaos-resilience",
+    "input": {
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "candidates": [
+        {
+          "frameId": 3,
+          "selector": "#hero-title",
+          "label": "Still here",
+          "role": "heading",
+          "rect": {
+            "x": 172.796875,
+            "y": 100.5,
+            "width": 786.90625,
+            "height": 101
+          },
+          "prevRect": {
+            "x": 172.796875,
+            "y": 100.5,
+            "width": 786.90625,
+            "height": 101
+          },
+          "point": {
+            "x": 566.25,
+            "y": 151
+          },
+          "saliency": 1,
+          "motion": 0,
+          "visualChange": {
+            "mean": 0.17537732547049054,
+            "peak": 0.6756078431372551,
+            "share": 0.23168229704958446,
+            "changedArea": 1
+          },
+          "interactive": false,
+          "pendingHydration": false
+        },
+        {
+          "frameId": 3,
+          "selector": "#hero-cta",
+          "label": "View health",
+          "role": "button",
+          "rect": {
+            "x": 172.796875,
+            "y": 227.5,
+            "width": 171.90625,
+            "height": 60
+          },
+          "prevRect": {
+            "x": 172.796875,
+            "y": 227.5,
+            "width": 171.90625,
+            "height": 60
+          },
+          "point": {
+            "x": 258.75,
+            "y": 257.5
+          },
+          "saliency": 0.8034951312911648,
+          "motion": 0.7148758169934643,
+          "visualChange": {
+            "mean": 0.5192257998179807,
+            "peak": 0.7148758169934643,
+            "share": 0.08901725956278507,
+            "changedArea": 1
+          },
+          "interactive": true,
+          "pendingHydration": false
+        },
+        {
+          "frameId": 3,
+          "selector": "html:nth-of-type(1) > body:nth-of-type(1) > main:nth-of-type(1) > header:nth-of-type(1) > img:nth-of-type(1)",
+          "label": "failed",
+          "role": "image",
+          "rect": {
+            "x": 172.796875,
+            "y": 287.5,
+            "width": 30,
+            "height": 30
+          },
+          "prevRect": {
+            "x": 172.796875,
+            "y": 287.5,
+            "width": 30,
+            "height": 30
+          },
+          "point": {
+            "x": 187.796875,
+            "y": 302.5
+          },
+          "saliency": 0.29473770393747933,
+          "motion": 0,
+          "visualChange": {
+            "mean": 0.24063808669603098,
+            "peak": 0.3400261437908496,
+            "share": 0.003599829358143379,
+            "changedArea": 1
+          },
+          "interactive": false,
+          "pendingHydration": false
+        }
+      ],
+      "transition": "steady",
+      "mode": "replay",
+      "observation": {
+        "beforeBlank": true,
+        "change": 0.04642158441476421,
+        "peak": 0.7148758169934643
+      }
+    },
+    "key": "58cd32ba9481c061a3e740803945f3455ad9a0984a6520799fc106d74d42f270"
+  }
+]
