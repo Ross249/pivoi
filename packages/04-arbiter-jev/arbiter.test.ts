@@ -17,6 +17,7 @@ import {
   cassetteKey,
   createArbiter,
   constrainAttribution,
+  defaultArbiterTemperature,
   jevModel,
   readCassette,
   ruleChoice,
@@ -107,6 +108,14 @@ test("JEV-3 replay recalibrates immutable raw provider probabilities at the conf
   assert.ok(
     roots.every((value, i) => Math.abs(value / total - (warm.value.choice.probabilities[i] ?? -1)) < 1e-9),
   );
+  assert.equal(defaultArbiterTemperature, 0.65);
+  const calibrated = await createArbiter({ directory: committed, temperature: defaultArbiterTemperature }).choose(
+    { ...input, mode: "replay" },
+    signal,
+  );
+  assert.ok(calibrated.ok);
+  assert.equal(calibrated.value.choice.index, raw.value.choice.index);
+  assert.ok(calibrated.value.choice.confidence >= raw.value.choice.confidence);
 });
 
 test("JEV-4 offline ruleChoice handles all five transition types and empty candidates deterministically", async () => {

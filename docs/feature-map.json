@@ -110,6 +110,7 @@
     "top1AgreementMin": 0.82,
     "hijackRecallMin": 0.9,
     "eceMax": 0.12,
+    "defaultTemperature": 0.65,
     "temperatureValidation": "leave-one-site-out selected-choice binary log loss, including uncovered focus errors",
     "defaultTokensPer15Frames": 15000,
     "defaultP95Ms": 1800,

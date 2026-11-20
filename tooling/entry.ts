@@ -7,7 +7,7 @@ import { main, type ExitCode } from "@peek/cli";
 import { coreMath } from "@peek/core-math";
 import { createCaptureDriver, createClock } from "@peek/driver-cdp";
 import { createSaliencyEngine } from "@peek/engine-saliency";
-import { createArbiter } from "@peek/arbiter-jev";
+import { createArbiter, defaultArbiterTemperature } from "@peek/arbiter-jev";
 import { serveReview, writeBundle } from "../verification/golden-eval/review-app.ts";
 import { verifyInstalled } from "../verification/fixtures-server/installed.ts";
 
@@ -37,7 +37,7 @@ process.exitCode = await main(process.argv.slice(2), {
     const apiKey = mockEndpoint ? "fixture-no-secret" : process.env.JEV_API_KEY;
     const cachedSum = resolve(root, ".cache/peek-models/sum-ui.onnx");
     const sum = process.env.PEEK_SUM_ONNX ?? (existsSync(cachedSum) ? cachedSum : undefined);
-    const temperature = Number(process.env.PEEK_JEV_TEMPERATURE ?? 1);
+    const temperature = Number(process.env.PEEK_JEV_TEMPERATURE ?? defaultArbiterTemperature);
     if (!Number.isFinite(temperature) || temperature <= 0) throw Error("PEEK_JEV_TEMPERATURE must be a positive number.");
     const clock = createClock();
     return {
