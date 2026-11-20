@@ -122,9 +122,10 @@ test("CDP-2 waitForCdpQuietWindow waits for commit, inflight requests, activity 
   assert.equal(await aborted.settled, false);
 });
 
-test("CDP-3 stale painted screencast frame triggers bounded aligned recovery seal", async () => {
+test("CDP-3 pre-navigation screencast frames are acknowledged without stalling first-paint DOM alignment", async () => {
   let now = 25;
   let domCalls = 0;
+  const acked: number[] = [];
   const clock: Clock = { now: () => timestampMs(now), after: () => () => {} };
   const paintedSnapshot = {
     strings: ["", "main", "H1", "id", "hero-title", "Still here", "rgb(0, 0, 0)", "rgb(255, 255, 255)", "18px", "block", "visible", "1", "static", "auto"],
@@ -145,23 +146,19 @@ test("CDP-3 stale painted screencast frame triggers bounded aligned recovery sea
     }],
   };
   const session = {
-    async send(command: string) {
+    async send(command: string, params?: { sessionId?: number }) {
+      if (command === "Page.screencastFrameAck" && params?.sessionId !== undefined) {
+        acked.push(params.sessionId);
+        return {};
+      }
       if (command === "Page.captureScreenshot") {
         now += 6;
-        return { data: "Aw==" };
+        return { data: "AA==" };
       }
       if (command === "DOMSnapshot.captureSnapshot") {
         domCalls++;
-        if (domCalls === 1) {
-          now += 5;
-          return { strings: [], documents: [] };
-        }
-        if (domCalls === 2) {
-          now += 55;
-          return paintedSnapshot;
-        }
         now += 8;
-        return paintedSnapshot;
+        return domCalls === 1 ? { strings: [], documents: [] } : paintedSnapshot;
       }
       return {};
     },
@@ -179,16 +176,22 @@ test("CDP-3 stale painted screencast frame triggers bounded aligned recovery sea
     () => {},
   );
   await screen.seal(timestampMs(0), false);
+  now = 55;
+  screen.receive({ data: "AQ==", metadata: { timestamp: 1.055 }, sessionId: 1 }, false);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(acked, [1], "Pre-navigation screencast frames must still be acknowledged.");
+  assert.equal(domCalls, 1, "Pre-navigation blank screencast frames must not queue blocking DOM snapshots.");
+  assert.equal(screen.frames.length, 1);
+
   screen.navigate(false);
-  now = 138;
-  screen.receive({ data: "Ag==", metadata: { timestamp: 1.138 }, sessionId: 1 });
+  now = 110;
+  screen.receive({ data: "Ag==", metadata: { timestamp: 1.11 }, sessionId: 2 }, true);
   await new Promise(resolve => setImmediate(resolve));
   await screen.stop();
-  assert.equal(screen.frames.length, 3, "Expected initial frame, stale screencast frame, and one aligned recovery frame.");
-  assert.equal(screen.frames[1]?.staleDom, true);
-  assert.equal(screen.frames[2]?.staleDom, false);
-  assert.ok((screen.frames[2]?.dom?.nodes.length ?? 0) >= 1, "Recovery frame must preserve aligned DOM nodes.");
-  assert.ok((screen.frames[2]?.timestampMs ?? 0) > (screen.frames[1]?.timestampMs ?? 0));
+  assert.deepEqual(acked, [1, 2]);
+  assert.equal(screen.frames.length, 2);
+  assert.equal(screen.frames[1]?.staleDom, false);
+  assert.ok((screen.frames[1]?.dom?.nodes.length ?? 0) >= 1, "First painted frame must retain aligned DOM.");
   protocol.record("drain", timestampMs(now + 10));
   protocol.record("score", timestampMs(now + 20));
   for (const [index, frame] of screen.frames.entries()) {
@@ -197,4 +200,42 @@ test("CDP-3 stale painted screencast frame triggers bounded aligned recovery sea
   }
   protocol.record("complete", timestampMs(now + 100));
   assert.deepEqual(CaptureProtocol.validate(protocol.trace), { ok: true, value: "DONE" });
+});
+
+test("CDP-4 seal overlaps screenshot and DOM snapshot to keep skew within 50ms under heavy DOM load", async () => {
+  let now = 1000;
+  const order: string[] = [];
+  const screenshotGate = Promise.withResolvers<void>();
+  const domGate = Promise.withResolvers<void>();
+  const clock: Clock = { now: () => timestampMs(now), after: () => () => {} };
+  const session = {
+    async send(command: string) {
+      order.push(command);
+      if (command === "Page.captureScreenshot") {
+        await screenshotGate.promise;
+        return { data: "Aw==" };
+      }
+      if (command === "DOMSnapshot.captureSnapshot") {
+        await domGate.promise;
+        return { strings: [], documents: [] };
+      }
+      return {};
+    },
+  } as unknown as CDPSession;
+  const screen = new Screencast(
+    session, "main", viewportSchema.parse({ width: 800, height: 600 }),
+    clock, timestampMs(0), timestampMs(1000), new AbortController().signal,
+    () => {}, () => {}, () => {},
+  );
+  const sealed = screen.seal(timestampMs(990), true);
+  assert.deepEqual(order, ["DOMSnapshot.captureSnapshot", "Page.captureScreenshot"]);
+  now = 1030;
+  screenshotGate.resolve();
+  await Promise.resolve();
+  now = 1045;
+  domGate.resolve();
+  await sealed;
+  assert.equal(screen.frames.length, 1);
+  assert.equal(screen.frames[0]?.staleDom, false, "Concurrent seal must keep skew (30ms) within the 50ms bound.");
+  assert.ok((screen.frames[0]?.domSkewMs ?? 999) <= 30.1);
 });

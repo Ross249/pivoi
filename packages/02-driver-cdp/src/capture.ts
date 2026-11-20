@@ -109,7 +109,7 @@ async function observe(
     if (event.response.status >= 400) degrade("CAPTURE_RESOURCE_ERROR",
       `A ${event.type.toLowerCase()} resource returned HTTP ${event.response.status}.`);
   });
-  session.on("Page.screencastFrame", event => frames.receive(event));
+  session.on("Page.screencastFrame", event => frames.receive(event, documentGeneration > 0));
 
   try {
     await frames.seal(timestampMs(0), false);
