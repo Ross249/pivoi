@@ -1,7 +1,7 @@
 import type { CDPSession } from "playwright-core";
 
 type Snapshot = Extract<Awaited<ReturnType<CDPSession["send"]>>, { documents: unknown[]; strings: string[] }>;
-import { cssSelector, pixelCoord, pixelSize, type DomNode, type Rect, type Viewport } from "@peek/contracts";
+import { cssSelector, pageScale, pixelCoord, pixelSize, type DomNode, type PageScale, type Rect, type Viewport } from "@peek/contracts";
 
 export const computedStyles = ["display", "visibility", "opacity", "font-size", "color", "background-color"];
 const visualMedia = new Set(["canvas", "svg", "video", "img"]);
@@ -33,7 +33,7 @@ function classify(tag: string, attributes: Map<string, string>): DomNode["role"]
   return "other";
 }
 
-export function decodeDom(snapshot: Snapshot, frame: string, viewport: Viewport): DomNode[] {
+export function decodeDom(snapshot: Snapshot, frame: string, viewport: Viewport, scale: PageScale = pageScale(1)): DomNode[] {
   const { strings } = snapshot;
   const text = (index: number | undefined): string => (index === undefined ? "" : strings[index] ?? "");
   const document = snapshot.documents.find((item) => text(item.frameId) === frame) ?? snapshot.documents[0];
@@ -157,9 +157,9 @@ export function decodeDom(snapshot: Snapshot, frame: string, viewport: Viewport)
       (excluded[index] === Exclusion.AriaHidden && !visualMedia.has(tag))) continue;
     const bounds = layout.bounds[i];
     if (!bounds) continue;
-    const [x0 = 0, y0 = 0, width = 0, height = 0] = bounds;
-    const x = x0 - (document.scrollOffsetX ?? 0),
-      y = y0 - (document.scrollOffsetY ?? 0);
+    const [x0 = 0, y0 = 0, w = 0, h = 0] = bounds;
+    const x = (x0 - (document.scrollOffsetX ?? 0)) * scale, y = (y0 - (document.scrollOffsetY ?? 0)) * scale;
+    const width = w * scale, height = h * scale;
     if (
       width < 1 ||
       height < 1 ||
@@ -259,7 +259,7 @@ export function decodeDom(snapshot: Snapshot, frame: string, viewport: Viewport)
       ...(unitSelector && unitSelector.length <= 1024 ? { semanticOwner: cssSelector(unitSelector) } : {}),
       ...(opaque ? { isOpaqueOverlay: true } : {}),
       pendingHydration: interactive && attr.has("data-peek-unhydrated"),
-      fontSize: pixelSize(Number.parseFloat(text(style[3])) || 0),
+      fontSize: pixelSize((Number.parseFloat(text(style[3])) || 0) * scale),
       color: text(style[4]),
       background: text(style[5]),
     });

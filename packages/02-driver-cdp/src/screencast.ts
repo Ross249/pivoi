@@ -1,14 +1,14 @@
 import type { CDPSession } from "playwright-core";
 import {
-  count, errorMessage, frameId, maxDomSkewMs, maxKeyframes, timestampMs,
-  type AuditError, type CapturedFrame, type CaptureNotification, type Clock, type DomSnapshot, type TimestampMs, type Viewport,
+  count, errorMessage, frameId, maxDomSkewMs, maxKeyframes, pageScale, timestampMs,
+  type AuditError, type CapturedFrame, type CaptureNotification, type Clock, type DomSnapshot, type PageScale, type TimestampMs, type Viewport,
 } from "@peek/contracts";
 import { waitForFrameAck } from "./barriers.ts";
 import { computedStyles, decodeDom } from "./dom.ts";
 
 interface ScreencastPayload {
   data: string;
-  metadata: { timestamp?: number };
+  metadata: { timestamp?: number; pageScaleFactor?: number };
   sessionId: number;
 }
 
@@ -16,6 +16,7 @@ interface Sample {
   data: string;
   timestamp: TimestampMs;
   generation: number;
+  scale: PageScale;
 }
 
 interface CaptureTiming {
@@ -40,6 +41,7 @@ export class Screencast {
   #lastImage = "";
   #lastReceived = -Infinity;
   #firstPaintMs: TimestampMs | undefined;
+  #scale = pageScale(1);
 
   constructor(
     private readonly session: CDPSession,
@@ -64,6 +66,7 @@ export class Screencast {
     this.#latest = undefined;
     this.#lastImage = "";
     this.#firstPaintMs = undefined;
+    this.#scale = pageScale(1);
     if (resetCommitted && this.frames.length > 1) {
       for (const frame of this.frames.splice(1)) this.notify({ action: "drop", frame });
     }
@@ -89,7 +92,8 @@ export class Screencast {
     this.activity();
     const last = this.frames.at(-1);
     if (this.frames.length >= 3 && last && timestamp - last.timestampMs < 44 && timestamp - previous < 44) return;
-    const sample = { data: event.data, timestamp, generation: this.#generation };
+    this.#scale = pageScale(event.metadata.pageScaleFactor ?? 1);
+    const sample = { data: event.data, timestamp, generation: this.#generation, scale: this.#scale };
     this.#latest = sample;
     if (!this.#active) this.#active = this.#pump();
   }
@@ -113,18 +117,18 @@ export class Screencast {
     let { screenshot, timestamp } = await grab();
     if (!needsInterval && screenshot.data === this.frames.at(-1)?.png) return;
     if (!retryStaleDom) {
-      await this.#record({ data: screenshot.data, timestamp, generation });
+      await this.#record({ data: screenshot.data, timestamp, generation, scale: this.#scale });
       return;
     }
     if (timestamp <= (this.frames.at(-1)?.timestampMs ?? -1)) return;
-    let measured = await this.#snapshotDom(timestamp, false);
+    let measured = await this.#snapshotDom(timestamp, this.#scale, false);
     if (measured.dom === null && !this.signal.aborted) {
       const retry = await grab();
       screenshot = retry.screenshot;
       timestamp = retry.timestamp;
-      measured = await this.#snapshotDom(timestamp, true);
+      measured = await this.#snapshotDom(timestamp, this.#scale, true);
     }
-    this.#commit({ data: screenshot.data, timestamp, generation }, measured.dom, measured.domSkewMs);
+    this.#commit({ data: screenshot.data, timestamp, generation, scale: this.#scale }, measured.dom, measured.domSkewMs);
   }
 
   async #pump(): Promise<void> {
@@ -142,7 +146,7 @@ export class Screencast {
     }
   }
 
-  async #snapshotDom(sampleTimestamp: TimestampMs, reportDegradation: boolean): Promise<{
+  async #snapshotDom(sampleTimestamp: TimestampMs, scale: PageScale, reportDegradation: boolean): Promise<{
     dom: DomSnapshot | null;
     domSkewMs?: TimestampMs;
   }> {
@@ -157,7 +161,7 @@ export class Screencast {
       const skew = Math.max(Math.abs(before - sampleTimestamp), Math.abs(after - sampleTimestamp));
       domSkewMs = timestampMs(skew);
       if (skew <= maxDomSkewMs) {
-        dom = { id: this.#nextId, timestampMs: midpoint, skewMs: timestampMs(skew), nodes: decodeDom(snapshot, this.frame, this.viewport) };
+        dom = { id: this.#nextId, timestampMs: midpoint, skewMs: timestampMs(skew), nodes: decodeDom(snapshot, this.frame, this.viewport, scale) };
       } else if (reportDegradation) {
         this.degrade("DOM_SNAPSHOT_STALE", "One or more frames exceeded the 50ms DOM alignment bound.");
       }
@@ -171,7 +175,7 @@ export class Screencast {
 
   async #record(sample: Sample): Promise<void> {
     if (sample.timestamp <= (this.frames.at(-1)?.timestampMs ?? -1)) return;
-    const { dom, domSkewMs } = await this.#snapshotDom(sample.timestamp, true);
+    const { dom, domSkewMs } = await this.#snapshotDom(sample.timestamp, sample.scale, true);
     this.#commit(sample, dom, domSkewMs);
   }
 

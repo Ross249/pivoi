@@ -1,4 +1,4 @@
-import { chromium, type Browser, type CDPSession, type Page } from "playwright-core";
+import { chromium, devices, type Browser, type CDPSession, type Page } from "playwright-core";
 import {
   captureBundleSchema, captureEventSchema, errorMessage, failure, success, timestampMs,
   type AuditError, type CaptureBundle, type CaptureEvent, type CaptureNotification, type CaptureOptions,
@@ -230,7 +230,10 @@ export function createCaptureDriver(clock: Clock): CapturePort {
         });
         signal.throwIfAborted();
         signal.addEventListener("abort", abort, { once: true });
-        const context = await browser.newContext({ viewport: options.viewport, deviceScaleFactor: 1, serviceWorkers: "block" });
+        const context = await browser.newContext({
+          ...(options.device === "mobile" ? devices["Pixel 7"] : { deviceScaleFactor: 1 }),
+          viewport: options.viewport, serviceWorkers: "block",
+        });
         const page = await context.newPage();
         const session = await context.newCDPSession(page);
         const mainFrame = await install(session, options, signal);

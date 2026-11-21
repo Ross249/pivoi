@@ -11,10 +11,12 @@ export const maxKeyframes = 15;
 export const readyWindowMs = timestampMs(3000);
 export const captureEndSchema = z.enum(["QUIET", "READY_WINDOW", "HARD_TIMEOUT"]);
 export const framePhaseSchema = z.enum(["loading", "ready"]);
+export const deviceSchema = z.enum(["desktop", "mobile"]);
 export const throttleSchema = z.enum(["none", "4g"]);
 export const captureOptionsSchema = z.strictObject({
   url: urlSchema,
   viewport: viewportSchema,
+  device: deviceSchema.optional(),
   throttle: throttleSchema,
   quietMs: timestampMsSchema.refine(value => value >= 100 && value <= 5000),
   timeoutMs: timestampMsSchema.refine(value => value >= 500 && value <= 120_000, "Timeout must be 500–120000 ms"),

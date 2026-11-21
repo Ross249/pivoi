@@ -11,6 +11,7 @@
         },
         "options": {
           "--viewport": "WIDTHxHEIGHT",
+          "--device": "desktop|mobile; mobile uses a touch-enabled Pixel 7 Chromium profile (412x839)",
           "--throttle": "none|4g",
           "--jev-mode": "offline|live|replay",
           "--offline-jev": "offline",
