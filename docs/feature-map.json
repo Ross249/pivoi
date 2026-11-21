@@ -110,6 +110,7 @@
     "source": "verification/golden-eval/dataset.jsonl",
     "annotations": "verification/golden-eval/annotations.jsonl",
     "replayCassettes": "verification/golden-eval/cassettes",
+    "liveWorkflow": ".github/workflows/jev-eval.yml",
     "minSamples": 30,
     "maxSamples": 50,
     "top1AgreementMin": 0.82,
