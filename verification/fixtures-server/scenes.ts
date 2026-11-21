@@ -116,4 +116,8 @@ export const fixtures: Readonly<Record<string, () => string>> = {
      .preloader strong{animation:sway .5s linear 8 alternate}
      .playing h1{animation:sway .5s linear infinite alternate}@keyframes sway{to{transform:translateX(90px)}}`,
     `setTimeout(()=>{document.querySelector(".preloader").hidden=true;document.body.className="playing"},8500)`),
+  "14-device-cold-starts": () => document(`<main><header><h1 id="device"></h1></header></main>`, "",
+    `const fresh=!localStorage.getItem("visited");localStorage.setItem("visited","yes");
+     const mobile=navigator.maxTouchPoints>0 && /Mobile/.test(navigator.userAgent) && matchMedia("(pointer: coarse)").matches;
+     document.querySelector("h1").textContent=(fresh?"Cold ":"Warm ")+(mobile?"touch HUD":"desktop HUD");`),
 };

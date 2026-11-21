@@ -1,7 +1,7 @@
-import { captureLimitMs, errorMessage, timestampMs, type Result, type TimeSeriesMetrics } from "@peek/contracts";
+import { captureLimitMs, errorMessage, timestampMs, type CaptureOptions, type Result, type TimeSeriesMetrics } from "@peek/contracts";
 import { runAudit } from "@peek/orchestrator";
-import { readReport, writeFailure, writeReport } from "@peek/reporter";
-import { parseArguments, type RunOptions } from "./args.ts";
+import { readReport, writeAuditReports } from "@peek/reporter";
+import { mobileViewport, parseArguments, type RunOptions } from "./args.ts";
 import { progressPrinter } from "./progress.ts";
 
 export type { RunOptions } from "./args.ts";
@@ -30,8 +30,8 @@ Usage
   peek self-verify [--suite fast|full] [--out directory]
 
 Run options
-  --viewport WIDTHxHEIGHT    Chromium viewport (default 1440x900)
-  --device desktop|mobile    Desktop Chromium or Pixel 7 mobile emulation (412x839)
+  --device both|desktop|mobile   Default: both, desktop 1440x900 and Pixel 7 412x839
+  --viewport WIDTHxHEIGHT    One custom viewport (desktop unless --device is given)
   --throttle none|4g         Network and CPU profile (default none)
   --jev-mode offline|live|replay
   --saliency sum|umsi|heuristic
@@ -84,32 +84,43 @@ export async function main(argv: readonly string[], env: Environment): Promise<E
     if (command.kind !== "run") throw Error("Unrecognized command.");
     const { options } = command;
     const directory = options.directory ?? env.directory();
-    const status = (text: string) => env.stderr(`[peek] ${text}\n`);
-    status(`${options.mode === "replay" && !options.recapture ? "Replaying" : "Starting cold capture"} · ${options.capture.viewport.width}×${options.capture.viewport.height}`);
-    const audit = await runAudit(env.ports(options), options.capture, options.mode,
-      timestampMs(captureLimitMs(options.capture) + (options.saliency === "heuristic" ? 15_000 : 65_000)),
-      progressPrinter(options.capture, status));
-    if (!audit.report.ok) {
-      const diagnostic = await writeFailure(directory, audit.report.error, audit.trace);
-      if (!diagnostic.ok) env.stderr(`${diagnostic.error.code} ${diagnostic.error.message}\n`);
-      env.stderr(`${audit.report.error.code} ${audit.report.error.message}\n`);
-      return 1;
-    }
-    const saved = await writeReport(directory, audit.report.value, audit.trace);
+    const ports = env.ports(options);
+    const auditDevice = (capture: CaptureOptions) => {
+      const status = (text: string) => env.stderr(`[${capture.device}] ${text}\n`);
+      status(`${options.mode === "replay" && !options.recapture ? "Replaying" : "Starting cold capture"} · ${capture.viewport.width}×${capture.viewport.height}`);
+      return runAudit(ports, capture, options.mode,
+        timestampMs(captureLimitMs(capture) + (options.saliency === "heuristic" ? 15_000 : 65_000)),
+        progressPrinter(capture, status));
+    };
+    const primary = await auditDevice(options.capture);
+    const mobile = options.bothDevices ? await auditDevice({ ...options.capture, device: "mobile", viewport: mobileViewport }) : undefined;
+    const saved = await writeAuditReports(directory, primary, mobile);
     if (!saved.ok) throw Error(`${saved.error.code} ${saved.error.message}`);
-    const { metrics } = audit.report.value;
     env.stdout(`peek wrote ${saved.value}\n`);
-    env.stdout(`TTFA ${metrics.TTFA === null ? "unobserved" : `${Math.round(metrics.TTFA)} ms`} · pCLS ${metrics.pCLS.toFixed(3)} · hijacks ${metrics.hijackCount} · churn ${metrics.churn.toFixed(2)}\n`);
-    const limits = exceeded(options.budgets, metrics);
-    if (limits.length) env.stderr(`Budget exceeded · ${limits.join(" · ")}\n`);
-    if (options.open) {
+    let code: ExitCode = 0;
+    for (const [device, audit] of [[options.capture.device, primary], ["mobile", mobile]] as const) {
+      if (!audit) continue;
+      if (!audit.report.ok) {
+        env.stderr(`[${device}] ${audit.report.error.code} ${audit.report.error.message}\n`);
+        code = 1;
+        continue;
+      }
+      const { metrics } = audit.report.value;
+      env.stdout(`[${device}] TTFA ${metrics.TTFA === null ? "unobserved" : `${Math.round(metrics.TTFA)} ms`} · pCLS ${metrics.pCLS.toFixed(3)} · hijacks ${metrics.hijackCount} · churn ${metrics.churn.toFixed(2)}\n`);
+      const limits = exceeded(options.budgets, metrics);
+      if (limits.length) {
+        env.stderr(`[${device}] Budget exceeded · ${limits.join(" · ")}\n`);
+        if (!code) code = 2;
+      }
+    }
+    if (options.open && (primary.report.ok || mobile?.report.ok)) {
       const result = await env.open(saved.value);
       if (!result.ok) {
         env.stderr(`${result.error.message}\n`);
-        if (!limits.length) return 1;
+        if (code === 0) return 1;
       }
     }
-    return limits.length ? 2 : 0;
+    return code;
   } catch (error) {
     env.stderr(`${errorMessage(error)}\n`);
     return 1;

@@ -127,6 +127,26 @@ test("REP-2 renderStatechart and renderFilmstrip produce valid evidence artifact
   assert.ok((meta.width ?? 0) >= 260 && (meta.height ?? 0) >= 160);
 });
 
+test("REP-7 the offline device switch changes metrics, viewport and playback data together", async () => {
+  const desktop = await sampleReport();
+  const mobile = auditReportSchema.parse({ ...desktop, device: "mobile", viewport: { width: 412, height: 839 },
+    metrics: { ...desktop.metrics, TTFA: 37 }, frames: desktop.frames.map(frame => ({ ...frame, focus: null })) });
+  const browser = await chromium.launch();
+  try {
+    const context = await browser.newContext({ offline: true });
+    const page = await context.newPage();
+    await page.setContent(renderHtml(desktop, mobile));
+    for (const [name, expected] of [["Mobile", mobile], ["Desktop", desktop]] as const) {
+      const button = page.getByRole("button", { name: new RegExp(name, "u") });
+      await button.click();
+      assert.equal(await button.getAttribute("aria-pressed"), "true");
+      assert.equal(await page.locator(".stat dd").first().textContent(), `${expected.metrics.TTFA} ms`);
+      assert.equal(await page.locator("#focus").textContent(), expected.frames[0]?.focus?.label ?? "No focus observed");
+      assert.equal(await page.locator("#overlay").getAttribute("viewBox"), `0 0 ${expected.viewport.width} ${expected.viewport.height}`);
+    }
+  } finally { await browser.close(); }
+});
+
 test("REP-3 writeReport, readReport and writeFailure write atomically and refuse overwriting existing directories", async () => {
   const root = await mkdtemp(join(tmpdir(), "peek-reporter-"));
   try {

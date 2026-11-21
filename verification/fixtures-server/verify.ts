@@ -106,6 +106,23 @@ const checks: Record<string, (report: AuditReport, directory: string) => void | 
     assert.ok(report.frames.filter(frame => frame.phase === "ready").length >= 10);
     assert.ok(report.frames.some(frame => frame.timestampMs > report.readyAtMs! && frame.dom?.nodes.some(node => node.selector === "#hud")));
   },
+  async "14-device-cold-starts"(desktop, directory) {
+    const mobile = auditReportSchema.parse(JSON.parse(await readFile(join(directory, "mobile/report.json"), "utf8")));
+    for (const [report, expected, width, height] of [
+      [desktop, "Cold desktop HUD", 1440, 900], [mobile, "Cold touch HUD", 412, 839],
+    ] as const) {
+      assert.deepEqual(report.viewport, { width, height });
+      assert.equal(report.device, report === desktop ? "desktop" : "mobile");
+      assert.ok(report.frames.some(frame => frame.dom?.nodes.some(node => node.label === expected)));
+      assert.equal(report.captureEnd, "QUIET");
+      const image = await sharp(Buffer.from(report.frames.at(-1)!.screenshot, "base64")).metadata();
+      assert.deepEqual([image.width, image.height], [width, height]);
+    }
+    const html = await readFile(join(directory, "report.html"), "utf8");
+    assert.ok(html.includes("Cold desktop HUD") && html.includes("Cold touch HUD"));
+    assert.deepEqual(JSON.parse(await readFile(join(directory, "devices.json"), "utf8")),
+      { desktop: "report.json", mobile: "mobile/report.json" });
+  },
 };
 const offlineReplay = "11-offline-audit-replay";
 
@@ -199,7 +216,8 @@ export async function verifyFixtures(destination: string, options: Options): Pro
         }
         const child = await runCli(options.cli, [
           "run", `${replay ? "https://peek-fixtures.test" : server.origin}/fixtures/${fixture}`,
-          "--viewport", fixture === "12-portrait-filmstrip" ? "412x839" : "1440x900", "--saliency", "heuristic",
+          ...(fixture === "14-device-cold-starts" ? [] : ["--viewport", fixture === "12-portrait-filmstrip" ? "412x839" : "1440x900"]),
+          "--saliency", "heuristic",
           "--jev-mode", mock ? "live" : replay ? "replay" : "offline", "--out", directory,
           ...(replay ? ["--cassettes", options.cassettes, "--timeout", "8000"] : []),
         ], replay ? { ...env, PLAYWRIGHT_BROWSERS_PATH: join(destination, "no-browsers") }
