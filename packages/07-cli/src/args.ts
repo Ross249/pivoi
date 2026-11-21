@@ -97,14 +97,13 @@ export function parseArguments(argv: readonly string[]): Command {
   const maxHijacks = number(flags.get("max-hijacks"));
   if (maxHijacks !== undefined && !Number.isSafeInteger(maxHijacks)) throw Error("--max-hijacks requires an integer.");
   const throttle = flags.get("throttle") ?? "none";
-  const defaultTimeout = throttle === "4g" ? 12000 : 8000;
+  const timeoutMs = number(flags.get("timeout")) ?? (throttle === "4g" ? 12000 : 8000);
   return {
     kind: "run",
     options: {
       capture: captureOptionsSchema.parse({
         url, viewport: { width: Number(dimensions[1]), height: Number(dimensions[2]) },
-        throttle, quietMs: number(flags.get("quiet-window"), 1150),
-        timeoutMs: number(flags.get("timeout"), defaultTimeout),
+        throttle, quietMs: number(flags.get("quiet-window"), Math.min(1150, timeoutMs)), timeoutMs,
       }),
       mode, saliency, model: flags.get("model"), directory: flags.get("out"), cassettes: flags.get("cassettes"),
       record: flags.has("record"), recapture: flags.has("recapture"),

@@ -20,7 +20,7 @@
           "--cassettes": "recording directory",
           "--recapture": "fetch the site in replay mode; still replay Jev",
           "--quiet-window": "100–5000 ms",
-          "--timeout": "500–30000 ms",
+          "--timeout": "500–120000 ms",
           "--open / --no-open": "HTML viewer",
           "--out": "report directory",
           "--max-pcls": "score",

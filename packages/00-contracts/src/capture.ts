@@ -14,7 +14,7 @@ export const captureOptionsSchema = z.strictObject({
   viewport: viewportSchema,
   throttle: throttleSchema,
   quietMs: timestampMsSchema.refine(value => value >= 100 && value <= 5000),
-  timeoutMs: timestampMsSchema.refine(value => value >= 500 && value <= 30000),
+  timeoutMs: timestampMsSchema.refine(value => value >= 500 && value <= 120_000, "Timeout must be 500–120000 ms"),
 }).refine(value => value.timeoutMs >= value.quietMs, "Timeout must cover the quiet window");
 
 export const nodeRoleSchema = z.enum(["heading", "button", "link", "text", "image", "banner", "section", "skeleton", "other"]);
