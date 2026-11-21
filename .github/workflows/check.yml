@@ -33,3 +33,39 @@ jobs:
           name: peek-verification
           path: artifacts/verify/
           if-no-files-found: error
+
+  installed-cli:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm pack --out "$RUNNER_TEMP/packed/%s-%v.tgz"
+      - name: Install and verify the tarball as a CLI consumer
+        working-directory: ${{ runner.temp }}
+        env:
+          ONNXRUNTIME_NODE_INSTALL: skip # The CPU provider is bundled; no CUDA download.
+        run: |
+          mkdir consumer
+          cd consumer
+          npm install --prefix . --omit=dev --no-audit --no-fund ../packed/*.tgz
+          cmp "$GITHUB_WORKSPACE/verification/fixtures-server/fixture.ttf" node_modules/peek/dist/fixture.ttf
+          test -s node_modules/peek/dist/review-client.js
+          for file in "$GITHUB_WORKSPACE"/verification/cassettes/*.json; do
+            cmp "$file" "node_modules/peek/verification/cassettes/${file##*/}"
+          done
+          ./node_modules/.bin/playwright-core install --with-deps chromium
+          ./node_modules/.bin/peek self-verify --suite fast --out "$RUNNER_TEMP/installed-cli"
+          jq -e '.passed == true and .scope == "installed-cli" and .suite == "fast"' \
+            "$RUNNER_TEMP/installed-cli/verification-manifest.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: peek-installed-cli
+          path: ${{ runner.temp }}/installed-cli/
+          if-no-files-found: error
