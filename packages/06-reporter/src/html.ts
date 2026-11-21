@@ -76,7 +76,7 @@ const script = `
     byId("time").textContent = Math.round(frame.timestampMs)+" ms";
     byId("focus").textContent = frame.focus?.label ?? "No focus observed";
     byId("selector").textContent = frame.focus?.selector ?? (frame.staleDom ? "DOM evidence unavailable" : "");
-    byId("observation").textContent = frame.source + " · H(t) " + frame.entropy.toFixed(2) + " bits";
+    byId("observation").textContent = (frame.phase ? frame.phase + " · " : "") + frame.source + " · H(t) " + frame.entropy.toFixed(2) + " bits";
     shot.src = "data:image/png;base64," + frame.screenshot;
     canvas.hidden = !byId("heat-switch").checked;
     if (!canvas.hidden) drawHeat(frame.map);
@@ -184,6 +184,7 @@ ${events.length ? `<ul class="event-list">${events.map(event => `<li><button typ
 <span>${Math.round(event.timestampMs)} ms${event.selector ? ` · ${escapeHtml(event.selector)}` : ""}</span></button></li>`).join("")}</ul>`
   : '<p class="field">No attention events recorded.</p>'}</section>
 <section class="panel"><h2>Capture details</h2><p class="field">Viewport ${report.viewport.width} × ${report.viewport.height} · raw CLS ${metrics.rawCLS.toFixed(3)}.</p>
+<p class="field">${report.captureEnd}${report.readyAtMs !== undefined ? ` · ready at ${Math.round(report.readyAtMs)} ms` : ""}</p>
 ${report.degradations.length ? `<ul class="notes">${report.degradations.map(item => `<li><code>${escapeHtml(item.code)}</code> · ${escapeHtml(item.message)}</li>`).join("")}</ul>` : ""}
 </section></aside></div></main><script type="application/json" id="data">${data}</script><script>${script}</script></body></html>`;
 }

@@ -102,6 +102,8 @@ const checks: Record<string, (report: AuditReport, directory: string) => void | 
     assert.equal(report.captureEnd, "READY_WINDOW");
     assert.ok(report.readyAtMs !== undefined && report.readyAtMs >= 8500);
     assert.ok(report.ttiMs >= report.readyAtMs + 2990 && report.ttiMs < report.readyAtMs + 3400);
+    assert.ok(report.frames.filter(frame => frame.phase === "loading").length <= 4);
+    assert.ok(report.frames.filter(frame => frame.phase === "ready").length >= 10);
     assert.ok(report.frames.some(frame => frame.timestampMs > report.readyAtMs! && frame.dom?.nodes.some(node => node.selector === "#hud")));
   },
 };

@@ -392,6 +392,38 @@ test("CDP-10 slow captures accept 120s and only same-origin binary Fetch/XHR blo
   }
 });
 
+test("CDP-11 a long animated loader preserves blank, first paint, middle and last, with 10+ real scene frames", async () => {
+  let now = 10;
+  const clock: Clock = { now: () => timestampMs(now), after: () => () => {} };
+  const timing = { tracking: true, readyAtMs: undefined as ReturnType<typeof timestampMs> | undefined, limitMs: timestampMs(60_000) };
+  const session = {
+    async send(method: string) {
+      return method === "Page.captureScreenshot" ? { data: Buffer.from(String(now)).toString("base64") }
+        : { strings: [], documents: [] };
+    },
+  } as unknown as CDPSession;
+  const protocol = new CaptureProtocol();
+  protocol.record("begin", clock.now());
+  const screen = new Screencast(session, "main", viewportSchema.parse({ width: 800, height: 600 }),
+    clock, timestampMs(0), timestampMs(0), new AbortController().signal,
+    note => { if (note.action !== "drain") protocol.record(note.action, clock.now(), note.frame); },
+    () => {}, () => {}, timing);
+  await screen.seal(timestampMs(0), true);
+  screen.firstPaint(timestampMs(200));
+  for (now = 100; now <= 12_000; now += 100) {
+    if (now === 9100) timing.readyAtMs = timestampMs(9050);
+    await screen.seal(timestampMs(0), true);
+  }
+  const loading = screen.frames.filter(frame => frame.phase === "loading").map(frame => Number(frame.timestampMs));
+  assert.equal(loading[0], 10);
+  assert.ok(loading.includes(200) && loading.includes(9000));
+  assert.ok(loading.some(ms => ms >= 3200 && ms <= 5800));
+  assert.ok(loading.length <= 5);
+  const ready = screen.frames.filter(frame => frame.phase === "ready");
+  assert.ok(ready.length >= 10 && ready[0]?.timestampMs === 9100 && ready.at(-1)?.timestampMs === 12_000);
+  assert.deepEqual([...protocol.retained], screen.frames.map(frame => frame.id));
+});
+
 test("CDP-9 Screencast seal grants 2500ms captureScreenshot timeout for slow WebGL/hero compositors", async () => {
   let now = 8000;
   let shotTimeout: number | undefined;

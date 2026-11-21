@@ -46,6 +46,8 @@ node peek.mjs self-verify --suite fast
 
 `--wait-hidden '.loading-screen'` 要求至少看見一次匹配元素，再等到所有匹配都隱藏或移除；`--wait-for '#hud'` 則等到任一匹配可見。手動條件優先於自動就緒判斷。`--timeout 20000` 之類的明確上限（500–120000 ms）也適用於最後的 3 秒。`readyAtMs` 是觀察到就緒的冷啟動時間；報告以 `READY_WINDOW`、`QUIET` 或 `HARD_TIMEOUT` 區分收尾原因。
 
+進入 ready 後，15 個幀位中只留最多 4 張 loading 里程碑（空白、接近首繪、中段、轉場前），其餘留給場景與 HUD。時間戳保留原始等待時間；沒有畫面變化時不補造幀。兩個階段可在 HTML、filmstrip 與 `frames[].phase` 中辨識。
+
 ## 視覺模型與離線模式
 
 本機預設尋找 SUM 的 ONNX 圖，以 256 × 256 RGB 影像及 UI condition 3 推論。從原始碼可用 Python 3.11 匯出固定版本的上游權重，並比對 PyTorch 與 ONNX 的數值輸出。macOS 可透過 `PEEK_PYTHON` 選擇原生架構的 Python。

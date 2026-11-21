@@ -1,6 +1,6 @@
 import * as z from "zod";
 import { auditErrorSchema } from "./errors.ts";
-import { captureEndSchema, captureEventSchema, domSnapshotSchema } from "./capture.ts";
+import { captureEndSchema, captureEventSchema, domSnapshotSchema, framePhaseSchema } from "./capture.ts";
 import {
   changeMapSchema,
   countSchema,
@@ -174,6 +174,7 @@ export const metricsSchema = z.strictObject({
 });
 export const reportFrameSchema = z.strictObject({
   ...focusFrameSchema.shape,
+  phase: framePhaseSchema.optional(),
   screenshot: z.base64().min(1),
   map: saliencyMapSchema,
   pixelChange: normalizedRatioSchema,

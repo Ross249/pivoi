@@ -47,7 +47,7 @@ async function observe(
     if (!degradations.has(code)) degradations.set(code, { code, message: message.slice(0, 500) });
   };
   const frames = new Screencast(session, mainFrame, options.viewport, clock, started, wall, signal, notify, degrade, barrier.activity,
-    () => barrier.limitMs);
+    barrier);
   let accepting = true;
   let reachedPage = false;
   let mainOrigin = URL.canParse(options.url) ? new URL(options.url).origin : "";
@@ -99,6 +99,7 @@ async function observe(
       const result = captureEventSchema.safeParse({ ...fields, timestampMs: Math.max(0, delta) });
       if (!result.success) { degrade("CAPTURE_FAILED", "Discarded invalid browser timing evidence."); return; }
       const parsed = result.data;
+      if (parsed.kind === "FIRST_PAINT") frames.firstPaint(parsed.timestampMs);
       if (parsed.kind === "HYDRATED" && events.some(item => item.kind === "HYDRATED" && item.selector === parsed.selector)) return;
       events.push(result.data);
       barrier.activity();
@@ -177,9 +178,10 @@ async function observe(
     const needsInterval = events.some(event => event.kind === "LAYOUT_SHIFT" && !event.hadRecentInput
       && event.timestampMs > lastTime && event.timestampMs <= cutoff);
     const missingAlignedDom = frames.frames.length >= 2 && frames.frames.slice(1).every(frame => frame.staleDom);
-    if (endedBy !== "HARD_TIMEOUT" && (needsInterval || frames.frames.length < 2 || missingAlignedDom)) {
+    const missingReady = endedBy === "READY_WINDOW" && !frames.frames.some(frame => frame.phase === "ready");
+    if (endedBy !== "HARD_TIMEOUT" && (needsInterval || frames.frames.length < 2 || missingAlignedDom || missingReady)) {
       try {
-        await frames.seal(cutoff, needsInterval || missingAlignedDom, true);
+        await frames.seal(cutoff, needsInterval || missingAlignedDom || missingReady, true);
       } catch (error) {
         degrade("DOM_SNAPSHOT_UNAVAILABLE", `A final screenshot was unavailable. ${errorMessage(error)}`);
       }
