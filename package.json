@@ -1,8 +1,14 @@
 {
   "name": "peek",
   "version": "0.2.0",
+  "private": true,
   "description": "Cold-start visual attention auditing for websites",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Ross249/lighthouse.git"
+  },
+  "keywords": ["cli", "visual-attention", "saliency", "layout-shift", "web-performance"],
   "type": "module",
   "packageManager": "pnpm@10.13.1",
   "engines": {

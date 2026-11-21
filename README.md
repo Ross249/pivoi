@@ -2,6 +2,18 @@
 
 peek 是網站冷啟動的視覺注意力審計 CLI。它用 Chromium 拍下首屏載入過程，將畫面變化、版面位移與可見 DOM 對齊，估計每個關鍵幀的視線焦點。報告保留截圖、CSS 選擇器、指標來源及降級原因，可在離線環境開啟。視線落點是模型估計，人工審核集可用來衡量其準確度。
 
+## Install a release tarball
+
+Version tags matching `package.json` publish the verified tarball and its SHA-256 checksum to [GitHub Releases](https://github.com/Ross249/lighthouse/releases). The public npm package named `peek` belongs to a different project. Once `v0.2.0` is released, run these commands in an empty directory with Node.js 24 or later (`ONNXRUNTIME_NODE_INSTALL=skip` skips the unused Linux CUDA download; the CPU provider is already bundled):
+
+```sh
+gh release download v0.2.0 --repo Ross249/lighthouse --pattern 'peek-0.2.0.tgz*'
+shasum -a 256 -c peek-0.2.0.tgz.sha256 # Linux: sha256sum -c peek-0.2.0.tgz.sha256
+ONNXRUNTIME_NODE_INSTALL=skip npm install ./peek-0.2.0.tgz
+npx playwright-core install chromium
+npx peek run https://example.org/
+```
+
 ## 在原始碼目錄執行
 
 需要 Node.js 24、pnpm 10.13.1 與 Chromium。
