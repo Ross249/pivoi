@@ -1,7 +1,8 @@
-import { captureLimitMs, readyWindowMs, timestampMs, type CaptureBundle, type CaptureOptions, type Clock, type TimestampMs } from "@peek/contracts";
+import { captureLimitMs, count, readyWindowMs, timestampMs, type CaptureBundle, type CaptureOptions, type CaptureProgress, type Clock, type TimestampMs } from "@peek/contracts";
 import { waitForCdpQuietWindow } from "./barriers.ts";
 
-export function captureWindow(clock: Clock, started: TimestampMs, options: CaptureOptions, signal: AbortSignal) {
+export function captureWindow(clock: Clock, started: TimestampMs, options: CaptureOptions, signal: AbortSignal,
+  progress?: (event: CaptureProgress) => void) {
   const cleanup = new AbortController();
   const quiet = waitForCdpQuietWindow(clock, options.quietMs, cleanup.signal);
   const { promise: settled, resolve } = Promise.withResolvers<CaptureBundle["endedBy"]>();
@@ -10,17 +11,29 @@ export function captureWindow(clock: Clock, started: TimestampMs, options: Captu
   let tracking = Boolean(options.wait), ended = false;
   let readyAtMs: TimestampMs | undefined;
   let cancelTail: (() => void) | undefined;
+  let cancelProgress: (() => void) | undefined;
+  let lastPhase: CaptureProgress["phase"] | undefined;
   let limit = options.timeoutMs;
   const elapsed = () => timestampMs(clock.now() - started);
   const abort = () => finish("HARD_TIMEOUT");
   const remaining = (end: TimestampMs) => timestampMs(Math.max(0, end - elapsed()));
   let cancelDeadline = clock.after(remaining(limit), deadline);
 
+  function publish(force = false) {
+    if (!progress || ended) return;
+    const phase = readyAtMs !== undefined ? "ready" : tracking ? "loading" : "capturing";
+    if (!force && phase === lastPhase) return;
+    lastPhase = phase;
+    progress({ phase, elapsedMs: elapsed(), limitMs: limit, overlay, assets: count(scenes.size) });
+    cancelProgress?.();
+    cancelProgress = clock.after(timestampMs(4000), () => publish(true));
+  }
   function finish(reason: CaptureBundle["endedBy"]) {
     if (ended) return;
     ended = true;
     cancelDeadline();
     cancelTail?.();
+    cancelProgress?.();
     signal.removeEventListener("abort", abort);
     cleanup.abort();
     resolve(reason);
@@ -30,6 +43,7 @@ export function captureWindow(clock: Clock, started: TimestampMs, options: Captu
     if (limit < max && (overlay || scenes.size || readyAtMs !== undefined)) {
       limit = max;
       cancelDeadline = clock.after(remaining(limit), deadline);
+      publish(true);
     } else finish("HARD_TIMEOUT");
   }
   function update() {
@@ -41,12 +55,12 @@ export function captureWindow(clock: Clock, started: TimestampMs, options: Captu
       cancelTail?.();
       readyAtMs = undefined;
     }
-    if (!committed || !tracking || readyAtMs !== undefined) return;
     const ready = options.wait ? (options.wait.state === "visible" ? match : seenMatch && !match) : !pending;
-    if (ready) {
+    if (committed && tracking && readyAtMs === undefined && ready) {
       readyAtMs = elapsed();
       cancelTail = clock.after(readyWindowMs, () => finish("READY_WINDOW"));
     }
+    publish();
   }
   quiet.hold(tracking);
   void quiet.settled.then(value => { if (value) finish("QUIET"); });
@@ -57,8 +71,6 @@ export function captureWindow(clock: Clock, started: TimestampMs, options: Captu
     get readyAtMs() { return readyAtMs; },
     get tracking() { return tracking; },
     get limitMs() { return limit; },
-    get sceneCount() { return scenes.size; },
-    get overlay() { return overlay; },
     activity: quiet.activity,
     navigationCommitted() { committed = true; update(); quiet.navigationCommitted(); },
     resetDocument() {
@@ -69,6 +81,7 @@ export function captureWindow(clock: Clock, started: TimestampMs, options: Captu
       cancelTail?.();
       quiet.resetRequests();
       quiet.hold(tracking);
+      publish();
     },
     domState(hasOverlay: boolean, hasMatch: boolean) {
       overlay = hasOverlay;

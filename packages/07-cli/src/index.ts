@@ -2,6 +2,7 @@ import { captureLimitMs, errorMessage, timestampMs, type Result, type TimeSeries
 import { runAudit } from "@peek/orchestrator";
 import { readReport, writeFailure, writeReport } from "@peek/reporter";
 import { parseArguments, type RunOptions } from "./args.ts";
+import { progressPrinter } from "./progress.ts";
 
 export type { RunOptions } from "./args.ts";
 export type ExitCode = 0 | 1 | 2;
@@ -82,7 +83,11 @@ export async function main(argv: readonly string[], env: Environment): Promise<E
     if (command.kind !== "run") throw Error("Unrecognized command.");
     const { options } = command;
     const directory = options.directory ?? env.directory();
-    const audit = await runAudit(env.ports(options), options.capture, options.mode, timestampMs(captureLimitMs(options.capture) + (options.saliency === "heuristic" ? 15_000 : 65_000)));
+    const status = (text: string) => env.stderr(`[peek] ${text}\n`);
+    status(`${options.mode === "replay" && !options.recapture ? "Replaying" : "Starting cold capture"} · ${options.capture.viewport.width}×${options.capture.viewport.height}`);
+    const audit = await runAudit(env.ports(options), options.capture, options.mode,
+      timestampMs(captureLimitMs(options.capture) + (options.saliency === "heuristic" ? 15_000 : 65_000)),
+      progressPrinter(options.capture, status));
     if (!audit.report.ok) {
       const diagnostic = await writeFailure(directory, audit.report.error, audit.trace);
       if (!diagnostic.ok) env.stderr(`${diagnostic.error.code} ${diagnostic.error.message}\n`);

@@ -207,6 +207,12 @@ export async function verifyFixtures(destination: string, options: Options): Pro
           fixture === "13-loading-overlay" ? 20_000 : 10_000);
         code = child.code;
         assert.equal(code, 0, child.stderr || "CLI failed");
+        if (fixture === "13-loading-overlay") {
+          assert.match(child.stderr, /Loading · .*overlay/u);
+          assert.match(child.stderr, /extended to 60s/u);
+          assert.match(child.stderr, /Ready · observing/u);
+          assert.match(child.stderr, /Scoring \d+ frames · READY_WINDOW/u);
+        }
         const report = auditReportSchema.parse(JSON.parse(await readFile(join(directory, "report.json"), "utf8")));
         const trace = (await readFile(join(directory, "state-trace.jsonl"), "utf8")).trim().split("\n").map(line => JSON.parse(line) as unknown);
         assert.deepEqual(CaptureProtocol.validate(trace), { ok: true, value: "DONE" });
