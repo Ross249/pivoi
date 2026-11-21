@@ -64,6 +64,7 @@ export function channels(
   const { columns, rows, pixelWidth, pixelHeight, data } = raster;
   const staticSum = new Float64Array(columns * rows);
   const motionSum = new Float64Array(columns * rows);
+  const motionHeatSum = new Float64Array(columns * rows);
   const shiftValues = new Float64Array(columns * rows);
   for (let y = 0; y < pixelHeight; y++) {
     for (let x = 0; x < pixelWidth; x++) {
@@ -76,7 +77,15 @@ export function channels(
       const horizontal = x + 1 < pixelWidth ? difference(data, i, data, i + 3) : 0;
       const vertical = y + 1 < pixelHeight ? difference(data, i, data, i + pixelWidth * 3) : 0;
       staticSum[j] = (staticSum[j] ?? 0) + Math.max(horizontal, vertical) * 0.78 + chroma ** 3 * 0.22;
-      if (previous) motionSum[j] = (motionSum[j] ?? 0) + difference(data, i, previous.data, i);
+      if (previous) {
+        const delta = difference(data, i, previous.data, i);
+        if (!delta) continue;
+        motionSum[j] = (motionSum[j] ?? 0) + delta;
+        const pairLuma = (0.2126 * (r + previous.data[i]!) + 0.7152 * (g + previous.data[i + 1]!)
+          + 0.0722 * (b + previous.data[i + 2]!)) / 2;
+        const gain = Math.max(1, Math.min(1.5, 64 / (16 + pairLuma)));
+        motionHeatSum[j] = (motionHeatSum[j] ?? 0) + delta * gain;
+      }
     }
   }
 
@@ -113,7 +122,7 @@ export function channels(
       peak = mean;
       peakIndex = index;
     }
-    return saliencyWeight(mean ** 1.4);
+    return saliencyWeight(motionHeatSum[index]! / 25);
   });
   return {
     staticValues,

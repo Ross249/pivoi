@@ -1,4 +1,5 @@
 import type { AuditReport } from "@peek/contracts";
+import { heatPixels } from "./heat.ts";
 
 export function escapeHtml(value: string): string {
   return value.replace(/[&<>"']/gu, character => ({
@@ -50,12 +51,8 @@ const script = `
   }
   function drawHeat(map) {
     canvas.width = map.columns;canvas.height = map.rows;
-    const peak = Math.max(...map.values);
-    map.values.forEach((value,i) => {
-      const relative = peak ? value/peak : 0;
-      ctx.fillStyle = "rgba(" + Math.round(249*relative) + "," + Math.round(140+82*relative) + ",42," + Math.pow(relative,1.65)*.51 + ")";
-      ctx.fillRect(i%map.columns,Math.floor(i/map.columns),1,1);
-    });
+    const pixels = (${heatPixels.toString()})(map);
+    ctx.putImageData(new ImageData(pixels,map.columns,map.rows),0,0);
   }
   function chart() {
     const values = frames.map(frame => frame.entropy);

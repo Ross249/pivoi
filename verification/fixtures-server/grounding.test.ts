@@ -187,3 +187,34 @@ test("GROUND-9 anonymous images use source names and broken image notices do not
   assert.equal(nodes.find((n) => n.selector === "#unnamed")?.label, "Image on first.test");
   assert.ok(!candidates.some((n) => n.selector === "#broken"));
 });
+
+test("GROUND-10 aria-hidden admits only individually visible hero media in [3%, 80%) of the viewport", async () => {
+  const { nodes } = await observe(`
+    <style>.media{position:absolute;top:0;left:0;width:30vw;height:10vh}</style>
+    <canvas class="media" id="canvas" aria-hidden="true"></canvas>
+    <div aria-hidden="true">
+      <svg class="media" id="svg" style="opacity:.3"><text id="internal">decoration</text></svg>
+      <video class="media" id="video"></video><img class="media" id="image" alt="Hero art">
+      <img class="media" id="sliver" style="left:99vw"><canvas class="media" id="backdrop" style="width:100vw;height:80vh"></canvas>
+      <svg id="icon" width="24" height="24"></svg><h1 id="hidden-text">decoration</h1>
+      <div style="opacity:0"><canvas class="media" id="transparent"></canvas></div>
+      <svg class="media" id="invisible" style="visibility:hidden"></svg>
+      <div hidden><img class="media" id="hidden"></div><video class="media" id="undisplayed" style="display:none"></video>
+    </div>`);
+  const selectors = nodes.map(n => n.selector as string);
+  for (const id of ["canvas", "svg", "video", "image"]) {
+    assert.ok(nodes.some(n => n.selector === "#" + id && n.role === "image"), id);
+  }
+  for (const id of ["internal", "icon", "sliver", "backdrop", "transparent", "invisible", "hidden", "undisplayed", "hidden-text"]) {
+    assert.ok(!selectors.includes("#" + id), id);
+  }
+  assert.ok(nodes.every(n => !n.label.includes("decoration")));
+});
+
+test("GROUND-11 inline image data never supplies a filename label; explicit names still win", async () => {
+  const uri = "DATA:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
+  const { nodes } = await observe(`<img id="inline" width="100" height="100" src=" ${uri}">
+    <img id="named" width="100" height="100" src="${uri}" alt="Product preview">`);
+  assert.equal(nodes.find(n => n.selector === "#inline")?.label, "Image on first.test");
+  assert.equal(nodes.find(n => n.selector === "#named")?.label, "Product preview");
+});

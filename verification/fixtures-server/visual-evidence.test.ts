@@ -4,6 +4,7 @@ import sharp from "sharp";
 import { captureBundleSchema, viewportSchema } from "@peek/contracts";
 import { createSaliencyEngine } from "@peek/engine-saliency";
 import { coreMath } from "@peek/core-math";
+import { channels } from "../../packages/03-engine-saliency/src/raster.ts";
 
 const viewport = viewportSchema.parse({ width: 360, height: 240 });
 const boxes = [
@@ -85,4 +86,25 @@ test("VISUAL-2 identical nonblank frames carry measured zero change, with no fab
   assert.ok(sense.changeMap.values.every((value) => value === 0));
   const candidates = coreMath.ground(bundle, sense);
   assert.ok(candidates.length && candidates.every((c) => c.visualChange?.share === 0));
+});
+
+test("VISUAL-3 equal small RGB steps gain more heat on dark pixels, but retain linear change evidence", () => {
+  const raster = (levels: number[]) => ({
+    columns: levels.length, rows: 1, pixelWidth: levels.length * 5, pixelHeight: 5,
+    data: Buffer.from(Array.from({ length: 25 * 3 * levels.length }, (_, i) =>
+      levels[Math.floor(i / 15) % levels.length]!)),
+  });
+  const before = raster([16, 200, 0, 60]), after = raster([20, 204, 1, 60]);
+  for (const [a, b] of [[before, after], [after, before]] as const) {
+    const sense = channels(b, a, [], viewport);
+    const delta = 4 / 255;
+    assert.ok(sense.motion[0]! > sense.motion[1]!, "The dark and bright pulses have equal absolute change.");
+    assert.ok(Math.abs(sense.motion[1]! - delta) < 1e-10, "The bright pulse gets linear heat.");
+    assert.ok(sense.motion[2]! <= 1.5 / 255 + 1e-10, "A one-level near-black fluctuation has bounded gain.");
+    assert.equal(sense.motion[3], 0);
+    assert.ok(Math.abs(sense.motionPeak - delta) < 1e-10);
+    assert.ok(Math.abs(sense.change - 9 / (4 * 255)) < 1e-10);
+    [4, 4, 1, 0].forEach((step, i) => assert.ok(Math.abs(sense.changeMap.values[i]! - step / 255) < 1e-10));
+    assert.deepEqual(sense.motionPoint, { x: 45, y: 120 });
+  }
 });
