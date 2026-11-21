@@ -183,7 +183,7 @@ ${metrics.focalDeadGazeSelector ? `<p class="field">Hydration window on ${escape
 ${events.length ? `<ul class="event-list">${events.map(event => `<li><button type="button" data-frame="${event.frameId}">${escapeHtml(event.title)}
 <span>${Math.round(event.timestampMs)} ms${event.selector ? ` · ${escapeHtml(event.selector)}` : ""}</span></button></li>`).join("")}</ul>`
   : '<p class="field">No attention events recorded.</p>'}</section>
-<section class="panel"><h2>Capture details</h2><p class="field">Viewport ${report.viewport.width} × ${report.viewport.height} · raw CLS ${metrics.rawCLS.toFixed(3)}.</p>
+<section class="panel"><h2>Capture details</h2><p class="field">${report.device === "mobile" ? "Mobile · " : report.device === "desktop" ? "Desktop · " : ""}Viewport ${report.viewport.width} × ${report.viewport.height} · raw CLS ${metrics.rawCLS.toFixed(3)}.</p>
 <p class="field">${report.captureEnd}${report.readyAtMs !== undefined ? ` · ready at ${Math.round(report.readyAtMs)} ms` : ""}</p>
 ${report.degradations.length ? `<ul class="notes">${report.degradations.map(item => `<li><code>${escapeHtml(item.code)}</code> · ${escapeHtml(item.message)}</li>`).join("")}</ul>` : ""}
 </section></aside></div></main><script type="application/json" id="data">${data}</script><script>${script}</script></body></html>`;

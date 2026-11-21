@@ -31,6 +31,7 @@ Usage
 
 Run options
   --viewport WIDTHxHEIGHT    Chromium viewport (default 1440x900)
+  --device desktop|mobile    Desktop Chromium or Pixel 7 mobile emulation (412x839)
   --throttle none|4g         Network and CPU profile (default none)
   --jev-mode offline|live|replay
   --saliency sum|umsi|heuristic

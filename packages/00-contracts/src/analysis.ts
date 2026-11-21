@@ -1,6 +1,6 @@
 import * as z from "zod";
 import { auditErrorSchema } from "./errors.ts";
-import { captureEndSchema, captureEventSchema, domSnapshotSchema, framePhaseSchema } from "./capture.ts";
+import { captureEndSchema, captureEventSchema, deviceSchema, domSnapshotSchema, framePhaseSchema } from "./capture.ts";
 import {
   changeMapSchema,
   countSchema,
@@ -193,6 +193,7 @@ export const auditReportSchema = z
     schemaVersion: z.literal(schemaVersion),
     url: urlSchema,
     viewport: viewportSchema,
+    device: deviceSchema.optional(),
     durationMs: timestampMsSchema,
     ttiMs: timestampMsSchema,
     captureEnd: captureEndSchema,

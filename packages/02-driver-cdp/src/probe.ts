@@ -21,7 +21,10 @@ export const probeSource = `
     const path = steps.join(" > ");
     return path.length <= 1024 ? path : null;
   };
-  const box = rect => ({x:rect.x, y:rect.y, width:rect.width, height:rect.height});
+   const box = rect => {
+     const scale = window.visualViewport?.scale ?? 1;
+     return {x:rect.x*scale, y:rect.y*scale, width:rect.width*scale, height:rect.height*scale};
+   };
   function observe(type, accept) {
     if (PerformanceObserver.supportedEntryTypes.includes(type)) {
       new PerformanceObserver(list => list.getEntries().forEach(accept)).observe({type, buffered:true});

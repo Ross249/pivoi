@@ -9,6 +9,7 @@ function location(directory: string, options: CaptureOptions) {
     options.throttle, options.quietMs, options.timeoutMs,
     ...(options.adaptiveTimeout ? ["adaptive-60s"] : []),
     ...(options.wait ? [options.wait.state, options.wait.selector] : []),
+    ...(options.device === "mobile" ? ["pixel-7"] : []),
   ])).digest("hex");
   const folder = join(directory, "captures");
   return { key, folder, path: join(folder, `${key}.json`) };

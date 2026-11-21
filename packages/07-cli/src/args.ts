@@ -1,7 +1,9 @@
 import {
-  arbiterModeSchema, captureOptionsSchema, score, timestampMs,
+  arbiterModeSchema, captureOptionsSchema, deviceSchema, score, timestampMs, viewportSchema,
   type ArbiterMode, type CaptureOptions, type SaliencyModel, type Score, type TimestampMs,
 } from "@peek/contracts";
+
+export const mobileViewport = viewportSchema.parse({ width: 412, height: 839 });
 
 export interface RunOptions {
   capture: CaptureOptions;
@@ -23,7 +25,7 @@ export type Command =
   | { kind: "diff"; baseline: string; current: string }
   | { kind: "self-verify"; suite: "fast" | "full"; directory: string | undefined };
 
-const values = new Set(["viewport", "throttle", "jev-mode", "out", "cassettes", "saliency", "model", "timeout",
+const values = new Set(["viewport", "device", "throttle", "jev-mode", "out", "cassettes", "saliency", "model", "timeout",
   "quiet-window", "wait-hidden", "wait-for", "max-pcls", "max-ttfa", "max-hijacks", "max-churn", "suite", "port", "corpus", "annotations"]);
 const booleans = new Set(["offline-jev", "record", "recapture", "open", "no-open", "bundle"]);
 
@@ -84,7 +86,8 @@ export function parseArguments(argv: readonly string[]): Command {
 
   const [url] = positional;
   if (!url || positional.length !== 1 || flags.has("suite")) throw Error("Usage: peek run <http(s)://url> [options]");
-  const dimensions = /^(\d+)x(\d+)$/iu.exec(flags.get("viewport") ?? "1440x900");
+  const device = deviceSchema.parse(flags.get("device") ?? "desktop");
+  const dimensions = /^(\d+)x(\d+)$/iu.exec(flags.get("viewport") ?? (device === "mobile" ? `${mobileViewport.width}x${mobileViewport.height}` : "1440x900"));
   if (!dimensions) throw Error("Viewport must be WIDTHxHEIGHT, for example 1440x900.");
   if (flags.has("offline-jev") && flags.has("jev-mode") && flags.get("jev-mode") !== "offline") throw Error("Conflicting Jev modes.");
   if (flags.has("open") && flags.has("no-open")) throw Error("Conflicting report opening options.");
@@ -104,7 +107,7 @@ export function parseArguments(argv: readonly string[]): Command {
     kind: "run",
     options: {
       capture: captureOptionsSchema.parse({
-        url, viewport: { width: Number(dimensions[1]), height: Number(dimensions[2]) },
+        url, device, viewport: { width: Number(dimensions[1]), height: Number(dimensions[2]) },
         throttle, quietMs: number(flags.get("quiet-window"), Math.min(1150, timeoutMs)), timeoutMs,
         ...(!flags.has("timeout") ? { adaptiveTimeout: true } : {}),
         ...(hidden || visible ? { wait: { state: hidden ? "hidden" : "visible", selector: hidden ?? visible } } : {}),

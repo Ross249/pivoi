@@ -1,11 +1,28 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { chromium } from "playwright-core";
-import { captureBundleSchema, saliencyFrameSchema, viewportSchema } from "@peek/contracts";
+import { chromium, devices } from "playwright-core";
+import { captureBundleSchema, pageScale, saliencyFrameSchema, viewportSchema } from "@peek/contracts";
 import { coreMath } from "@peek/core-math";
 import { computedStyles, decodeDom } from "../../packages/02-driver-cdp/src/dom.ts";
 
 const viewport = viewportSchema.parse({ width: 1440, height: 900 });
+
+test("MOB-1 a page without a meta viewport grounds the right-hand HUD in the scaled mobile screenshot", async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage(devices["Pixel 7"]);
+    await page.setContent('<button id="hud" style="position:absolute;left:700px;top:100px">HUD</button>');
+    const session = await page.context().newCDPSession(page);
+    const { frameTree } = await session.send("Page.getFrameTree");
+    const { cssVisualViewport } = await session.send("Page.getLayoutMetrics");
+    const snapshot = await session.send("DOMSnapshot.captureSnapshot", { computedStyles });
+    const scale = pageScale(cssVisualViewport.scale);
+    assert.ok(scale < 0.5 && scale > 0.4);
+    const hud = decodeDom(snapshot, frameTree.frame.id, viewportSchema.parse(page.viewportSize()), scale)
+      .find(node => node.selector === "#hud");
+    assert.ok(hud && Math.abs(hud.rect.x - 700 * scale) < 1);
+  } finally { await browser.close(); }
+});
 async function observe(html: string) {
   const browser = await chromium.launch();
   try {

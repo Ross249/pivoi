@@ -200,6 +200,7 @@ export async function runAudit(
       url: bundle.url,
       viewport: bundle.viewport,
       durationMs: bundle.durationMs,
+      device: options.device ?? "desktop",
       ttiMs: bundle.ttiMs,
       captureEnd: bundle.endedBy,
       ...(bundle.readyAtMs !== undefined ? { readyAtMs: bundle.readyAtMs } : {}),
