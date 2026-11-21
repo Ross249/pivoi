@@ -23,12 +23,14 @@ test("CLI-1 parseArguments handles valid commands and rejects conflicting or mal
   assert.ok(replay.kind === "run" && replay.options.recapture);
   assert.equal(replay.options.capture.timeoutMs, 8000);
   assert.equal(replay.options.capture.adaptiveTimeout, true);
+  assert.equal(replay.options.bothDevices, true);
 
   const shorthand = parseArguments(["https://example.test/", "--viewport=1280x720", "--throttle", "4g",
     "--offline-jev", "--saliency", "heuristic", "--no-open", "--max-pcls", "0.08", "--max-hijacks", "0"]);
   assert.equal(shorthand.kind, "run");
   if (shorthand.kind === "run") {
     assert.equal(shorthand.options.capture.viewport.width, 1280);
+    assert.equal(shorthand.options.bothDevices, false);
     assert.equal(shorthand.options.capture.throttle, "4g");
     assert.equal(shorthand.options.capture.timeoutMs, 12000);
     assert.equal(shorthand.options.mode, "offline");
@@ -65,6 +67,33 @@ test("CLI-1 parseArguments handles valid commands and rejects conflicting or mal
   ]) {
     assert.throws(() => parseArguments(invalid), invalid.join(" "));
   }
+});
+
+test("CLI-4 a mobile-only budget miss or runtime error is attributed to mobile and preserves desktop evidence", async () => {
+  const root = await mkdtemp(join(tmpdir(), "peek-device-budgets-"));
+  try {
+    const desktop = await makeMockPorts();
+    const over = await makeMockPorts({ pCLS: 0.2 });
+    for (const fail of [false, true]) {
+      const out = join(root, fail ? "partial" : "budget");
+      let stderr = "", opened = 0;
+      const code = await main(["run", "https://example.test", "--out", out, "--open", "--max-pcls", "0.1"], {
+        version: "test", directory: () => out, stdout: () => {}, stderr: text => { stderr += text; },
+        ports: () => ({ ...desktop,
+          capture: { capture: (options, ...rest) => fail && options.device === "mobile"
+            ? Promise.resolve(failure("TARGET_GONE", "Mobile crashed")) : desktop.capture.capture(options, ...rest) },
+          math: { ...desktop.math, measure: (bundle, ...rest) =>
+            (bundle.viewport.width === 412 ? over : desktop).math.measure(bundle, ...rest) },
+        }),
+        open: async () => { opened++; return success(true); }, review: async () => 0, verify: async () => 0,
+      });
+      assert.equal(code, fail ? 1 : 2);
+      assert.equal(opened, 1);
+      assert.match(stderr, fail ? /\[mobile\] TARGET_GONE/u : /\[mobile\] Budget exceeded/u);
+      assert.ok((await stat(join(out, "report.json"))).size);
+      assert.ok((await stat(join(out, fail ? "mobile/error.json" : "mobile/scanpath-filmstrip.png"))).size);
+    }
+  } finally { await rm(root, { recursive: true, force: true }); }
 });
 
 async function makeMockPorts(metricsOverrides: Partial<{

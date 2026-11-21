@@ -28,6 +28,8 @@ node peek.mjs run https://example.org/
 
 互動終端預設開啟報告。CI 或腳本可指定 `--no-open`。每次執行預設使用新的 `artifacts/audit/` 子目錄，`--out` 可指定尚未使用的目的地。從 npm tarball 安裝後，執行檔名稱為 `peek`。
 
+`peek run <url>` 預設依序審計 Desktop（1440×900）與 Mobile（Pixel 7 Chromium 模擬，412×839，手機 UA、DPR 與觸控）。兩次冷啟動使用獨立瀏覽器，等待條件和指標預算逐裝置套用。只需一份時可指定 `--device desktop` 或 `--device mobile`。單傳 `--viewport` 沿用舊版的單一桌面 viewport；搭配 `--device both` 時只改桌面尺寸。
+
 ```sh
 node peek.mjs run https://example.org/ --viewport 1440x900 --throttle 4g --max-pcls 0.08 --out ./audit-4g
 node peek.mjs diff ./audit-baseline/report.json ./audit-4g/report.json
@@ -97,6 +99,8 @@ node peek.mjs run https://example.org/ --jev-mode replay --cassettes ./recording
 水合證據來自直接綁到已連入頁面按鈕的互動監聽器，或頁面提供的 `performance.mark("peek:hydrated:#selector")`。尚待水合的元素可標記 `data-peek-unhydrated`。框架委派到根節點的事件無法單靠直接監聽器探針定位到某一個按鈕。資源錯誤、逾時與過期 DOM 都列入 `degradations`。
 
 每份報告包含可播放並切換視圖的 `report.html`、機器可讀的 `report.json`、`scanpath-filmstrip.png`、`statechart.mmd` 與 `state-trace.jsonl`。
+
+雙裝置的 `report.html` 內嵌兩份結果，可離線切換裝置、播放、熱圖和指標。根目錄的 JSON、filmstrip 與 trace 對應桌面，手機的完整證據在 `mobile/`；`devices.json` 指向各自的報告或失敗診斷。任一裝置超預算即退出 2；若任一裝置執行失敗則退出 1，另一份已完成的證據仍會保存。
 
 ## 驗證
 

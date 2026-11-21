@@ -22,7 +22,11 @@ async function atomicDirectory(directory: string, entries: Readonly<Record<strin
   try {
     await mkdir(dirname(target), { recursive: true });
     staging = await mkdtemp(join(dirname(target), ".peek-"));
-    for (const [name, value] of Object.entries(entries)) await writeFile(join(staging, name), value);
+    for (const [name, value] of Object.entries(entries)) {
+      const path = join(staging, name);
+      if (dirname(path) !== staging) await mkdir(dirname(path), { recursive: true });
+      await writeFile(path, value);
+    }
     await rename(staging, target);
     return success(target);
   } catch (error) {
@@ -41,22 +45,44 @@ function stateEvidence(trace: readonly TraceEntry[]): Record<string, string> {
   };
 }
 
-export async function writeReport(directory: string, report: AuditReport, trace: readonly TraceEntry[]): Promise<Result<string>> {
+interface Evidence {
+  report: Result<AuditReport>;
+  trace: readonly TraceEntry[];
+}
+
+async function entries({ report, trace }: Evidence): Promise<Record<string, string | Buffer>> {
+  if (!report.ok) return { ...stateEvidence(trace), "error.json": JSON.stringify(report.error, null, 2) + "\n" };
+  const parsed = auditReportSchema.parse(report.value);
+  return { ...stateEvidence(trace), "report.json": JSON.stringify(parsed, null, 2) + "\n",
+    "scanpath-filmstrip.png": await renderFilmstrip(parsed) };
+}
+
+export async function writeAuditReports(directory: string, primary: Evidence, mobile?: Evidence): Promise<Result<string>> {
   try {
-    const parsed = auditReportSchema.parse(report);
-    return await atomicDirectory(directory, {
-      "report.json": JSON.stringify(parsed, null, 2) + "\n",
-      "report.html": renderHtml(parsed),
-      "scanpath-filmstrip.png": await renderFilmstrip(parsed),
-      ...stateEvidence(trace),
-    });
+    const files = await entries(primary);
+    const first = primary.report, second = mobile?.report;
+    if (mobile && second) {
+      for (const [name, contents] of Object.entries(await entries(mobile))) files[`mobile/${name}`] = contents;
+      if (second.ok) files["mobile/report.html"] = renderHtml(second.value);
+      files["devices.json"] = JSON.stringify({
+        desktop: first.ok ? "report.json" : "error.json", mobile: second.ok ? "mobile/report.json" : "mobile/error.json",
+      }, null, 2) + "\n";
+    }
+    if (first.ok) files["report.html"] = renderHtml(first.value, second?.ok ? second.value : undefined,
+      second && !second.ok ? `Mobile capture failed: ${second.error.message}` : undefined);
+    else if (second?.ok) files["report.html"] = renderHtml(second.value, undefined, `Desktop capture failed: ${first.error.message}`);
+    return await atomicDirectory(directory, files);
   } catch (error) {
     return failure("REPORT_WRITE_FAILED", errorMessage(error));
   }
 }
 
+export function writeReport(directory: string, report: AuditReport, trace: readonly TraceEntry[]): Promise<Result<string>> {
+  return writeAuditReports(directory, { report: success(report), trace });
+}
+
 export async function writeFailure(directory: string, error: AuditError, trace: readonly TraceEntry[]): Promise<Result<string>> {
-  return atomicDirectory(directory, { "error.json": JSON.stringify(error, null, 2) + "\n", ...stateEvidence(trace) });
+  return writeAuditReports(directory, { report: { ok: false, error }, trace });
 }
 
 export async function readReport(path: string): Promise<Result<AuditReport>> {

@@ -7,6 +7,7 @@ export const mobileViewport = viewportSchema.parse({ width: 412, height: 839 });
 
 export interface RunOptions {
   capture: CaptureOptions;
+  bothDevices: boolean;
   mode: ArbiterMode;
   saliency: SaliencyModel;
   model: string | undefined;
@@ -86,7 +87,9 @@ export function parseArguments(argv: readonly string[]): Command {
 
   const [url] = positional;
   if (!url || positional.length !== 1 || flags.has("suite")) throw Error("Usage: peek run <http(s)://url> [options]");
-  const device = deviceSchema.parse(flags.get("device") ?? "desktop");
+  const requestedDevice = flags.get("device") ?? (flags.has("viewport") ? "desktop" : "both");
+  const bothDevices = requestedDevice === "both";
+  const device = bothDevices ? "desktop" : deviceSchema.parse(requestedDevice);
   const dimensions = /^(\d+)x(\d+)$/iu.exec(flags.get("viewport") ?? (device === "mobile" ? `${mobileViewport.width}x${mobileViewport.height}` : "1440x900"));
   if (!dimensions) throw Error("Viewport must be WIDTHxHEIGHT, for example 1440x900.");
   if (flags.has("offline-jev") && flags.has("jev-mode") && flags.get("jev-mode") !== "offline") throw Error("Conflicting Jev modes.");
@@ -106,6 +109,7 @@ export function parseArguments(argv: readonly string[]): Command {
   return {
     kind: "run",
     options: {
+      bothDevices,
       capture: captureOptionsSchema.parse({
         url, device, viewport: { width: Number(dimensions[1]), height: Number(dimensions[2]) },
         throttle, quietMs: number(flags.get("quiet-window"), Math.min(1150, timeoutMs)), timeoutMs,
