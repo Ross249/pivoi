@@ -1,5 +1,10 @@
 name: peek verification
-on: [push, pull_request]
+on:
+  pull_request:
+  push:
+    branches: ['**']
+    tags-ignore: ['v*'] # Version tags run these same checks via release.yml.
+  workflow_call:
 permissions:
   contents: read
 jobs:
@@ -115,3 +120,10 @@ jobs:
           name: peek-installed-cli
           path: ${{ runner.temp }}/installed-cli/
           if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: peek-tarball
+          path: ${{ runner.temp }}/packed/*.tgz
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
