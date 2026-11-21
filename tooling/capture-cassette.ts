@@ -16,8 +16,8 @@ function location(directory: string, options: CaptureOptions) {
 
 export function recordCapture(directory: string, driver: CapturePort): CapturePort {
   return {
-    async capture(options, signal, notify) {
-      const captured = await driver.capture(options, signal, notify);
+    async capture(options, signal, notify, progress) {
+      const captured = await driver.capture(options, signal, notify, progress);
       if (!captured.ok) return captured;
       const { key, folder, path } = location(directory, options);
       const staging = join(folder, `.${key}.${randomUUID()}.tmp`);

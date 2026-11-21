@@ -48,6 +48,8 @@ node peek.mjs self-verify --suite fast
 
 進入 ready 後，15 個幀位中只留最多 4 張 loading 里程碑（空白、接近首繪、中段、轉場前），其餘留給場景與 HUD。時間戳保留原始等待時間；沒有畫面變化時不補造幀。兩個階段可在 HTML、filmstrip 與 `frames[].phase` 中辨識。
 
+CLI 在 stderr 顯示目前等待原因、場景下載數、經過秒數／上限、ready 觀察視窗與評分幀數；長時間等待時每 4 秒更新一次。
+
 ## 視覺模型與離線模式
 
 本機預設尋找 SUM 的 ONNX 圖，以 256 × 256 RGB 影像及 UI condition 3 推論。從原始碼可用 Python 3.11 匯出固定版本的上游權重，並比對 PyTorch 與 ONNX 的數值輸出。macOS 可透過 `PEEK_PYTHON` 選擇原生架構的 Python。

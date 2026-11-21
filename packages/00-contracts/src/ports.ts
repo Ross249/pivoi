@@ -19,6 +19,7 @@ import {
   countSchema,
   frameIdSchema,
   timestampMsSchema,
+  type Count,
   type TimestampMs,
   type Viewport,
 } from "./primitives.ts";
@@ -53,11 +54,20 @@ export interface Clock {
   after(duration: TimestampMs, callback: () => void): () => void;
 }
 export type CaptureNotification = { action: "frame" | "drop"; frame: CapturedFrame } | { action: "drain" };
+export type CaptureProgress = {
+  phase: "capturing" | "loading" | "ready";
+  elapsedMs: TimestampMs;
+  limitMs: TimestampMs;
+  overlay: boolean;
+  assets: Count;
+};
+export type AuditProgress = CaptureProgress | { phase: "scoring"; frames: Count; endedBy: CaptureBundle["endedBy"] };
 export interface CapturePort {
   capture(
     options: CaptureOptions,
     signal: AbortSignal,
     notify: (notification: CaptureNotification) => void,
+    progress?: (event: CaptureProgress) => void,
   ): Promise<Result<CaptureBundle>>;
 }
 export type SaliencyModel = AuditReport["saliencyModel"];

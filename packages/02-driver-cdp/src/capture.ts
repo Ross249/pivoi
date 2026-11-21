@@ -2,7 +2,7 @@ import { chromium, type Browser, type CDPSession, type Page } from "playwright-c
 import {
   captureBundleSchema, captureEventSchema, errorMessage, failure, success, timestampMs,
   type AuditError, type CaptureBundle, type CaptureEvent, type CaptureNotification, type CaptureOptions,
-  type CapturePort, type Clock, type Result, type TimestampMs,
+  type CapturePort, type CaptureProgress, type Clock, type Result, type TimestampMs,
 } from "@peek/contracts";
 import { classifyRequestCriticality } from "./barriers.ts";
 import { captureWindow } from "./capture-window.ts";
@@ -33,6 +33,7 @@ async function install(session: CDPSession, options: CaptureOptions, signal: Abo
 async function observe(
   page: Page, session: CDPSession, mainFrame: string, options: CaptureOptions, clock: Clock, external: AbortSignal,
   notify: (notification: CaptureNotification) => void,
+  progress?: (event: CaptureProgress) => void,
 ): Promise<Result<CaptureBundle>> {
   const started = clock.now();
   const wall = timestampMs(Date.now());
@@ -40,7 +41,7 @@ async function observe(
   const targetGone = new AbortController();
   const badNavigation = new AbortController();
   const signal = AbortSignal.any([external, targetGone.signal, badNavigation.signal]);
-  const barrier = captureWindow(clock, started, options, signal);
+  const barrier = captureWindow(clock, started, options, signal, progress);
   const events: CaptureEvent[] = [];
   const degradations = new Map<AuditError["code"], AuditError>();
   const degrade = (code: AuditError["code"], message: string) => {
@@ -208,7 +209,7 @@ async function observe(
 
 export function createCaptureDriver(clock: Clock): CapturePort {
   return {
-    async capture(options, signal, notify) {
+    async capture(options, signal, notify, progress) {
       let browser: Browser | undefined;
       let result: Result<CaptureBundle>;
       let closing: Promise<Result<true>> | undefined;
@@ -233,7 +234,7 @@ export function createCaptureDriver(clock: Clock): CapturePort {
         const page = await context.newPage();
         const session = await context.newCDPSession(page);
         const mainFrame = await install(session, options, signal);
-        result = await observe(page, session, mainFrame, options, clock, signal, notify);
+        result = await observe(page, session, mainFrame, options, clock, signal, notify, progress);
       } catch (error) {
         result = failure(signal.aborted ? "AUDIT_DEADLINE" : "CAPTURE_FAILED", errorMessage(error));
       } finally {

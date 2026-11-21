@@ -1,5 +1,6 @@
 import {
   auditReportSchema,
+  count,
   errorMessage,
   failure,
   normalizedRatio,
@@ -10,6 +11,7 @@ import {
   type ArbiterPort,
   type ArbiterState,
   type AuditError,
+  type AuditProgress,
   type AuditReport,
   type Anomaly,
   type CaptureEvent,
@@ -69,6 +71,7 @@ export async function runAudit(
   options: CaptureOptions,
   mode: ArbiterMode,
   timeoutMs: TimestampMs,
+  progress?: (event: AuditProgress) => void,
 ): Promise<Run> {
   const { clock } = ports;
   const started = clock.now();
@@ -87,7 +90,7 @@ export async function runAudit(
     const capture = await ports.capture.capture(options, controller.signal, (notification) => {
       if (notification.action === "drain") protocol.record("drain", now());
       else protocol.record(notification.action, now(), notification.frame);
-    });
+    }, progress);
     if (!capture.ok) return abort(capture.error);
     const bundle = capture.value;
     if (
@@ -97,6 +100,7 @@ export async function runAudit(
       return abort({ code: "CONTRACT_INVALID", message: "Capture bundle and retained trace frames differ." });
     }
     protocol.record("score", now());
+    progress?.({ phase: "scoring", frames: count(bundle.frames.length), endedBy: bundle.endedBy });
     const saliency = await ports.saliency.analyze(bundle, controller.signal);
     if (!saliency.ok) return abort(saliency.error);
     const { frames } = saliency.value;
