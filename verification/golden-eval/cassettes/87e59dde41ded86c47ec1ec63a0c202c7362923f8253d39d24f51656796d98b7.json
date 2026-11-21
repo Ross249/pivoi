@@ -1,0 +1,161 @@
+{
+  "schemaVersion": "peek-jev/4",
+  "modelId": "jev-1.14.0",
+  "state": {
+    "priorFocus": {
+      "label": "All the Flow You’d Expect",
+      "role": "heading",
+      "currentIndex": null,
+      "stationary": false
+    },
+    "candidates": [
+      {
+        "label": ">_ Launch Interactive Shell",
+        "role": "text",
+        "position": "center",
+        "weight": "strong",
+        "motion": true,
+        "interactive": false,
+        "visualChange": {
+          "mean": 1,
+          "peak": 1,
+          "share": 0.5,
+          "changedArea": 1
+        },
+        "displacement": 0.5,
+        "overlay": false
+      },
+      {
+        "label": "Submit this Search",
+        "role": "button",
+        "position": "edge",
+        "weight": "strong",
+        "motion": false,
+        "interactive": true,
+        "visualChange": {
+          "mean": 1,
+          "peak": 1,
+          "share": 0,
+          "changedArea": 1
+        },
+        "displacement": 0.5,
+        "overlay": false
+      },
+      {
+        "label": "id-search-field",
+        "role": "button",
+        "position": "center",
+        "weight": "strong",
+        "motion": false,
+        "interactive": true,
+        "visualChange": {
+          "mean": 0.75,
+          "peak": 1,
+          "share": 0.25,
+          "changedArea": 1
+        },
+        "displacement": 0.5,
+        "overlay": false
+      },
+      {
+        "label": "Docs",
+        "role": "heading",
+        "position": "center",
+        "weight": "moderate",
+        "motion": false,
+        "interactive": false,
+        "visualChange": {
+          "mean": 0.75,
+          "peak": 1,
+          "share": 0.25,
+          "changedArea": 1
+        },
+        "overlay": false
+      },
+      {
+        "label": "Download",
+        "role": "heading",
+        "position": "center",
+        "weight": "moderate",
+        "motion": false,
+        "interactive": false,
+        "visualChange": {
+          "mean": 0.75,
+          "peak": 1,
+          "share": 0.25,
+          "changedArea": 1
+        },
+        "overlay": false
+      },
+      {
+        "label": "Jobs",
+        "role": "heading",
+        "position": "center",
+        "weight": "moderate",
+        "motion": false,
+        "interactive": false,
+        "visualChange": {
+          "mean": 0.75,
+          "peak": 0.75,
+          "share": 0.25,
+          "changedArea": 1
+        },
+        "overlay": false
+      },
+      {
+        "label": "Get Started",
+        "role": "heading",
+        "position": "center",
+        "weight": "moderate",
+        "motion": false,
+        "interactive": false,
+        "visualChange": {
+          "mean": 0.75,
+          "peak": 1,
+          "share": 0.25,
+          "changedArea": 1
+        },
+        "overlay": false
+      },
+      {
+        "label": "Latest News",
+        "role": "heading",
+        "position": "center",
+        "weight": "moderate",
+        "motion": false,
+        "interactive": false,
+        "visualChange": {
+          "mean": 0.5,
+          "peak": 0.5,
+          "share": 0,
+          "changedArea": 1
+        },
+        "overlay": false
+      }
+    ],
+    "transition": "layout",
+    "observation": {
+      "beforeBlank": false,
+      "change": 0.75,
+      "peak": 1
+    }
+  },
+  "choice": {
+    "index": 0,
+    "confidence": 0.8,
+    "probabilities": [
+      0.8,
+      0.09,
+      0.02,
+      0.07,
+      0.01,
+      0,
+      0.01,
+      0,
+      0
+    ],
+    "attribution": "NORMAL",
+    "tokens": 866
+  },
+  "origin": "live"
+}

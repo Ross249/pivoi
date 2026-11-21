@@ -1,0 +1,149 @@
+{
+  "schemaVersion": "peek-jev/4",
+  "modelId": "jev-1.14.0",
+  "state": {
+    "priorFocus": {
+      "label": "UK 5 day weather forecast",
+      "role": "heading",
+      "currentIndex": null,
+      "stationary": false
+    },
+    "candidates": [
+      {
+        "label": "United Kingdom weather map",
+        "role": "text",
+        "position": "center",
+        "weight": "strong",
+        "motion": true,
+        "interactive": false,
+        "visualChange": {
+          "mean": 1,
+          "peak": 1,
+          "share": 0.75,
+          "changedArea": 1
+        },
+        "displacement": 0.25,
+        "overlay": false
+      },
+      {
+        "label": "Video: UK video forecast",
+        "role": "heading",
+        "position": "center",
+        "weight": "strong",
+        "motion": false,
+        "interactive": false,
+        "visualChange": {
+          "mean": 0.75,
+          "peak": 1,
+          "share": 0.5,
+          "changedArea": 1
+        },
+        "displacement": 0.25,
+        "overlay": false
+      },
+      {
+        "label": "Find a forecast",
+        "role": "heading",
+        "position": "center",
+        "weight": "moderate",
+        "motion": false,
+        "interactive": false,
+        "visualChange": {
+          "mean": 0,
+          "peak": 0,
+          "share": 0,
+          "changedArea": 0
+        },
+        "displacement": 0,
+        "overlay": false
+      },
+      {
+        "label": "View the weather with our interactive map",
+        "role": "text",
+        "position": "center",
+        "weight": "moderate",
+        "motion": false,
+        "interactive": false,
+        "visualChange": {
+          "mean": 1,
+          "peak": 1,
+          "share": 0.5,
+          "changedArea": 1
+        },
+        "displacement": 0.5,
+        "overlay": false
+      },
+      {
+        "label": "Loading map...",
+        "role": "link",
+        "position": "center",
+        "weight": "moderate",
+        "motion": false,
+        "interactive": true,
+        "visualChange": {
+          "mean": 0.75,
+          "peak": 1,
+          "share": 0.75,
+          "changedArea": 1
+        },
+        "displacement": 0.5,
+        "overlay": false
+      },
+      {
+        "label": "Your recent places",
+        "role": "heading",
+        "position": "center",
+        "weight": "weak",
+        "motion": false,
+        "interactive": false,
+        "visualChange": {
+          "mean": 0,
+          "peak": 0,
+          "share": 0,
+          "changedArea": 0
+        },
+        "displacement": 0,
+        "overlay": false
+      },
+      {
+        "label": "Settings",
+        "role": "button",
+        "position": "center",
+        "weight": "weak",
+        "motion": false,
+        "interactive": true,
+        "visualChange": {
+          "mean": 0,
+          "peak": 0,
+          "share": 0,
+          "changedArea": 0
+        },
+        "displacement": 0,
+        "overlay": false
+      }
+    ],
+    "transition": "layout",
+    "observation": {
+      "beforeBlank": false,
+      "change": 0.5,
+      "peak": 1
+    }
+  },
+  "choice": {
+    "index": 0,
+    "confidence": 0.65,
+    "probabilities": [
+      0.65,
+      0.04,
+      0.01,
+      0.11,
+      0.17,
+      0,
+      0,
+      0.02
+    ],
+    "attribution": "CLS_HIJACK",
+    "tokens": 801
+  },
+  "origin": "live"
+}
