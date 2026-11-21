@@ -29,7 +29,7 @@ export function churn(points: readonly Point[]): { value: Score; closedLoopDista
   }
   const first = points[0], last = points.at(-1);
   const direct = first && last ? distance(first, last) : 0;
-  if (direct === 0) return { value: score(1), closedLoopDistance: pixelSize(traveled) };
+  if (direct < 1) return { value: score(1), closedLoopDistance: pixelSize(traveled) };
   return { value: score(Math.max(1, traveled / direct)), closedLoopDistance: pixelSize(0) };
 }
 

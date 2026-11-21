@@ -2,6 +2,32 @@ import sharp from "sharp";
 import type { AuditReport } from "@peek/contracts";
 import { escapeHtml } from "./html.ts";
 
+function isWideCodePoint(code: number): boolean {
+  return (code >= 0x1100 && code <= 0x11ff)
+    || (code >= 0x2e80 && code <= 0xa4cf)
+    || (code >= 0xac00 && code <= 0xd7af)
+    || (code >= 0xf900 && code <= 0xfaff)
+    || (code >= 0xfe10 && code <= 0xfe6f)
+    || (code >= 0xff00 && code <= 0xff60)
+    || code >= 0x1f000;
+}
+
+function fitLabel(label: string, maxCols: number): string {
+  let cols = 0;
+  let out = "";
+  let truncated = false;
+  for (const char of label) {
+    const width = isWideCodePoint(char.codePointAt(0) ?? 0) ? 2 : 1;
+    if (cols + width > maxCols) {
+      truncated = true;
+      break;
+    }
+    out += char;
+    cols += width;
+  }
+  return truncated ? out.trimEnd() + "…" : out;
+}
+
 export async function renderFilmstrip(report: AuditReport): Promise<Buffer> {
   const tileWidth = 260;
   const tileHeight = Math.round(Math.min(224, tileWidth * report.viewport.height / report.viewport.width));
@@ -39,9 +65,10 @@ export async function renderFilmstrip(report: AuditReport): Promise<Buffer> {
     }),
   );
   const tiles: sharp.OverlayOptions[] = [];
-  const overlays: string[] = [
-    '<defs><marker id="arrow" markerWidth="7" markerHeight="7" refX="5" refY="3.5" orient="auto"><path d="M0 0 L7 3.5 L0 7Z" fill="#ff5468"/></marker></defs>',
+  const defs: string[] = [
+    '<marker id="arrow" markerWidth="7" markerHeight="7" refX="5" refY="3.5" orient="auto"><path d="M0 0 L7 3.5 L0 7Z" fill="#ff5468"/></marker>',
   ];
+  const overlays: string[] = [];
   let previous: { x: number; y: number } | undefined;
   let focusNumber = 0;
   for (const [index, frame] of report.frames.entries()) {
@@ -62,11 +89,12 @@ export async function renderFilmstrip(report: AuditReport): Promise<Buffer> {
       previous = { x, y };
     }
     const label = frame.focus?.label ?? "No focus";
-    const short = label.length > 32 ? label.slice(0, 30) + "…" : label;
+    const short = fitLabel(label, 32);
     const y = tileHeight + gutter + 20;
-    overlays.push(`<text x="${tileLeft}" y="${y}" fill="#d8ebe8" font-size="13" font-weight="bold">${Math.round(frame.timestampMs)} ms · H(t) ${frame.entropy.toFixed(2)} bits</text>
-      <text x="${tileLeft}" y="${y + 18}" fill="#a7bec2" font-size="12">${escapeHtml(short)}</text>`);
+    defs.push(`<clipPath id="cap-${index}"><rect x="${tileLeft}" y="${tileHeight + gutter}" width="${tileWidth}" height="${labelHeight}"/></clipPath>`);
+    overlays.push(`<g clip-path="url(#cap-${index})"><text x="${tileLeft}" y="${y}" fill="#d8ebe8" font-size="13" font-weight="bold">${Math.round(frame.timestampMs)} ms · H(t) ${frame.entropy.toFixed(2)} bits</text>
+      <text x="${tileLeft}" y="${y + 18}" fill="#a7bec2" font-size="12">${escapeHtml(short)}</text></g>`);
   }
-  tiles.push({ input: Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" font-family="sans-serif">${overlays.join("")}</svg>`), top: 0, left: 0 });
+  tiles.push({ input: Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" font-family="sans-serif"><defs>${defs.join("")}</defs>${overlays.join("")}</svg>`), top: 0, left: 0 });
   return sharp({ create: { width, height, channels: 3, background: "#14272e" } }).composite(tiles).png({ compressionLevel: 4 }).toBuffer();
 }

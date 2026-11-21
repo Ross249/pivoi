@@ -375,3 +375,34 @@ test("CDP-8 classifyRequestCriticality keeps stylesheets, fonts and same-origin 
   assert.equal(classifyRequestCriticality("Ping", "https://analytics.python.org/beacon", "https://docs.python.org"), "ignore");
   assert.equal(classifyRequestCriticality("WebSocket", "wss://docs.python.org/ws", "https://docs.python.org"), "ignore");
 });
+
+test("CDP-9 Screencast seal grants 2500ms captureScreenshot timeout for slow WebGL/hero compositors", async () => {
+  let now = 8000;
+  let shotTimeout: number | undefined;
+  const clock: Clock = { now: () => timestampMs(now), after: () => () => {} };
+  const session = {
+    async send(command: string, _params?: unknown, options?: { timeout?: number }) {
+      if (command === "Page.captureScreenshot") {
+        shotTimeout = options?.timeout;
+        if ((options?.timeout ?? 0) < 1500) throw new Error("cdpSession.send: Timeout 1000ms exceeded.");
+        now += 1400;
+        return { data: "Bw==" };
+      }
+      if (command === "DOMSnapshot.captureSnapshot") {
+        now += 12;
+        return { strings: [], documents: [] };
+      }
+      return {};
+    },
+  } as unknown as CDPSession;
+  const screen = new Screencast(
+    session, "main", viewportSchema.parse({ width: 1440, height: 900 }),
+    clock, timestampMs(0), timestampMs(1000), new AbortController().signal,
+    () => {}, () => {}, () => {},
+  );
+  await screen.seal(timestampMs(8000), true, true);
+  assert.equal(shotTimeout, 2500);
+  assert.equal(screen.frames.length, 1);
+  assert.equal(screen.frames[0]?.staleDom, false);
+  assert.equal(screen.frames[0]?.domSkewMs, 12);
+});

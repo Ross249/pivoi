@@ -201,3 +201,51 @@ test("REP-4 renderFilmstrip blends dense 15-frame saliency heatmaps without SVG 
   assert.equal(data[coldOffset + 2], 255);
   assert.ok((data[hotOffset] ?? 0) > (data[hotOffset + 2] ?? 0) + 40, "Hot right half must show orange saliency tint.");
 });
+
+test("REP-5 renderFilmstrip clips and width-truncates long CJK captions so text never bleeds into adjacent tiles", async () => {
+  const base = await sampleReport();
+  const cjkLabel = "事業成長を支える金融インフラ。決済から組込み型金融、エージェンティックコマースまで完全対応";
+  const frame0 = {
+    ...base.frames[0]!,
+    frameId: 1,
+    timestampMs: 100,
+    focus: { ...base.frames[0]!.focus!, frameId: 1, label: cjkLabel },
+    candidates: [{ ...base.frames[0]!.focus!, frameId: 1, label: cjkLabel }],
+  };
+  const frame1 = {
+    ...base.frames[0]!,
+    frameId: 2,
+    timestampMs: 250,
+    focus: { ...base.frames[0]!.focus!, frameId: 2, label: cjkLabel },
+    candidates: [{ ...base.frames[0]!.focus!, frameId: 2, label: cjkLabel }],
+  };
+  const report = auditReportSchema.parse({
+    ...base,
+    frames: [frame0, frame1],
+    hijacks: [],
+    anomalies: [],
+    metrics: {
+      ...base.metrics,
+      hijackCount: 0,
+      entropy: [
+        { frameId: 1, timestampMs: 100, bits: 0.72 },
+        { frameId: 2, timestampMs: 250, bits: 0.72 },
+      ],
+    },
+  });
+  const buffer = await renderFilmstrip(report);
+  const { data, info } = await sharp(buffer).raw().toBuffer({ resolveWithObject: true });
+  const tileWidth = 260, gutter = 12;
+  const tileHeight = Math.round(Math.min(224, tileWidth * report.viewport.height / report.viewport.width));
+  const gutterStart = gutter + tileWidth;
+  const gutterEnd = gutterStart + gutter;
+  const labelTop = tileHeight + gutter;
+  let leaked = 0;
+  for (let y = labelTop; y < info.height; y++) {
+    for (let x = gutterStart; x < gutterEnd; x++) {
+      const o = (y * info.width + x) * info.channels;
+      if (data[o] !== 0x14 || data[o + 1] !== 0x27 || data[o + 2] !== 0x2e) leaked++;
+    }
+  }
+  assert.equal(leaked, 0, `CJK caption bled ${leaked} pixels into the inter-tile gutter.`);
+});
