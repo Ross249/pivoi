@@ -88,7 +88,7 @@ export class Screencast {
     const generation = this.#generation;
     const grab = async () => {
       const screenshot = await this.session.send("Page.captureScreenshot", { format: "png", fromSurface: true },
-        { signal: this.signal, timeout: 1000 });
+        { signal: this.signal, timeout: 2500 });
       const timestamp = timestampMs(Math.max(cutoff + 0.001, this.elapsed()));
       return { screenshot, timestamp };
     };

@@ -78,6 +78,14 @@ test("MATH-4 Churn obeys the triangle inequality and handles closed routes", () 
     assert.equal(churn(line).value, 1);
     assert.ok(churn([p(origin, 0), p(origin + step, 1), p(origin + step * 2, 0)]).value > 1);
   }), settings);
+  const nearClosed = churn([
+    { x: pixelCoord(720), y: pixelCoord(250) },
+    { x: pixelCoord(720), y: pixelCoord(717) },
+    { x: pixelCoord(596), y: pixelCoord(878) },
+    { x: pixelCoord(720), y: pixelCoord(249.5) },
+  ]);
+  assert.equal(nearClosed.value, 1, "Sub-pixel (<1px) start-to-end return jitter must report a closed loop instead of exploding churn.");
+  assert.ok(nearClosed.closedLoopDistance > 1200 && nearClosed.closedLoopDistance < 1400);
 });
 
 test("MATH-5 IoU preserves symmetry and translation, grounding prefers semantic leaves", () => {
