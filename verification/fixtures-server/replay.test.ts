@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
+import { createServer } from "node:http";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { test } from "node:test";
 import { candidateFocusSchema, viewportSchema, type ArbiterInput } from "@peek/contracts";
 import { createArbiter, defaultArbiterTemperature, jevModel } from "@peek/arbiter-jev";
+import { runCli } from "./verify.ts";
 
 test("F11 repeated Jev states report the same calibrated choice that can be replayed", async context => {
   const directory = await mkdtemp(join(tmpdir(), "peek-repeated-state-"));
@@ -42,6 +44,44 @@ test("F11 repeated Jev states report the same calibrated choice that can be repl
       assert.deepEqual(result.value.choice, replay.value.choice);
     }
   } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("F11 --jev-mode replay --recapture fetches live capture while keeping strict Jev cassette replay", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "peek-recapture-"));
+  let hits = 0;
+  const server = createServer((_req, res) => {
+    hits++;
+    res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", Connection: "close" });
+    res.end('<!doctype html><html><body style="margin:0;background:#fff"><main style="padding:48px"><h1 id="title">Static Baseline</h1><button id="cta">Continue</button></main></body></html>');
+  });
+  await new Promise<void>((ok, fail) => {
+    server.once("error", fail);
+    server.listen(0, "127.0.0.1", () => { server.off("error", fail); ok(); });
+  });
+  try {
+    const address = server.address();
+    assert.ok(address && typeof address !== "string");
+    const url = `http://127.0.0.1:${address.port}/`;
+    const env: NodeJS.ProcessEnv = { ...process.env, JEV_API_KEY: "", PEEK_JEV_MOCK_ENDPOINT: "" };
+    const cassettes = join(directory, "empty-cassettes");
+    const base = [
+      "run", url, "--viewport", "640x480", "--saliency", "heuristic",
+      "--jev-mode", "replay", "--cassettes", cassettes, "--no-open",
+    ];
+    const withoutRecapture = await runCli([resolve("peek.mjs")], [...base, "--out", join(directory, "no-recapture")], env, 10_000);
+    assert.equal(withoutRecapture.code, 1);
+    assert.match(withoutRecapture.stderr, /CAPTURE_CASSETTE_MISS/u);
+    assert.equal(hits, 0, "Replay without --recapture must not launch Chromium or fetch the URL.");
+
+    const withRecapture = await runCli([resolve("peek.mjs")], [...base, "--recapture", "--out", join(directory, "with-recapture")], env, 15_000);
+    assert.equal(withRecapture.code, 1);
+    assert.ok(hits >= 1, "Replay with --recapture must perform live capture against the target URL.");
+    assert.match(withRecapture.stderr, /JEV_CASSETTE_MISS/u, "Replay with --recapture must still require recorded Jev cassettes.");
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>(ok => server.close(() => ok()));
     await rm(directory, { recursive: true, force: true });
   }
 });

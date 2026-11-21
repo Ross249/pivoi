@@ -11,6 +11,7 @@ import { startFixtures } from "./server.ts";
 
 interface Options {
   cli: string[];
+  cassettes: string;
   fast?: boolean;
 }
 
@@ -189,10 +190,12 @@ export async function verifyFixtures(destination: string, options: Options): Pro
           continue;
         }
         const child = await runCli(options.cli, [
-          "run", `${server.origin}/fixtures/${fixture}`, "--viewport", fixture === "12-portrait-filmstrip" ? "412x839" : "1440x900", "--saliency", "heuristic",
+          "run", `${replay ? "https://peek-fixtures.test" : server.origin}/fixtures/${fixture}`,
+          "--viewport", fixture === "12-portrait-filmstrip" ? "412x839" : "1440x900", "--saliency", "heuristic",
           "--jev-mode", mock ? "live" : replay ? "replay" : "offline", "--out", directory,
-          ...(replay ? ["--recapture"] : []),
-        ], mock ? { ...env, PEEK_JEV_MOCK_ENDPOINT: `${server.origin}/jev?hang=${Number(timeout)}` } : env, 10_000);
+          ...(replay ? ["--cassettes", options.cassettes] : []),
+        ], replay ? { ...env, PLAYWRIGHT_BROWSERS_PATH: join(destination, "no-browsers") }
+          : mock ? { ...env, PEEK_JEV_MOCK_ENDPOINT: `${server.origin}/jev?hang=${Number(timeout)}` } : env, 10_000);
         code = child.code;
         assert.equal(code, 0, child.stderr || "CLI failed");
         const report = auditReportSchema.parse(JSON.parse(await readFile(join(directory, "report.json"), "utf8")));
@@ -262,5 +265,7 @@ export async function verifyFixtures(destination: string, options: Options): Pro
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const destination = resolve(process.argv[2] ?? join("artifacts", "verify", `fixtures-${Date.now()}-${process.pid}`));
-  process.exitCode = await verifyFixtures(destination, { cli: [resolve("peek.mjs")], fast: process.argv[3] === "fast" }) ? 0 : 1;
+  process.exitCode = await verifyFixtures(destination, {
+    cli: [resolve("peek.mjs")], cassettes: resolve("verification/cassettes"), fast: process.argv[3] === "fast",
+  }) ? 0 : 1;
 }

@@ -55,7 +55,7 @@ node peek.mjs run https://example.org/ --jev-mode replay --cassettes ./recording
 
 `--record` 也會把截圖、對齊的 DOM 和採集事件保存在錄製目錄的 `captures/`（未指定 `--cassettes` 時用 `artifacts/cassettes/`）。同一採集設定保留最近一次採集；想保留獨立跑次請分開目錄。這些是本機證據，不應公開含敏感內容的錄製目錄。`replay` 預設不開 Chromium，也不呼叫 Jev；以相同 URL、viewport、throttle、quiet window、timeout 與顯著性模型重播。若找不到採集或相同狀態／schema／模型 ID 的 Jev 錄製（例如 live 曾降級），會以退出碼 1 失敗，不會改連網路。
 
-若只有舊版 Jev 錄製檔（含專案附上的 fixtures），可用 `--jev-mode replay --recapture` 重新連網站採集，但仍不呼叫 Jev。頁面或載入序列改變可能造成 Jev cassette miss。
+若只有 Jev 錄製檔，可用 `--jev-mode replay --recapture` 重新連網站採集，但仍不呼叫 Jev。頁面或載入序列改變可能造成 Jev cassette miss。
 
 ## 指標與報告
 
@@ -83,7 +83,7 @@ pnpm verify:full
 
 總驗證涵蓋靜態約束、schema 往返、TLA+、Lean、fast-check、Jev 回放、本機 Chromium 情境、待審樣本完整性，以及報告的 50 步離線互動。每次產物位於 `artifacts/verify/<id>/`，認證檔為 `verification-manifest.json`。各門禁與 fixture 的對照列在專案功能圖。[功能圖](docs/feature-map.json)
 
-原始碼內的 `self-verify --suite full` 會執行完整門禁。從 tarball 安裝時，同一指令會以已安裝的 CLI 執行全部瀏覽器情境、回放與故障注入，並產生標有 `scope: installed-cli` 的獨立認證檔。`--suite fast` 採用前三個情境與回放。
+原始碼內的 `self-verify --suite full` 會執行完整門禁。從 tarball 安裝時，同一指令會以已安裝的 CLI 執行全部瀏覽器情境、回放與故障注入，並產生標有 `scope: installed-cli` 的獨立認證檔。`--suite fast` 會即時採集前三個情境，另以隨包的 F01 固定畫面、DOM 與 Jev cassette 驗證無瀏覽器回放。每個 PR 在 Linux 分別執行原始碼完整門禁與 tarball 安裝版 fast 自檢。
 
 ## 人工審核與線上校準
 

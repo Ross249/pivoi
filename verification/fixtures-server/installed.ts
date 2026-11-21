@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { mkdir, open, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { verifyFixtures } from "./verify.ts";
 
 export async function verifyInstalled(destination: string, suite: "fast" | "full", cli: string): Promise<boolean> {
@@ -13,7 +13,9 @@ export async function verifyInstalled(destination: string, suite: "fast" | "full
   const evidence: Record<string, { bytes: number; sha256: string }> = {};
   let passed = false, diagnostic: string | undefined;
   try {
-    passed = await verifyFixtures(destination, { cli: [cli], fast: suite === "fast" });
+    passed = await verifyFixtures(destination, {
+      cli: [cli], cassettes: join(dirname(cli), "verification/cassettes"), fast: suite === "fast",
+    });
     for (const file of ["fixtures.json", "report.html", "scanpath-filmstrip.png", "statechart.mmd", "state-trace.jsonl"]) {
       const bytes = await readFile(join(destination, file));
       evidence[file] = { bytes: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") };
