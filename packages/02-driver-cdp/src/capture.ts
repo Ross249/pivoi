@@ -179,7 +179,7 @@ async function observe(
       && event.timestampMs > lastTime && event.timestampMs <= cutoff);
     const missingAlignedDom = frames.frames.length >= 2 && frames.frames.slice(1).every(frame => frame.staleDom);
     const missingReady = endedBy === "READY_WINDOW" && !frames.frames.some(frame => frame.phase === "ready");
-    if (endedBy !== "HARD_TIMEOUT" && (needsInterval || frames.frames.length < 2 || missingAlignedDom || missingReady)) {
+    if (needsInterval || frames.frames.length < 2 || missingAlignedDom || missingReady) {
       try {
         await frames.seal(cutoff, needsInterval || missingAlignedDom || missingReady, true);
       } catch (error) {

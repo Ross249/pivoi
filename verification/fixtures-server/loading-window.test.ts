@@ -145,3 +145,29 @@ test("LOAD-7 manual visibility follows all matches; inline progress and offscree
     await state(false, false);
   } finally { await browser.close(); }
 });
+
+test("LOAD-8 manual --wait-hidden and --wait-for extend the implicit 8s deadline to 60s without breaking explicit --timeout", async () => {
+  const hidden = harness({ wait: { state: "hidden", selector: ".boot-veil" } });
+  hidden.advance(2000);
+  hidden.window.domState(false, true);
+  hidden.advance(8000);
+  assert.equal(hidden.window.limitMs, 60_000, "Implicit deadline must extend while waiting for --wait-hidden.");
+  hidden.advance(10_000);
+  hidden.window.domState(false, false);
+  hidden.advance(13_000);
+  assert.equal(hidden.window.readyAtMs, 10_000);
+  assert.equal(await hidden.window.settled, "READY_WINDOW");
+
+  const visible = harness({ wait: { state: "visible", selector: "#game-hud" } });
+  visible.advance(8000);
+  assert.equal(visible.window.limitMs, 60_000, "Implicit deadline must extend while waiting for --wait-for.");
+  visible.advance(10_000);
+  visible.window.domState(false, true);
+  visible.advance(13_000);
+  assert.equal(visible.window.readyAtMs, 10_000);
+  assert.equal(await visible.window.settled, "READY_WINDOW");
+
+  const bounded = harness({ adaptiveTimeout: false, wait: { state: "visible", selector: "#game-hud" } });
+  bounded.advance(8000);
+  assert.equal(await bounded.window.settled, "HARD_TIMEOUT");
+});

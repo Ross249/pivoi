@@ -10,6 +10,7 @@ import {
 } from "@peek/contracts";
 import { parseArguments } from "./src/args.ts";
 import { main } from "./src/index.ts";
+import { progressPrinter } from "./src/progress.ts";
 
 test("CLI-1 parseArguments handles valid commands and rejects conflicting or malformed flags", () => {
   assert.deepEqual(parseArguments([]), { kind: "help" });
@@ -242,4 +243,17 @@ test("CLI-3 main returns exit code 1 and writes failure diagnostics when runAudi
   } finally {
     await rm(root, { recursive: true, force: true });
   }
+});
+
+test("CLI-5 progressPrinter omits empty loading reasons and formats extension and scoring lines cleanly", () => {
+  const capture = parseArguments(["run", "https://example.test/"]);
+  assert.equal(capture.kind, "run");
+  const lines: string[] = [];
+  const print = progressPrinter(capture.options.capture, line => lines.push(line));
+  print({ phase: "loading", elapsedMs: timestampMs(4000), limitMs: timestampMs(8000), overlay: false, assets: count(0) });
+  print({ phase: "loading", elapsedMs: timestampMs(8000), limitMs: timestampMs(60_000), overlay: true, assets: count(2) });
+  print({ phase: "scoring", frames: count(15), endedBy: "READY_WINDOW" });
+  assert.equal(lines[0], "Loading · 4s / 8s");
+  assert.equal(lines[1], "Loading · full-screen overlay + 2 scene downloads · 8s / 60s · extended to 60s");
+  assert.equal(lines[2], "Scoring 15 frames · READY_WINDOW");
 });

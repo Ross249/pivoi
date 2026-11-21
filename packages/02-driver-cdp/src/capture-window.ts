@@ -42,7 +42,7 @@ export function captureWindow(clock: Clock, started: TimestampMs, options: Captu
   function deadline() {
     const max = captureLimitMs(options);
     if (readyAtMs !== undefined && readyAtMs + readyWindowMs <= limit) finish("READY_WINDOW");
-    else if (limit < max && (overlay || scenes.size || readyAtMs !== undefined)) {
+    else if (limit < max && (overlay || scenes.size || readyAtMs !== undefined || Boolean(options.wait))) {
       limit = max;
       cancelDeadline = clock.after(remaining(limit), deadline);
       publish(true);
