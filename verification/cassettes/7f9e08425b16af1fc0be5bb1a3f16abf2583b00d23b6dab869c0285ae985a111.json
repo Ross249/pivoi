@@ -1,0 +1,64 @@
+{
+  "schemaVersion": "peek-jev/5",
+  "modelId": "jev-1.14.0",
+  "state": {
+    "priorFocus": {
+      "label": "Build with focus",
+      "role": "heading",
+      "currentIndex": 0,
+      "stationary": true
+    },
+    "candidates": [
+      {
+        "label": "Build with focus",
+        "role": "heading",
+        "position": "center",
+        "weight": "strong",
+        "motion": false,
+        "interactive": false,
+        "visualChange": {
+          "mean": 0,
+          "peak": 0,
+          "share": 0,
+          "changedArea": 0
+        },
+        "displacement": 0,
+        "overlay": false
+      },
+      {
+        "label": "Get started",
+        "role": "button",
+        "position": "center",
+        "weight": "weak",
+        "motion": false,
+        "interactive": true,
+        "visualChange": {
+          "mean": 0,
+          "peak": 0,
+          "share": 0,
+          "changedArea": 0
+        },
+        "displacement": 0,
+        "overlay": false
+      }
+    ],
+    "transition": "steady",
+    "observation": {
+      "beforeBlank": false,
+      "change": 0,
+      "peak": 0.25
+    }
+  },
+  "choice": {
+    "index": 0,
+    "confidence": 1,
+    "probabilities": [
+      1,
+      0,
+      0
+    ],
+    "attribution": "NORMAL",
+    "tokens": 509
+  },
+  "origin": "live"
+}

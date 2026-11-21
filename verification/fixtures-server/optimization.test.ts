@@ -207,9 +207,39 @@ test("OPT-12 eight dense CJK labels stay within the UTF-8 allowance without losi
     for (const [index, line] of candidates.entries()) {
         const [signals, label] = line.split(" | ");
         assert.equal(signals, `c${index}: strong edge button motion interactive overlay change=med/high share=low area=high shift=tiny`);
-        assert.equal(label, index === 7 ? "A".repeat(41) : state.candidates[index]!.label.slice(0, 20));
-        assert.ok(Buffer.byteLength(label!) <= 60);
+        assert.equal(label, index === 7 ? "A".repeat(41) : state.candidates[index]!.label.slice(0, 16));
+        assert.ok(Buffer.byteLength(label!) <= 48);
     }
+});
+
+test("OPT-14 late dominant media injection into an already-fixed layout classifies as abrupt-reveal", async () => {
+    const { sceneKind } = await import("@peek/arbiter-jev");
+    const { arbiterStateSchema } = await import("@peek/contracts");
+    const fixedItem = (label: string) => ({
+        label, role: "link" as const, position: "center" as const, weight: "moderate" as const,
+        motion: false, interactive: true, overlay: false, displacement: 0,
+        visualChange: { mean: 0.5, peak: 1, share: 0.25, changedArea: 1 },
+    });
+    const injectedHero = {
+        label: "Late promo carousel", role: "image" as const, position: "center" as const, weight: "strong" as const,
+        motion: true, interactive: false, overlay: false,
+        visualChange: { mean: 0.75, peak: 1, share: 1, changedArea: 1 },
+    };
+    assert.equal(sceneKind(arbiterStateSchema.parse({
+        transition: "layout",
+        observation: { beforeBlank: false, change: 0.5, peak: 1 },
+        candidates: [injectedHero, fixedItem("Nav 1"), fixedItem("Nav 2"), fixedItem("Nav 3")],
+    })), "abrupt-reveal");
+    assert.equal(sceneKind(arbiterStateSchema.parse({
+        transition: "layout",
+        observation: { beforeBlank: false, change: 0.75, peak: 1 },
+        candidates: [
+            injectedHero,
+            { ...fixedItem("New story"), displacement: undefined },
+            { ...fixedItem("New CTA"), displacement: undefined },
+            { ...fixedItem("New card"), displacement: undefined },
+        ],
+    })), "active");
 });
 
 test("OPT-13 the cassette key commits to the exact outbound Jev request as well as the local state", async (context) => {

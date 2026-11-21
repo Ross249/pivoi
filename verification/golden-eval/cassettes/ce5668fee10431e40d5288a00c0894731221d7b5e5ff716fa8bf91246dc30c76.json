@@ -1,0 +1,142 @@
+{
+  "schemaVersion": "peek-jev/5",
+  "modelId": "jev-1.14.0",
+  "state": {
+    "priorFocus": {
+      "label": "Bienvenue sur le site de l'Office National du Tourisme Japonais",
+      "role": "text",
+      "currentIndex": null,
+      "stationary": false
+    },
+    "candidates": [
+      {
+        "label": "Bienvenue sur le site de l'Office National du Tourisme Japonais",
+        "role": "text",
+        "position": "center",
+        "weight": "strong",
+        "motion": true,
+        "interactive": false,
+        "visualChange": {
+          "mean": 0.75,
+          "peak": 1,
+          "share": 0.75,
+          "changedArea": 1
+        },
+        "overlay": false
+      },
+      {
+        "label": "3",
+        "role": "button",
+        "position": "center",
+        "weight": "moderate",
+        "motion": false,
+        "interactive": true,
+        "visualChange": {
+          "mean": 0.5,
+          "peak": 0.5,
+          "share": 0,
+          "changedArea": 1
+        },
+        "overlay": false
+      },
+      {
+        "label": "4",
+        "role": "button",
+        "position": "center",
+        "weight": "moderate",
+        "motion": false,
+        "interactive": true,
+        "visualChange": {
+          "mean": 0.5,
+          "peak": 0.5,
+          "share": 0,
+          "changedArea": 1
+        },
+        "overlay": false
+      },
+      {
+        "label": "11",
+        "role": "button",
+        "position": "center",
+        "weight": "moderate",
+        "motion": false,
+        "interactive": true,
+        "visualChange": {
+          "mean": 0.5,
+          "peak": 0.5,
+          "share": 0,
+          "changedArea": 1
+        },
+        "overlay": false
+      },
+      {
+        "label": "12",
+        "role": "button",
+        "position": "center",
+        "weight": "moderate",
+        "motion": false,
+        "interactive": true,
+        "visualChange": {
+          "mean": 0.5,
+          "peak": 0.5,
+          "share": 0,
+          "changedArea": 1
+        },
+        "overlay": false
+      },
+      {
+        "label": "8",
+        "role": "button",
+        "position": "center",
+        "weight": "weak",
+        "motion": false,
+        "interactive": true,
+        "visualChange": {
+          "mean": 0.5,
+          "peak": 0.5,
+          "share": 0,
+          "changedArea": 1
+        },
+        "overlay": false
+      },
+      {
+        "label": "9",
+        "role": "button",
+        "position": "center",
+        "weight": "weak",
+        "motion": false,
+        "interactive": true,
+        "visualChange": {
+          "mean": 0.5,
+          "peak": 0.5,
+          "share": 0,
+          "changedArea": 1
+        },
+        "overlay": false
+      }
+    ],
+    "transition": "steady",
+    "observation": {
+      "beforeBlank": false,
+      "change": 0.5,
+      "peak": 1
+    }
+  },
+  "choice": {
+    "index": 0,
+    "confidence": 0.98,
+    "probabilities": [
+      0.98,
+      0.01,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0.01
+    ],
+    "attribution": "NORMAL",
+    "tokens": 794
+  },
+  "origin": "live"
+}
