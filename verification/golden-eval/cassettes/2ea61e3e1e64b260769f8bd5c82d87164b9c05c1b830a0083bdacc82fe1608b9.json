@@ -1,0 +1,146 @@
+{
+  "schemaVersion": "peek-jev/5",
+  "modelId": "jev-1.14.0",
+  "state": {
+    "priorFocus": {
+      "label": "cookies",
+      "role": "banner",
+      "currentIndex": 0,
+      "stationary": true
+    },
+    "candidates": [
+      {
+        "label": "cookies",
+        "role": "banner",
+        "position": "center",
+        "weight": "strong",
+        "motion": true,
+        "interactive": false,
+        "visualChange": {
+          "mean": 0.25,
+          "peak": 0.75,
+          "share": 1,
+          "changedArea": 0.5
+        },
+        "displacement": 0,
+        "overlay": false
+      },
+      {
+        "label": "Dimanche 22 novembre 2026",
+        "role": "heading",
+        "position": "center",
+        "weight": "strong",
+        "motion": false,
+        "interactive": false,
+        "visualChange": {
+          "mean": 0,
+          "peak": 0,
+          "share": 0,
+          "changedArea": 0
+        },
+        "displacement": 0,
+        "overlay": false
+      },
+      {
+        "label": "Agenda",
+        "role": "link",
+        "position": "edge",
+        "weight": "moderate",
+        "motion": false,
+        "interactive": true,
+        "visualChange": {
+          "mean": 0.75,
+          "peak": 0.75,
+          "share": 0.5,
+          "changedArea": 1
+        },
+        "overlay": false
+      },
+      {
+        "label": "Votre visite",
+        "role": "link",
+        "position": "center",
+        "weight": "moderate",
+        "motion": false,
+        "interactive": true,
+        "visualChange": {
+          "mean": 0.75,
+          "peak": 0.75,
+          "share": 0.5,
+          "changedArea": 1
+        },
+        "overlay": false
+      },
+      {
+        "label": "Billetterie",
+        "role": "link",
+        "position": "edge",
+        "weight": "moderate",
+        "motion": false,
+        "interactive": true,
+        "visualChange": {
+          "mean": 0.75,
+          "peak": 0.75,
+          "share": 0.5,
+          "changedArea": 1
+        },
+        "overlay": false
+      },
+      {
+        "label": "Menu Louvre - Page d'accueil Billetterie",
+        "role": "banner",
+        "position": "center",
+        "weight": "moderate",
+        "motion": false,
+        "interactive": false,
+        "visualChange": {
+          "mean": 0,
+          "peak": 0,
+          "share": 0,
+          "changedArea": 0
+        },
+        "displacement": 0,
+        "overlay": false
+      },
+      {
+        "label": "cour napoleon et pyramide 1",
+        "role": "image",
+        "position": "center",
+        "weight": "weak",
+        "motion": false,
+        "interactive": false,
+        "visualChange": {
+          "mean": 0,
+          "peak": 0,
+          "share": 0,
+          "changedArea": 0
+        },
+        "displacement": 0,
+        "overlay": false
+      }
+    ],
+    "transition": "motion",
+    "observation": {
+      "beforeBlank": false,
+      "change": 0.25,
+      "peak": 0.75
+    }
+  },
+  "choice": {
+    "index": 0,
+    "confidence": 0.38,
+    "probabilities": [
+      0.38,
+      0,
+      0.34,
+      0.17,
+      0.07,
+      0.01,
+      0,
+      0.03
+    ],
+    "attribution": "NORMAL",
+    "tokens": 778
+  },
+  "origin": "live"
+}

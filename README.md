@@ -104,7 +104,7 @@ node peek.mjs review --bundle --out ~/Downloads/peek-review.html
 ```bash
 pnpm review:synthesize --annotations verification/golden-eval/annotations.jsonl --out ./painted-ground-truth
 pnpm verify:jev-eval --mode offline
-pnpm verify:jev-eval --mode live --concurrency 3
+pnpm verify:jev-eval --mode live --concurrency 1
 pnpm verify:jev-eval --mode replay
 ```
 
@@ -114,11 +114,11 @@ DOM 合成會列出每個圈選的節點、重疊比例及來源，保留多個�
 
 計分以模型注視點落在人工輪廓內為基本規則。圈選被跨域遮罩包含 ≥50%，或被有同幀 DOM 佐證的最內層大型語義單位包含 ≥60%，也算該候選命中；整頁容器不適用。這些規則在收集新答案前固定，不改寫人工輪廓。報告分開列出候選覆蓋率、覆蓋後 Top-1 一致率與整體一致率。
 
-劫持指標涵蓋 CLS、周邊動態及骨架結構突變；白屏起點與壞圖不計入正負例。原門檻維持一致率 ≥82%、召回率 ≥90%、10-bin ECE ≤0.12、每 15 幀 ≤15,000 tokens、單次 p95 ≤1,800 ms；另加精準率 ≥80%、誤報率 ≤10% 防止一律報劫持通過。沒有正例或負例均不能宣告通過。溫度縮放按網站留一驗證。
+劫持指標涵蓋 CLS、周邊動態及骨架結構突變；白屏起點與壞圖不計入正負例。門檻為一致率 ≥82%、召回率 ≥90%、10-bin ECE ≤0.12、每 15 幀 ≤14,000 tokens（比 15,000 的預算保留至少 1,000 tokens）、單次 p95 ≤1,800 ms；另加精準率 ≥80%、誤報率 ≤10% 防止一律報劫持通過。沒有正例或負例均不能宣告通過。溫度縮放按網站留一驗證。
 
-離線模式不需要 API key，提供規則基線與候選覆蓋診斷，不能充當 Jev 驗收。線上模式最多 3 個並發請求，留存原始 provider cassettes、狀態雜湊與延遲；重播不呼叫網路，也不視為新的線上實測。`peek-jev/4` 將前幀是否空白、像素變化等級、區域變化、位移、遮罩與場景分類整理為精簡文字狀態，透過 `choice`（視線落點）與 `noul`（視線劫持程度）一次完成判定。數值 0、0.25、0.5、0.75、1 是明示的量化等級，不是原始像素百分比。F01–F08 cassettes 隨契約重新錄製。
+離線模式不需要 API key，提供規則基線與候選覆蓋診斷，不能充當 Jev 驗收。線上模式最多 3 個並發請求，留存原始 provider cassettes、狀態雜湊與延遲；比較延遲時使用相同並發數。重播不呼叫網路，也不視為新的線上實測。`peek-jev/5` 仍傳送場景、位移、遮罩與量化的像素變化等級；候選標籤最多為 42 個 UTF-16 code units、48 個 UTF-8 bytes，不截斷 Unicode code point。Jev 以 `choice`（視線落點）和 `noul`（視線劫持程度）一次回應。Cassette key 納入原始狀態、版本和完整的 API request body（含模型及問題指令），避免換 prompt 後重播舊結果。F01–F08 cassettes 隨新 prompt 重新錄製。
 
-入庫的歷史驗收錄製來自 2026-11-20 15:19 的 40 題重跑，可離線重現 7/7：Top-1 92.5%、劫持召回率 100%、精準率 85.7%、誤報率 3.03%、10-bin ECE 0.0941、每 15 幀推估 14,820 tokens、p95 延遲 1,188 ms。CLI 預設校準溫度為 `0.65`，可透過 `PEEK_JEV_TEMPERATURE` 覆寫。
+入庫的 `peek-jev/5` 錄製來自三輪獨立線上驗證的第一輪，可離線重現 7/7。三輪均連續 7/7 通過：Top-1 90.0%–92.5%、劫持召回率 100%、精準率 85.7%、誤報率 3.03%、10-bin ECE 0.0652–0.0961、每 15 幀推估 13,665 tokens、p95 294–332 ms。CLI 預設校準溫度為 `0.65`，可透過 `PEEK_JEV_TEMPERATURE` 覆寫。
 
 ### 從採集報告建置題庫
 

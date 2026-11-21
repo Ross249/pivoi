@@ -1,0 +1,149 @@
+{
+  "schemaVersion": "peek-jev/5",
+  "modelId": "jev-1.14.0",
+  "state": {
+    "priorFocus": {
+      "label": "Seeking Next Generation of Explorers",
+      "role": "heading",
+      "currentIndex": 0,
+      "stationary": true
+    },
+    "candidates": [
+      {
+        "label": "Seeking Next Generation of Explorers",
+        "role": "heading",
+        "position": "center",
+        "weight": "strong",
+        "motion": false,
+        "interactive": false,
+        "visualChange": {
+          "mean": 0,
+          "peak": 0,
+          "share": 0,
+          "changedArea": 0
+        },
+        "displacement": 0,
+        "overlay": false
+      },
+      {
+        "label": "iss038e020234~large",
+        "role": "image",
+        "position": "center",
+        "weight": "strong",
+        "motion": true,
+        "interactive": false,
+        "visualChange": {
+          "mean": 0.25,
+          "peak": 0.75,
+          "share": 1,
+          "changedArea": 0.5
+        },
+        "displacement": 0,
+        "overlay": false
+      },
+      {
+        "label": "Pause slideshow",
+        "role": "button",
+        "position": "edge",
+        "weight": "weak",
+        "motion": false,
+        "interactive": true,
+        "visualChange": {
+          "mean": 0.5,
+          "peak": 0.75,
+          "share": 0.25,
+          "changedArea": 1
+        },
+        "displacement": 0,
+        "overlay": false
+      },
+      {
+        "label": "Change Slide to Seeking Next Generation of Explorers",
+        "role": "button",
+        "position": "edge",
+        "weight": "weak",
+        "motion": false,
+        "interactive": true,
+        "visualChange": {
+          "mean": 0.5,
+          "peak": 0.75,
+          "share": 0.25,
+          "changedArea": 1
+        },
+        "displacement": 0,
+        "overlay": false
+      },
+      {
+        "label": "Astronaut Application Process",
+        "role": "link",
+        "position": "center",
+        "weight": "weak",
+        "motion": false,
+        "interactive": true,
+        "visualChange": {
+          "mean": 0.75,
+          "peak": 0.75,
+          "share": 0.5,
+          "changedArea": 1
+        },
+        "displacement": 0,
+        "overlay": false
+      },
+      {
+        "label": "Multimedia",
+        "role": "button",
+        "position": "edge",
+        "weight": "weak",
+        "motion": false,
+        "interactive": true,
+        "visualChange": {
+          "mean": 0,
+          "peak": 0,
+          "share": 0,
+          "changedArea": 0
+        },
+        "displacement": 0,
+        "overlay": false
+      },
+      {
+        "label": "News & Events",
+        "role": "button",
+        "position": "center",
+        "weight": "weak",
+        "motion": false,
+        "interactive": true,
+        "visualChange": {
+          "mean": 0,
+          "peak": 0,
+          "share": 0,
+          "changedArea": 0
+        },
+        "displacement": 0,
+        "overlay": false
+      }
+    ],
+    "transition": "motion",
+    "observation": {
+      "beforeBlank": false,
+      "change": 0.25,
+      "peak": 0.75
+    }
+  },
+  "choice": {
+    "index": 1,
+    "confidence": 0.83,
+    "probabilities": [
+      0.05,
+      0.83,
+      0.01,
+      0.03,
+      0.06,
+      0,
+      0,
+      0.02
+    ],
+    "attribution": "NORMAL",
+    "tokens": 776
+  },
+  "origin": "live"
+}

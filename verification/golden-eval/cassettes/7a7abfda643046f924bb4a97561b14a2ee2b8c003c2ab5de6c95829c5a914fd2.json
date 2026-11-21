@@ -1,0 +1,142 @@
+{
+  "schemaVersion": "peek-jev/5",
+  "modelId": "jev-1.14.0",
+  "state": {
+    "priorFocus": {
+      "label": "FDIC",
+      "role": "image",
+      "currentIndex": null,
+      "stationary": false
+    },
+    "candidates": [
+      {
+        "label": "Deposit checks with our app",
+        "role": "heading",
+        "position": "center",
+        "weight": "strong",
+        "motion": false,
+        "interactive": false,
+        "visualChange": {
+          "mean": 1,
+          "peak": 1,
+          "share": 0.5,
+          "changedArea": 1
+        },
+        "overlay": false
+      },
+      {
+        "label": "Learn more",
+        "role": "link",
+        "position": "center",
+        "weight": "strong",
+        "motion": true,
+        "interactive": true,
+        "visualChange": {
+          "mean": 1,
+          "peak": 1,
+          "share": 0.25,
+          "changedArea": 1
+        },
+        "overlay": false
+      },
+      {
+        "label": "Passwordless sign in",
+        "role": "button",
+        "position": "center",
+        "weight": "strong",
+        "motion": false,
+        "interactive": true,
+        "visualChange": {
+          "mean": 1,
+          "peak": 1,
+          "share": 0.25,
+          "changedArea": 1
+        },
+        "overlay": false
+      },
+      {
+        "label": "Sign in",
+        "role": "button",
+        "position": "center",
+        "weight": "strong",
+        "motion": false,
+        "interactive": true,
+        "visualChange": {
+          "mean": 1,
+          "peak": 1,
+          "share": 0.25,
+          "changedArea": 1
+        },
+        "overlay": false
+      },
+      {
+        "label": "password-text-input-field",
+        "role": "button",
+        "position": "center",
+        "weight": "strong",
+        "motion": false,
+        "interactive": true,
+        "visualChange": {
+          "mean": 1,
+          "peak": 1,
+          "share": 0.25,
+          "changedArea": 1
+        },
+        "overlay": false
+      },
+      {
+        "label": "userId-text-input-field",
+        "role": "button",
+        "position": "center",
+        "weight": "strong",
+        "motion": false,
+        "interactive": true,
+        "visualChange": {
+          "mean": 1,
+          "peak": 1,
+          "share": 0.25,
+          "changedArea": 1
+        },
+        "overlay": false
+      },
+      {
+        "label": "ShowPassword",
+        "role": "button",
+        "position": "center",
+        "weight": "strong",
+        "motion": false,
+        "interactive": true,
+        "visualChange": {
+          "mean": 1,
+          "peak": 1,
+          "share": 0,
+          "changedArea": 1
+        },
+        "overlay": false
+      }
+    ],
+    "transition": "layout",
+    "observation": {
+      "beforeBlank": false,
+      "change": 0.75,
+      "peak": 1
+    }
+  },
+  "choice": {
+    "index": 0,
+    "confidence": 0.78,
+    "probabilities": [
+      0.78,
+      0.01,
+      0.09,
+      0.03,
+      0.02,
+      0.01,
+      0.04,
+      0.02
+    ],
+    "attribution": "NORMAL",
+    "tokens": 789
+  },
+  "origin": "live"
+}

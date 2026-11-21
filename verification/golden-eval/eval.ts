@@ -14,8 +14,8 @@ const { values } = parseArgs({
 if (!["offline", "live", "replay"].includes(values.mode)) throw Error("Use --mode offline|live|replay.");
 const thresholds = {
   ...defaultThresholds,
-  tokensPer15Frames: Number(process.env.PEEK_JEV_MAX_PAGE_TOKENS ?? 15000),
-  p95LatencyMs: Number(process.env.PEEK_JEV_P95_MS ?? 1800),
+  tokensPer15Frames: Number(process.env.PEEK_JEV_MAX_PAGE_TOKENS ?? defaultThresholds.tokensPer15Frames),
+  p95LatencyMs: Number(process.env.PEEK_JEV_P95_MS ?? defaultThresholds.p95LatencyMs),
 };
 if (![thresholds.tokensPer15Frames, thresholds.p95LatencyMs].every((v) => Number.isFinite(v) && v > 0))
   throw Error("Invalid Jev budget.");

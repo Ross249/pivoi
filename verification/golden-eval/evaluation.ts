@@ -20,7 +20,7 @@ export const defaultThresholds = {
   ece: 0.12,
   hijackPrecision: 0.8,
   hijackFalsePositiveRate: 0.1,
-  tokensPer15Frames: 15000,
+  tokensPer15Frames: 14000,
   p95LatencyMs: 1800,
 };
 export function readiness(rows: Sample[]) {

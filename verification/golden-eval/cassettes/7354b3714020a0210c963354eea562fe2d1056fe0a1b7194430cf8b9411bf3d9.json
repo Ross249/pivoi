@@ -1,0 +1,46 @@
+{
+  "schemaVersion": "peek-jev/5",
+  "modelId": "jev-1.14.0",
+  "state": {
+    "priorFocus": {
+      "label": "Analysis: Can Anthropic's record-breaking IPO stop the AI bubble bursting?",
+      "role": "link",
+      "currentIndex": null,
+      "stationary": false
+    },
+    "candidates": [
+      {
+        "label": "SP Consent Message",
+        "role": "banner",
+        "position": "center",
+        "weight": "strong",
+        "motion": true,
+        "interactive": false,
+        "visualChange": {
+          "mean": 0.75,
+          "peak": 1,
+          "share": 1,
+          "changedArea": 1
+        },
+        "overlay": true
+      }
+    ],
+    "transition": "steady",
+    "observation": {
+      "beforeBlank": false,
+      "change": 0.75,
+      "peak": 1
+    }
+  },
+  "choice": {
+    "index": 0,
+    "confidence": 0.99,
+    "probabilities": [
+      0.99,
+      0.01
+    ],
+    "attribution": "CLS_HIJACK",
+    "tokens": 507
+  },
+  "origin": "live"
+}

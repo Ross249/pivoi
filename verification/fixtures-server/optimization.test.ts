@@ -186,7 +186,82 @@ test("OPT-10 formatArbiterPrompt omits priorFocus and caps long labels cleanly",
     }));
     assert.ok(!prompt.includes("SECRET_PRIOR_SENTINEL"));
     assert.ok(!prompt.includes("A".repeat(45)));
-    assert.ok(prompt.includes("c0: strong center heading, chg=med/high share=low area=high, new | " + "A".repeat(42)));
+    assert.ok(prompt.includes("c0: strong center heading change=med/high share=low area=high new | " + "A".repeat(42)));
+});
+
+test("OPT-12 eight dense CJK labels stay within the UTF-8 allowance without losing candidate signals", async () => {
+    const { formatArbiterPrompt } = await import("@peek/arbiter-jev");
+    const { arbiterStateSchema } = await import("@peek/contracts");
+    const state = arbiterStateSchema.parse({
+        transition: "motion",
+        observation: { beforeBlank: false, change: 0.5, peak: 1 },
+        candidates: Array.from({ length: 8 }, (_, index) => ({
+            label: index === 7 ? "A".repeat(41) + "📰" : "首頁動態視線劫持".repeat(8),
+            role: "button", position: "edge", weight: "strong", motion: true, interactive: true, overlay: true,
+            visualChange: { mean: 0.75, peak: 1, share: 0.5, changedArea: 1 }, displacement: 0.25,
+        })),
+    });
+    const [header, ...candidates] = formatArbiterPrompt(state).split("\n");
+    assert.equal(header, "Transition: motion frame=low peak=high scene=active");
+    assert.equal(candidates.length, 8);
+    for (const [index, line] of candidates.entries()) {
+        const [signals, label] = line.split(" | ");
+        assert.equal(signals, `c${index}: strong edge button motion interactive overlay change=med/high share=low area=high shift=tiny`);
+        assert.equal(label, index === 7 ? "A".repeat(41) : state.candidates[index]!.label.slice(0, 16));
+        assert.ok(Buffer.byteLength(label!) <= 48);
+    }
+});
+
+test("OPT-14 late dominant media injection into an already-fixed layout classifies as abrupt-reveal", async () => {
+    const { sceneKind } = await import("@peek/arbiter-jev");
+    const { arbiterStateSchema } = await import("@peek/contracts");
+    const fixedItem = (label: string) => ({
+        label, role: "link" as const, position: "center" as const, weight: "moderate" as const,
+        motion: false, interactive: true, overlay: false, displacement: 0,
+        visualChange: { mean: 0.5, peak: 1, share: 0.25, changedArea: 1 },
+    });
+    const injectedHero = {
+        label: "Late promo carousel", role: "image" as const, position: "center" as const, weight: "strong" as const,
+        motion: true, interactive: false, overlay: false,
+        visualChange: { mean: 0.75, peak: 1, share: 1, changedArea: 1 },
+    };
+    assert.equal(sceneKind(arbiterStateSchema.parse({
+        transition: "layout",
+        observation: { beforeBlank: false, change: 0.5, peak: 1 },
+        candidates: [injectedHero, fixedItem("Nav 1"), fixedItem("Nav 2"), fixedItem("Nav 3")],
+    })), "abrupt-reveal");
+    assert.equal(sceneKind(arbiterStateSchema.parse({
+        transition: "layout",
+        observation: { beforeBlank: false, change: 0.75, peak: 1 },
+        candidates: [
+            injectedHero,
+            { ...fixedItem("New story"), displacement: undefined },
+            { ...fixedItem("New CTA"), displacement: undefined },
+            { ...fixedItem("New card"), displacement: undefined },
+        ],
+    })), "active");
+});
+
+test("OPT-13 the cassette key commits to the exact outbound Jev request as well as the local state", async (context) => {
+    const { createHash } = await import("node:crypto");
+    const { arbiterSchemaVersion, arbiterStateSchema, timestampMs } = await import("@peek/contracts");
+    const { canonicalJson, cassetteKey, jevModel, officialEndpoint, requestChoice } = await import("@peek/arbiter-jev");
+    const state = arbiterStateSchema.parse({
+        transition: "initial",
+        candidates: [{ label: "Headline", role: "heading", position: "center", weight: "strong", motion: false, interactive: false }],
+    });
+    let body: string | undefined;
+    context.mock.method(globalThis, "fetch", async (_url: string, init: RequestInit) => {
+        body = String(init.body);
+        return Response.json({
+            model: jevModel,
+            answers: { focus: { type: "choice", choice: "c0", probabilities: { c0: 0.9, none: 0.1 } }, hijack: { type: "noul", noul: 0 } },
+        });
+    });
+    await requestChoice(state, { apiKey: "fixture", endpoint: officialEndpoint, modelId: jevModel, timeoutMs: timestampMs(500) }, new AbortController().signal);
+    assert.ok(body);
+    assert.equal(cassetteKey(state, jevModel), createHash("sha256")
+        .update(canonicalJson(state)).update(arbiterSchemaVersion).update(body).digest("hex"));
 });
 
 test("OPT-11 settled steady frames classify as settled-view while localized motion stays active and static layout stays static-or-reflow", async () => {

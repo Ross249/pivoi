@@ -5,6 +5,7 @@ import {
   arbiterSchemaVersion, cassetteSchema, errorMessage, failure, success,
   type ArbiterState, type Cassette, type Result,
 } from "@peek/contracts";
+import { systemOneRequest } from "./remote.ts";
 
 export function canonicalJson(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
@@ -18,7 +19,11 @@ export function canonicalJson(value: unknown): string {
 }
 
 export function cassetteKey(state: ArbiterState, modelId: string): string {
-  return createHash("sha256").update(canonicalJson(state) + arbiterSchemaVersion + modelId).digest("hex");
+  return createHash("sha256")
+    .update(canonicalJson(state))
+    .update(arbiterSchemaVersion)
+    .update(JSON.stringify(systemOneRequest(state, modelId)))
+    .digest("hex");
 }
 
 function errorCode(error: unknown): string | undefined {
