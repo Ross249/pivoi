@@ -98,6 +98,12 @@ const checks: Record<string, (report: AuditReport, directory: string) => void | 
     const width = right - left + 1, height = bottom - top + 1;
     assert.ok(height >= 35 && Math.abs(width - height) <= 2, `A rendered square cannot be stretched: ${width}×${height}`);
   },
+  "13-loading-overlay"(report) {
+    assert.equal(report.captureEnd, "READY_WINDOW");
+    assert.ok(report.readyAtMs !== undefined && report.readyAtMs >= 8500);
+    assert.ok(report.ttiMs >= report.readyAtMs + 2990 && report.ttiMs < report.readyAtMs + 3400);
+    assert.ok(report.frames.some(frame => frame.timestampMs > report.readyAtMs! && frame.dom?.nodes.some(node => node.selector === "#hud")));
+  },
 };
 const offlineReplay = "11-offline-audit-replay";
 
@@ -193,9 +199,10 @@ export async function verifyFixtures(destination: string, options: Options): Pro
           "run", `${replay ? "https://peek-fixtures.test" : server.origin}/fixtures/${fixture}`,
           "--viewport", fixture === "12-portrait-filmstrip" ? "412x839" : "1440x900", "--saliency", "heuristic",
           "--jev-mode", mock ? "live" : replay ? "replay" : "offline", "--out", directory,
-          ...(replay ? ["--cassettes", options.cassettes] : []),
+          ...(replay ? ["--cassettes", options.cassettes, "--timeout", "8000"] : []),
         ], replay ? { ...env, PLAYWRIGHT_BROWSERS_PATH: join(destination, "no-browsers") }
-          : mock ? { ...env, PEEK_JEV_MOCK_ENDPOINT: `${server.origin}/jev?hang=${Number(timeout)}` } : env, 10_000);
+          : mock ? { ...env, PEEK_JEV_MOCK_ENDPOINT: `${server.origin}/jev?hang=${Number(timeout)}` } : env,
+          fixture === "13-loading-overlay" ? 20_000 : 10_000);
         code = child.code;
         assert.equal(code, 0, child.stderr || "CLI failed");
         const report = auditReportSchema.parse(JSON.parse(await readFile(join(directory, "report.json"), "utf8")));

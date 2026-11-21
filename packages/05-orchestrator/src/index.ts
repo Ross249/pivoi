@@ -198,6 +198,7 @@ export async function runAudit(
       durationMs: bundle.durationMs,
       ttiMs: bundle.ttiMs,
       captureEnd: bundle.endedBy,
+      ...(bundle.readyAtMs !== undefined ? { readyAtMs: bundle.readyAtMs } : {}),
       mode,
       saliencyModel: saliency.value.model,
       modelId: ports.arbiter.modelId,

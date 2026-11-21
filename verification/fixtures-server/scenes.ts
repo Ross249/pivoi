@@ -109,5 +109,11 @@ export const fixtures: Readonly<Record<string, () => string>> = {
     `setTimeout(()=>{document.querySelector("#replay-headline").textContent="The evening edition"},350)`),
   "12-portrait-filmstrip": () => document(`<main><h1>Product preview</h1>
     <svg role="img" aria-label="Blue swatch" width="150" height="150"><rect width="150" height="150" fill="blue"/></svg></main>`,
-    `main{padding:100px 30px}h1{font-size:34px}`),
+     `main{padding:100px 30px}h1{font-size:34px}`),
+  "13-loading-overlay": () => document(`<main><h1 id="hud">Scene HUD</h1>
+    <div class="preloader"><strong>Loading scene</strong></div><span role="progressbar">HUD meter</span></main>`,
+    `.preloader{position:fixed;inset:0;display:grid;place-items:center;background:#112b42;color:white;z-index:2}
+     .preloader strong{animation:sway .5s linear 8 alternate}
+     .playing h1{animation:sway .5s linear infinite alternate}@keyframes sway{to{transform:translateX(90px)}}`,
+    `setTimeout(()=>{document.querySelector(".preloader").hidden=true;document.body.className="playing"},8500)`),
 };

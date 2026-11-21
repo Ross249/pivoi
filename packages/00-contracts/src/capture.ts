@@ -1,13 +1,15 @@
 import * as z from "zod";
 import { auditErrorSchema } from "./errors.ts";
 import {
-  cssSelectorSchema, frameIdSchema, pixelSizeSchema, rectSchema, scoreSchema, timestampMsSchema,
+  cssSelectorSchema, frameIdSchema, pixelSizeSchema, rectSchema, scoreSchema, timestampMs, timestampMsSchema,
   urlSchema, viewportSchema,
 } from "./primitives.ts";
 
 export const maxDomSkewMs = 50;
 export const maxBufferedFrames = 64;
 export const maxKeyframes = 15;
+export const readyWindowMs = timestampMs(3000);
+export const captureEndSchema = z.enum(["QUIET", "READY_WINDOW", "HARD_TIMEOUT"]);
 export const throttleSchema = z.enum(["none", "4g"]);
 export const captureOptionsSchema = z.strictObject({
   url: urlSchema,
@@ -15,7 +17,13 @@ export const captureOptionsSchema = z.strictObject({
   throttle: throttleSchema,
   quietMs: timestampMsSchema.refine(value => value >= 100 && value <= 5000),
   timeoutMs: timestampMsSchema.refine(value => value >= 500 && value <= 120_000, "Timeout must be 500–120000 ms"),
+  adaptiveTimeout: z.boolean().optional(),
+  wait: z.strictObject({ state: z.enum(["hidden", "visible"]), selector: cssSelectorSchema }).optional(),
 }).refine(value => value.timeoutMs >= value.quietMs, "Timeout must cover the quiet window");
+
+export function captureLimitMs(options: CaptureOptions) {
+  return options.adaptiveTimeout ? timestampMs(Math.max(60_000, options.timeoutMs)) : options.timeoutMs;
+}
 
 export const nodeRoleSchema = z.enum(["heading", "button", "link", "text", "image", "banner", "section", "skeleton", "other"]);
 export const domNodeSchema = z.strictObject({
@@ -71,9 +79,11 @@ export const captureBundleSchema = z.strictObject({
   events: z.array(captureEventSchema).max(2048),
   ttiMs: timestampMsSchema,
   durationMs: timestampMsSchema,
-  endedBy: z.enum(["QUIET", "HARD_TIMEOUT"]),
+  endedBy: captureEndSchema,
+  readyAtMs: timestampMsSchema.optional(),
   degradations: z.array(auditErrorSchema),
 }).refine(bundle => bundle.ttiMs <= bundle.durationMs
+  && (bundle.readyAtMs === undefined ? bundle.endedBy !== "READY_WINDOW" : bundle.readyAtMs <= bundle.ttiMs)
   && bundle.frames.every((frame, index) => frame.timestampMs <= bundle.durationMs &&
     (index === 0 || frame.timestampMs > (bundle.frames[index - 1]?.timestampMs ?? -1) &&
       frame.id > (bundle.frames[index - 1]?.id ?? 0)))

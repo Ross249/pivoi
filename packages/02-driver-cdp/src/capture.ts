@@ -4,7 +4,9 @@ import {
   type AuditError, type CaptureBundle, type CaptureEvent, type CaptureNotification, type CaptureOptions,
   type CapturePort, type Clock, type Result, type TimestampMs,
 } from "@peek/contracts";
-import { classifyRequestCriticality, waitForCdpQuietWindow } from "./barriers.ts";
+import { classifyRequestCriticality } from "./barriers.ts";
+import { captureWindow } from "./capture-window.ts";
+import { loadingProbeSource } from "./loading-probe.ts";
 import { interactionSource, probeBinding, probeSource, probeWorld } from "./probe.ts";
 import { Screencast } from "./screencast.ts";
 
@@ -14,7 +16,7 @@ async function install(session: CDPSession, options: CaptureOptions, signal: Abo
   const { frameTree } = await session.send("Page.getFrameTree", {}, cdp);
   await session.send("Runtime.enable", {}, cdp);
   await session.send("Runtime.addBinding", { name: probeBinding, executionContextName: probeWorld }, cdp);
-  await session.send("Page.addScriptToEvaluateOnNewDocument", { source: probeSource, worldName: probeWorld }, cdp);
+  await session.send("Page.addScriptToEvaluateOnNewDocument", { source: probeSource + loadingProbeSource(options.wait), worldName: probeWorld }, cdp);
   await session.send("Page.addScriptToEvaluateOnNewDocument", { source: interactionSource }, cdp);
   await session.send("Network.enable", {}, cdp);
   await session.send("Network.setCacheDisabled", { cacheDisabled: true }, cdp);
@@ -35,23 +37,21 @@ async function observe(
   const started = clock.now();
   const wall = timestampMs(Date.now());
   const elapsed = () => timestampMs(clock.now() - started);
-  const hard = new AbortController();
   const targetGone = new AbortController();
   const badNavigation = new AbortController();
   const signal = AbortSignal.any([external, targetGone.signal, badNavigation.signal]);
-  const barrier = waitForCdpQuietWindow(clock, options.quietMs, AbortSignal.any([signal, hard.signal]));
-  const stopDeadline = clock.after(options.timeoutMs, () => hard.abort());
+  const barrier = captureWindow(clock, started, options, signal);
   const events: CaptureEvent[] = [];
   const degradations = new Map<AuditError["code"], AuditError>();
   const degrade = (code: AuditError["code"], message: string) => {
     if (!degradations.has(code)) degradations.set(code, { code, message: message.slice(0, 500) });
   };
-  const frames = new Screencast(session, mainFrame, options.viewport, clock, started, wall, signal, notify, degrade, barrier.activity);
+  const frames = new Screencast(session, mainFrame, options.viewport, clock, started, wall, signal, notify, degrade, barrier.activity,
+    () => barrier.limitMs);
   let accepting = true;
   let reachedPage = false;
   let mainOrigin = URL.canParse(options.url) ? new URL(options.url).origin : "";
   let documentGeneration = 0;
-  let startedDocumentGeneration = 0;
   const bindings = new Map<number, number>();
 
   page.on("crash", () => targetGone.abort("Chromium renderer crashed"));
@@ -64,7 +64,7 @@ async function observe(
     const resetCommitted = reachedPage;
     if (reachedPage) {
       events.length = 0;
-      startedDocumentGeneration = documentGeneration;
+      barrier.resetDocument();
     }
     frames.navigate(resetCommitted);
     barrier.activity();
@@ -78,13 +78,20 @@ async function observe(
   session.on("Runtime.bindingCalled", event => {
     if (!accepting || event.name !== probeBinding || event.payload.length > 16_384
       || !bindings.has(event.executionContextId) || bindings.get(event.executionContextId) !== documentGeneration) return;
-    if (events.length >= 2048) {
-      degrade("CAPTURE_PROBE_OVERFLOW", "The browser observation event limit was reached.");
-      return;
-    }
     try {
       const value: unknown = JSON.parse(event.payload);
-      if (!value || typeof value !== "object" || !("epochMs" in value)) return;
+      if (!value || typeof value !== "object") return;
+      if ("kind" in value && value.kind === "LOADING_STATE") {
+        if ("overlay" in value && typeof value.overlay === "boolean" && "match" in value && typeof value.match === "boolean") {
+          barrier.domState(value.overlay, value.match);
+        }
+        return;
+      }
+      if (!("epochMs" in value)) return;
+      if (events.length >= 2048) {
+        degrade("CAPTURE_PROBE_OVERFLOW", "The browser observation event limit was reached.");
+        return;
+      }
       const { epochMs, ...fields } = value;
       if (typeof epochMs !== "number" || !Number.isFinite(epochMs)) return;
       const delta = epochMs - wall;
@@ -102,10 +109,16 @@ async function observe(
   session.on("Network.requestWillBeSent", event => {
     const kind = classifyRequestCriticality(event.type, event.request.url, mainOrigin);
     if (kind !== "ignore") barrier.requestStarted(event.requestId, kind === "critical");
+    else if (event.redirectResponse) barrier.requestFinished(event.requestId);
+    barrier.sceneRequest(event.requestId, kind === "critical" && (event.type === "Fetch" || event.type === "XHR"));
   });
-  session.on("Network.loadingFinished", event => barrier.requestFinished(event.requestId));
+  const requestFinished = ({ requestId }: { requestId: string }) => {
+    barrier.requestFinished(requestId);
+    barrier.sceneRequest(requestId, false);
+  };
+  session.on("Network.loadingFinished", requestFinished);
   session.on("Network.loadingFailed", event => {
-    barrier.requestFinished(event.requestId);
+    requestFinished(event);
     if (!event.canceled) degrade("CAPTURE_RESOURCE_ERROR", `A resource failed. ${event.errorText}`);
   });
   session.on("Network.responseReceived", event => {
@@ -115,6 +128,10 @@ async function observe(
   session.on("Page.screencastFrame", event => frames.receive(event, documentGeneration > 0));
 
   try {
+    if (options.wait) {
+      try { await page.evaluate(selector => { document.querySelector(selector); }, options.wait.selector); }
+      catch (error) { return failure("INVALID_INPUT", `Invalid CSS selector: ${options.wait.selector}. ${errorMessage(error)}`); }
+    }
     await frames.seal(timestampMs(0), false);
     await session.send("Page.startScreencast", { format: "png", everyNthFrame: 1,
       maxWidth: options.viewport.width, maxHeight: options.viewport.height }, { signal, timeout: 1000 });
@@ -123,23 +140,24 @@ async function observe(
         if (response && response.status() >= 400) badNavigation.abort(`Navigation returned HTTP ${response.status()}`);
         else {
           reachedPage = true;
-          startedDocumentGeneration = documentGeneration;
           barrier.navigationCommitted();
         }
       })
       .catch(error => {
-        if (!hard.signal.aborted) badNavigation.abort(errorMessage(error));
+        badNavigation.abort(errorMessage(error));
       });
-    const quiet = await barrier.settled;
+    const endedBy = await barrier.settled;
     if (external.aborted) return failure("AUDIT_DEADLINE", "Audit was cancelled before capture completed.");
     if (targetGone.signal.aborted) return failure("TARGET_GONE", String(targetGone.signal.reason));
     if (badNavigation.signal.aborted) return failure("CAPTURE_FAILED", String(badNavigation.signal.reason));
     if (!reachedPage) {
       return failure("CAPTURE_FAILED", "The page did not commit navigation within the capture deadline.");
     }
-    if (!quiet) degrade("CAPTURE_HARD_TIMEOUT", "The page remained active through the capture deadline.");
+    if (endedBy === "HARD_TIMEOUT") degrade("CAPTURE_HARD_TIMEOUT", barrier.tracking && barrier.readyAtMs === undefined
+      ? "Loading did not complete before the capture deadline." : "The page remained active through the capture deadline.");
     notify({ action: "drain" });
-    const cutoff = elapsed();
+    const sealedGeneration = documentGeneration;
+    const cutoff = timestampMs(Math.min(elapsed(), barrier.limitMs));
     await frames.stop();
     try {
       await session.send("Page.stopScreencast", {}, { signal, timeout: 250 });
@@ -159,7 +177,7 @@ async function observe(
     const needsInterval = events.some(event => event.kind === "LAYOUT_SHIFT" && !event.hadRecentInput
       && event.timestampMs > lastTime && event.timestampMs <= cutoff);
     const missingAlignedDom = frames.frames.length >= 2 && frames.frames.slice(1).every(frame => frame.staleDom);
-    if (needsInterval || !quiet || frames.frames.length < 2 || missingAlignedDom) {
+    if (endedBy !== "HARD_TIMEOUT" && (needsInterval || frames.frames.length < 2 || missingAlignedDom)) {
       try {
         await frames.seal(cutoff, needsInterval || missingAlignedDom, true);
       } catch (error) {
@@ -168,20 +186,20 @@ async function observe(
     }
     accepting = false;
     await navigation;
-    const durationMs = timestampMs(Math.max(elapsed(), frames.frames.at(-1)?.timestampMs ?? 0));
+    const durationMs = timestampMs(Math.max(cutoff, frames.frames.at(-1)?.timestampMs ?? 0));
     const bundle = captureBundleSchema.safeParse({
       url: page.url(), viewport: options.viewport, frames: frames.frames,
       events: events.filter(event => event.timestampMs <= cutoff).sort((a, b) => a.timestampMs - b.timestampMs),
-      ttiMs: cutoff, durationMs, endedBy: quiet ? "QUIET" : "HARD_TIMEOUT",
+      ttiMs: cutoff, durationMs, endedBy,
+      ...(barrier.readyAtMs !== undefined ? { readyAtMs: barrier.readyAtMs } : {}),
       degradations: [...degradations.values()],
     });
-    if (documentGeneration !== startedDocumentGeneration) return failure("CAPTURE_FAILED", "The main document changed while capture was sealing.");
+    if (documentGeneration !== sealedGeneration) return failure("CAPTURE_FAILED", "The main document changed while capture was sealing.");
     if (!bundle.success) return failure("CONTRACT_INVALID", `Invalid CDP capture. ${bundle.error.issues[0]?.message ?? "Unknown contract violation"}`);
     return success(bundle.data);
   } finally {
     accepting = false;
-    stopDeadline();
-    hard.abort();
+    barrier.dispose();
     await frames.stop();
   }
 }
