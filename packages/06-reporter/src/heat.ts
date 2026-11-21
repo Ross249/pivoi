@@ -8,7 +8,7 @@ export function heatPixels(map: SaliencyMap): Uint8ClampedArray {
     peak = Math.max(peak, value);
     floor = Math.min(floor, value);
   }
-  if (peak === floor || !peak) return pixels;
+  if (!peak || (peak - floor) / peak <= 1e-6) return pixels;
   const cyan = [0x22, 0xd3, 0xee], yellow = [0xfa, 0xcc, 0x15], red = [0xff, 0x4d, 0x2e];
   for (const [i, value] of map.values.entries()) {
     const ratio = value / peak;

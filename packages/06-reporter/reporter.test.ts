@@ -240,6 +240,10 @@ test("REP-6 HTML and filmstrip show the same cold, secondary, medium and peak he
     await page.setContent(renderHtml(report));
     assert.equal(await page.locator("canvas#heat").evaluate(canvas => (canvas as HTMLCanvasElement)
       .getContext("2d")!.getImageData(0, 0, 1, 1).data[3]), 0, "A blank frame's uniform fallback has no hot spot.");
+    frame.map = saliencyMapSchema.parse({ columns: 2, rows: 1, values: [0.5 + 1e-12, 0.5 - 1e-12] });
+    await page.setContent(renderHtml(report));
+    assert.equal(await page.locator("canvas#heat").evaluate(canvas => (canvas as HTMLCanvasElement)
+      .getContext("2d")!.getImageData(0, 0, 1, 1).data[3]), 0, "Near-uniform floating-point noise must not tint an entire frame red.");
   } finally {
     await browser.close();
   }
