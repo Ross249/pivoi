@@ -10,6 +10,7 @@ export function captureWindow(clock: Clock, started: TimestampMs, options: Captu
   let overlay = false, seenOverlay = false, match = false, seenMatch = false, committed = false;
   let tracking = Boolean(options.wait), ended = false;
   let readyAtMs: TimestampMs | undefined;
+  let lastSceneEnd = timestampMs(0);
   let cancelTail: (() => void) | undefined;
   let cancelProgress: (() => void) | undefined;
   let lastPhase: CaptureProgress["phase"] | undefined;
@@ -40,13 +41,14 @@ export function captureWindow(clock: Clock, started: TimestampMs, options: Captu
   }
   function deadline() {
     const max = captureLimitMs(options);
-    if (limit < max && (overlay || scenes.size || readyAtMs !== undefined)) {
+    if (readyAtMs !== undefined && readyAtMs + readyWindowMs <= limit) finish("READY_WINDOW");
+    else if (limit < max && (overlay || scenes.size || readyAtMs !== undefined || Boolean(options.wait))) {
       limit = max;
       cancelDeadline = clock.after(remaining(limit), deadline);
       publish(true);
     } else finish("HARD_TIMEOUT");
   }
-  function update() {
+  function update(observedAt?: TimestampMs) {
     if (ended) return;
     const pending = overlay || scenes.size > 0;
     tracking ||= pending;
@@ -57,15 +59,15 @@ export function captureWindow(clock: Clock, started: TimestampMs, options: Captu
     }
     const ready = options.wait ? (options.wait.state === "visible" ? match : seenMatch && !match) : !pending;
     if (committed && tracking && readyAtMs === undefined && ready) {
-      readyAtMs = elapsed();
-      cancelTail = clock.after(readyWindowMs, () => finish("READY_WINDOW"));
+      readyAtMs = timestampMs(Math.max(observedAt ?? elapsed(), options.wait ? 0 : lastSceneEnd));
+      cancelTail = clock.after(remaining(timestampMs(readyAtMs + readyWindowMs)), () => finish("READY_WINDOW"));
     }
     publish();
   }
   quiet.hold(tracking);
   void quiet.settled.then(value => { if (value) finish("QUIET"); });
   if (signal.aborted) abort();
-  else signal.addEventListener("abort", abort, { once: true });
+  else { signal.addEventListener("abort", abort, { once: true }); publish(); }
   return {
     settled,
     get readyAtMs() { return readyAtMs; },
@@ -78,21 +80,23 @@ export function captureWindow(clock: Clock, started: TimestampMs, options: Captu
       overlay = seenOverlay = match = seenMatch = false;
       tracking = Boolean(options.wait);
       readyAtMs = undefined;
+      lastSceneEnd = timestampMs(0);
       cancelTail?.();
       quiet.resetRequests();
       quiet.hold(tracking);
       publish();
     },
-    domState(hasOverlay: boolean, hasMatch: boolean) {
+    domState(hasOverlay: boolean, hasMatch: boolean, observedAt?: TimestampMs) {
       overlay = hasOverlay;
       seenOverlay ||= overlay;
       match = hasMatch;
       seenMatch ||= match;
-      update();
+      update(observedAt);
     },
     sceneRequest(id: string, active: boolean) {
       if (active) scenes.add(id);
       else if (!scenes.delete(id)) return;
+      else if (!scenes.size) lastSceneEnd = elapsed();
       update();
     },
     requestStarted: quiet.requestStarted,

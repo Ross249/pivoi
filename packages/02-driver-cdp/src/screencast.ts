@@ -98,12 +98,14 @@ export class Screencast {
     if (!this.#active) this.#active = this.#pump();
   }
 
-  async stop(): Promise<void> {
+  async stop(cutoff?: TimestampMs): Promise<void> {
     this.#accepting = false;
+    const pending = this.#latest;
     this.#latest = undefined;
     await this.#active;
-    this.#markPhases();
     if (this.#fault) throw this.#fault;
+    if (pending && cutoff !== undefined && pending.timestamp <= cutoff && !this.signal.aborted) await this.#record(pending);
+    this.#markPhases();
   }
 
   async seal(cutoff: TimestampMs, needsInterval: boolean, retryStaleDom = false): Promise<void> {
@@ -117,7 +119,7 @@ export class Screencast {
     let { screenshot, timestamp } = await grab();
     if (!needsInterval && screenshot.data === this.frames.at(-1)?.png) return;
     if (!retryStaleDom) {
-      await this.#record({ data: screenshot.data, timestamp, generation, scale: this.#scale });
+      await this.#record({ data: screenshot.data, timestamp, generation, scale: this.#scale }, true);
       return;
     }
     if (timestamp <= (this.frames.at(-1)?.timestampMs ?? -1)) return;
@@ -128,7 +130,7 @@ export class Screencast {
       timestamp = retry.timestamp;
       measured = await this.#snapshotDom(timestamp, this.#scale, true);
     }
-    this.#commit({ data: screenshot.data, timestamp, generation, scale: this.#scale }, measured.dom, measured.domSkewMs);
+    this.#commit({ data: screenshot.data, timestamp, generation, scale: this.#scale }, measured.dom, measured.domSkewMs, true);
   }
 
   async #pump(): Promise<void> {
@@ -173,15 +175,20 @@ export class Screencast {
     return domSkewMs !== undefined ? { dom, domSkewMs } : { dom };
   }
 
-  async #record(sample: Sample): Promise<void> {
+  async #record(sample: Sample, sealed = false): Promise<void> {
     if (sample.timestamp <= (this.frames.at(-1)?.timestampMs ?? -1)) return;
+    if (this.elapsed() - sample.timestamp > maxDomSkewMs) {
+      this.degrade("DOM_SNAPSHOT_STALE", "One or more frames exceeded the 50ms DOM alignment bound.");
+      this.#commit(sample, null, undefined, sealed);
+      return;
+    }
     const { dom, domSkewMs } = await this.#snapshotDom(sample.timestamp, sample.scale, true);
-    this.#commit(sample, dom, domSkewMs);
+    this.#commit(sample, dom, domSkewMs, sealed);
   }
 
-  #commit(sample: Sample, dom: DomSnapshot | null, domSkewMs: TimestampMs | undefined): void {
+  #commit(sample: Sample, dom: DomSnapshot | null, domSkewMs: TimestampMs | undefined, sealed = false): void {
     if (this.signal.aborted || this.#generation !== sample.generation
-      || this.timing && sample.timestamp > this.timing.limitMs
+      || !sealed && this.timing && sample.timestamp > this.timing.limitMs
       || sample.timestamp <= (this.frames.at(-1)?.timestampMs ?? -1)) return;
     const frame: CapturedFrame = {
       id: frameId(this.#nextId++), timestampMs: sample.timestamp, png: sample.data, dom, staleDom: dom === null,

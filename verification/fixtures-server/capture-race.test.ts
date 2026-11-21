@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
+import { createServer } from "node:http";
 import { test } from "node:test";
 import type { CDPSession } from "playwright-core";
 import { captureOptionsSchema, timestampMs, viewportSchema, type CaptureNotification, type Clock } from "@peek/contracts";
 import { CaptureProtocol } from "@peek/orchestrator";
 import { classifyRequestCriticality, waitForCdpQuietWindow } from "../../packages/02-driver-cdp/src/barriers.ts";
+import { createCaptureDriver, createClock } from "../../packages/02-driver-cdp/src/index.ts";
 import { Screencast } from "../../packages/02-driver-cdp/src/screencast.ts";
 
 test("F09 an older screencast DOM response cannot commit after a newer screenshot", async () => {
@@ -424,6 +426,30 @@ test("CDP-11 a long animated loader preserves blank, first paint, middle and las
   assert.deepEqual([...protocol.retained], screen.frames.map(frame => frame.id));
 });
 
+test("CDP-12 draining keeps the last real pre-cutoff scene frame even when DOM alignment is already impossible", async () => {
+  let now = 100, snapshots = 0;
+  const busy = Promise.withResolvers<{ strings: string[]; documents: never[] }>();
+  const session = {
+    async send(method: string) {
+      if (method === "DOMSnapshot.captureSnapshot") { snapshots++; return busy.promise; }
+      return {};
+    },
+  } as unknown as CDPSession;
+  const clock: Clock = { now: () => timestampMs(now), after: () => () => {} };
+  const screen = new Screencast(session, "main", viewportSchema.parse({ width: 800, height: 600 }),
+    clock, timestampMs(0), timestampMs(0), new AbortController().signal, () => {}, () => {}, () => {});
+  screen.receive({ data: "AQ==", metadata: { timestamp: 0.1 }, sessionId: 1 });
+  now = 160;
+  screen.receive({ data: "Ag==", metadata: { timestamp: 0.16 }, sessionId: 2 });
+  const drain = screen.stop(timestampMs(170));
+  now = 280;
+  busy.resolve({ strings: [], documents: [] });
+  await drain;
+  assert.deepEqual(screen.frames.map(f => f.timestampMs), [100, 160]);
+  assert.equal(screen.frames.at(-1)?.staleDom, true);
+  assert.equal(snapshots, 1, "Do not request a DOM snapshot that already misses the 50ms alignment bound.");
+});
+
 test("CDP-9 Screencast seal grants 2500ms captureScreenshot timeout for slow WebGL/hero compositors", async () => {
   let now = 8000;
   let shotTimeout: number | undefined;
@@ -453,4 +479,81 @@ test("CDP-9 Screencast seal grants 2500ms captureScreenshot timeout for slow Web
   assert.equal(screen.frames.length, 1);
   assert.equal(screen.frames[0]?.staleDom, false);
   assert.equal(screen.frames[0]?.domSkewMs, 12);
+});
+
+test("CDP-13 Screencast.seal commits a required final frame at limitMs while rejecting late screencast frames", async () => {
+  let now = 60_000;
+  const clock: Clock = { now: () => timestampMs(now), after: () => () => {} };
+  const timing = { tracking: true, readyAtMs: timestampMs(57_000), limitMs: timestampMs(60_000) };
+  const session = {
+    async send(command: string) {
+      if (command === "Page.captureScreenshot") { now += 10; return { data: "Bw==" }; }
+      if (command === "DOMSnapshot.captureSnapshot") { now += 8; return { strings: [], documents: [] }; }
+      return {};
+    },
+  } as unknown as CDPSession;
+  const screen = new Screencast(
+    session, "main", viewportSchema.parse({ width: 800, height: 600 }),
+    clock, timestampMs(0), timestampMs(0), new AbortController().signal,
+    () => {}, () => {}, () => {}, timing,
+  );
+  now = 60_005;
+  screen.receive({ data: "AQ==", metadata: { timestamp: 60.005 }, sessionId: 1 });
+  await screen.stop(timestampMs(60_000));
+  assert.equal(screen.frames.length, 0, "Late screencast frames past limitMs must still be rejected.");
+  await screen.seal(timestampMs(60_000), true, true);
+  assert.equal(screen.frames.length, 1, "Explicit post-cutoff seal must commit even at limitMs.");
+  assert.equal(screen.frames[0]?.phase, "ready");
+  assert.equal(screen.frames[0]?.staleDom, false);
+});
+
+test("CDP-14 HARD_TIMEOUT still seals an aligned final frame when every screencast frame missed the 50ms DOM bound", async () => {
+  const pending: Array<() => void> = [];
+  const server = createServer((req, res) => {
+    if (req.url === "/hang.png") {
+      res.writeHead(200, { "content-type": "image/png" });
+      pending.push(() => res.end());
+      return;
+    }
+    res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+    res.end(`<!doctype html><body style="margin:0;background:#123456;color:#fff"><h1 id="late-hero">Busy frame 0</h1><img src="/hang.png"><script>
+      let n = 0;
+      function block() {
+        const start = performance.now();
+        while (performance.now() - start < 90) {}
+        if (performance.now() < 600) {
+          document.getElementById("late-hero").textContent = "Busy frame " + (++n);
+          setTimeout(block, 0);
+        }
+      }
+      setTimeout(block, 0);
+    </script></body>`);
+  });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  assert.ok(address && typeof address === "object");
+  try {
+    const driver = createCaptureDriver(createClock());
+    const options = captureOptionsSchema.parse({
+      url: `http://127.0.0.1:${address.port}/`,
+      viewport: { width: 800, height: 600 },
+      throttle: "none",
+      quietMs: 250,
+      timeoutMs: 550,
+    });
+    const captured = await driver.capture(options, new AbortController().signal, () => {});
+    assert.equal(captured.ok, true, captured.ok ? "" : captured.error.message);
+    assert.equal(captured.value.endedBy, "HARD_TIMEOUT");
+    assert.ok(captured.value.frames.length >= 3, `Expected stale screencast + sealed frame, got ${captured.value.frames.length}`);
+    assert.ok(captured.value.frames.slice(1, -1).every(frame => frame.staleDom),
+      "Expected all pre-cutoff screencast frames during the busy loop to miss the 50ms DOM bound.");
+    const sealed = captured.value.frames.at(-1)!;
+    assert.ok(sealed.timestampMs > captured.value.ttiMs, "Expected a post-cutoff sealed frame on HARD_TIMEOUT.");
+    assert.equal(sealed.staleDom, false);
+    assert.ok(sealed.dom?.nodes.some(node => node.selector === "#late-hero"),
+      "Expected aligned DOM from the sealed final frame on HARD_TIMEOUT.");
+  } finally {
+    for (const end of pending) end();
+    await new Promise<void>(resolve => server.close(() => resolve()));
+  }
 });

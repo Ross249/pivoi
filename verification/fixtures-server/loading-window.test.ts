@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { captureOptionsSchema, timestampMs, type Clock } from "@peek/contracts";
+import { chromium } from "playwright-core";
+import { captureOptionsSchema, cssSelector, timestampMs, type Clock } from "@peek/contracts";
 import { captureWindow } from "../../packages/02-driver-cdp/src/capture-window.ts";
+import { loadingProbeSource } from "../../packages/02-driver-cdp/src/loading-probe.ts";
 
 function harness(extra: Record<string, unknown> = {}) {
   let now = 0;
@@ -84,6 +86,16 @@ test("LOAD-5 a second loader or scene chunk prevents sealing a transient ready s
   assert.equal(await window.settled, "READY_WINDOW");
 });
 
+test("LOAD-6 delayed CDP delivery cannot relabel a rendered scene as loading or lengthen the tail", async () => {
+  const { window, advance } = harness();
+  window.domState(true, false);
+  advance(5600);
+  window.domState(false, false, timestampMs(5500));
+  assert.equal(window.readyAtMs, 5500);
+  advance(8500);
+  assert.equal(await window.settled, "READY_WINDOW");
+});
+
 test("LOAD-4 manual selectors are authoritative, late hidden targets must appear, redirects discard old readiness", async () => {
   const hidden = harness({ wait: { state: "hidden", selector: ".veil" } });
   hidden.window.domState(false, false);
@@ -105,4 +117,57 @@ test("LOAD-4 manual selectors are authoritative, late hidden targets must appear
   visible.window.domState(false, true);
   visible.advance(7000);
   assert.equal(await visible.window.settled, "READY_WINDOW");
+});
+
+test("LOAD-7 manual visibility follows all matches; inline progress and offscreen splash do not count as overlays", async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    const source = loadingProbeSource({ state: "hidden", selector: cssSelector(".veil") });
+    await page.addInitScript(`window.peekCaptureRecord = payload => { window.observation = JSON.parse(payload); }; ${source}`);
+    const html = '<span role="progressbar">HUD</span><div class="splash" style="position:fixed;inset:0;transform:translateX(101%)"></div><main></main>';
+    await page.goto(`data:text/html,${encodeURIComponent(html)}`);
+    async function state(overlay: boolean, match: boolean) {
+      await page.waitForFunction(expected => {
+        const obs = (window as Window & { observation?: { overlay: boolean; match: boolean } }).observation;
+        return obs?.overlay === expected.overlay && obs.match === expected.match;
+      }, { overlay, match }, { timeout: 1500 });
+    }
+    await state(false, false);
+    await page.locator("main").evaluate(el => { el.innerHTML = '<i class="veil">A</i><i class="veil">B</i>'; });
+    await state(false, true);
+    await page.locator(".veil").first().evaluate(el => el.remove());
+    await page.locator(".splash").evaluate(el => { el.style.transform = "none"; });
+    await state(true, true);
+    await page.locator("main").evaluate(el => { el.style.opacity = "0"; });
+    await state(true, false);
+    await page.locator(".splash").evaluate(el => el.remove());
+    await state(false, false);
+  } finally { await browser.close(); }
+});
+
+test("LOAD-8 manual --wait-hidden and --wait-for extend the implicit 8s deadline to 60s without breaking explicit --timeout", async () => {
+  const hidden = harness({ wait: { state: "hidden", selector: ".boot-veil" } });
+  hidden.advance(2000);
+  hidden.window.domState(false, true);
+  hidden.advance(8000);
+  assert.equal(hidden.window.limitMs, 60_000, "Implicit deadline must extend while waiting for --wait-hidden.");
+  hidden.advance(10_000);
+  hidden.window.domState(false, false);
+  hidden.advance(13_000);
+  assert.equal(hidden.window.readyAtMs, 10_000);
+  assert.equal(await hidden.window.settled, "READY_WINDOW");
+
+  const visible = harness({ wait: { state: "visible", selector: "#game-hud" } });
+  visible.advance(8000);
+  assert.equal(visible.window.limitMs, 60_000, "Implicit deadline must extend while waiting for --wait-for.");
+  visible.advance(10_000);
+  visible.window.domState(false, true);
+  visible.advance(13_000);
+  assert.equal(visible.window.readyAtMs, 10_000);
+  assert.equal(await visible.window.settled, "READY_WINDOW");
+
+  const bounded = harness({ adaptiveTimeout: false, wait: { state: "visible", selector: "#game-hud" } });
+  bounded.advance(8000);
+  assert.equal(await bounded.window.settled, "HARD_TIMEOUT");
 });
