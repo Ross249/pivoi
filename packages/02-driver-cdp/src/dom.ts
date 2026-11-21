@@ -4,6 +4,8 @@ type Snapshot = Extract<Awaited<ReturnType<CDPSession["send"]>>, { documents: un
 import { cssSelector, pixelCoord, pixelSize, type DomNode, type Rect, type Viewport } from "@peek/contracts";
 
 export const computedStyles = ["display", "visibility", "opacity", "font-size", "color", "background-color"];
+const visualMedia = new Set(["canvas", "svg", "video", "img"]);
+const enum Exclusion { Visible, AriaHidden, NotRendered }
 
 function escapeCss(value: string): string {
   return Array.from(value, (char, index) =>
@@ -82,23 +84,22 @@ export function decodeDom(snapshot: Snapshot, frame: string, viewport: Viewport)
     }
     const pos = styleIndex.get(i);
     const style = pos === undefined ? [] : layout.styles[pos] ?? [];
-    excluded[i] = Number(
-      Boolean(excluded[parent]) ||
-        ["style", "script", "noscript", "template", "head"].includes(tag) ||
-        attrs[i]?.get("aria-hidden")?.toLowerCase() === "true" ||
-        attrs[i]?.has("hidden") === true ||
-        text(style[0]) === "none" ||
-        ["hidden", "collapse"].includes(text(style[1])) ||
-        text(style[2]) === "0",
-    );
-    if (excluded[i]) continue;
+    if (excluded[parent] === Exclusion.NotRendered ||
+      ["style", "script", "noscript", "template", "head"].includes(tag) ||
+      attrs[i]?.has("hidden") || text(style[0]) === "none" ||
+      ["hidden", "collapse"].includes(text(style[1])) || Number.parseFloat(text(style[2])) === 0) {
+      excluded[i] = Exclusion.NotRendered;
+      continue;
+    }
+    if (excluded[parent] === Exclusion.AriaHidden || attrs[i]?.get("aria-hidden")?.toLowerCase() === "true")
+      excluded[i] = Exclusion.AriaHidden;
     if (parent >= 0) {
-      owner[i] = semantic.test(tags[parent] ?? "") ? parent : owner[parent] ?? -1;
-      interactiveOwner[i] = ["button", "link"].includes(roles[parent] ?? "")
+      owner[i] = !excluded[parent] && semantic.test(tags[parent] ?? "") ? parent : owner[parent] ?? -1;
+      interactiveOwner[i] = !excluded[parent] && ["button", "link"].includes(roles[parent] ?? "")
         ? parent
         : interactiveOwner[parent] ?? -1;
     }
-    if (nodes.nodeType?.[i] !== 3) continue;
+    if (excluded[i] || nodes.nodeType?.[i] !== 3) continue;
     const grandparent = parents[parent] ?? -1;
     if (tags[parent] === "title" && tags[grandparent] === "svg")
       svgTitles.set(grandparent, (svgTitles.get(grandparent) ?? "") + text(nodes.nodeValue?.[i]));
@@ -133,7 +134,7 @@ export function decodeDom(snapshot: Snapshot, frame: string, viewport: Viewport)
       parent < 0 ||
       excluded[index] ||
       mediaNames.has(parent) ||
-      !["img", "svg", "video", "canvas"].includes(tags[index] ?? "")
+      !visualMedia.has(tags[index] ?? "")
     )
       continue;
     const a = attrs[index];
@@ -151,7 +152,9 @@ export function decodeDom(snapshot: Snapshot, frame: string, viewport: Viewport)
     ),
   );
   for (const [i, index] of layout.nodeIndex.entries()) {
-    if (excluded[index] || nodes.nodeType?.[index] !== 1) continue;
+    const tag = tags[index] ?? "";
+    if (nodes.nodeType?.[index] !== 1 || excluded[index] === Exclusion.NotRendered ||
+      (excluded[index] === Exclusion.AriaHidden && !visualMedia.has(tag))) continue;
     const bounds = layout.bounds[i];
     if (!bounds) continue;
     const [x0 = 0, y0 = 0, width = 0, height = 0] = bounds;
@@ -166,9 +169,11 @@ export function decodeDom(snapshot: Snapshot, frame: string, viewport: Viewport)
       y + height <= 0
     )
       continue;
+    const visibleShare = (Math.min(viewport.width, x + width) - Math.max(0, x)) *
+      (Math.min(viewport.height, y + height) - Math.max(0, y)) / (viewport.width * viewport.height);
+    if (excluded[index] === Exclusion.AriaHidden && (visibleShare < 0.03 || visibleShare >= 0.8)) continue;
     const style = layout.styles[i] ?? [];
     const attr = attrs[index] ?? new Map<string, string>();
-    const tag = at(index);
     if (inline.test(tag) && (owner[index] ?? -1) >= 0 && roles[index] === "text") continue;
     let opaque = false;
     if (tag === "iframe" && !attr.has("srcdoc") && URL.canParse(pageUrl)) {
@@ -176,13 +181,10 @@ export function decodeDom(snapshot: Snapshot, frame: string, viewport: Viewport)
       const source = (child && text(child.documentURL)) || attr.get("src");
       if (source && URL.canParse(source, baseUrl)) {
         const origin = new URL(source, baseUrl).origin;
-        const clippedArea =
-          (Math.min(viewport.width, x + width) - Math.max(0, x)) *
-          (Math.min(viewport.height, y + height) - Math.max(0, y));
         opaque =
           origin !== "null" &&
           origin !== new URL(pageUrl).origin &&
-          clippedArea >= 0.8 * viewport.width * viewport.height;
+          visibleShare >= 0.8;
       }
     }
     const role = opaque ? "banner" : roles[index] ?? "other";
@@ -193,15 +195,16 @@ export function decodeDom(snapshot: Snapshot, frame: string, viewport: Viewport)
         return reference === undefined || excluded[reference] ? [] : [labels.get(reference) ?? ""];
       })
       .join(" ");
+    const src = attr.get("src")?.trimStart() ?? "";
     const imagePath =
-      (attr.get("src") ?? "")
+      (role === "image" && !/^data:/iu.test(src) ? src : "")
         .split(/[?#]/u)[0]
         ?.split("/")
         .at(-1)
         ?.replace(/\.[a-z0-9]+$/iu, "")
         .replace(/[_-]+/gu, " ") ?? "";
     const imageName =
-      role === "image" && imagePath && !(imagePath.length >= 20 && /^[a-f0-9 .]+$/iu.test(imagePath))
+      imagePath && !(imagePath.length >= 20 && /^[a-f0-9 .]+$/iu.test(imagePath))
         ? imagePath
         : "";
     const fullLabel =

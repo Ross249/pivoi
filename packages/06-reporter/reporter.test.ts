@@ -3,8 +3,9 @@ import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { chromium } from "playwright-core";
 import sharp from "sharp";
-import { auditReportSchema, traceEntrySchema, type AuditReport, type TraceEntry } from "@peek/contracts";
+import { auditReportSchema, saliencyMapSchema, traceEntrySchema, type AuditReport, type TraceEntry } from "@peek/contracts";
 import { renderFilmstrip } from "./src/filmstrip.ts";
 import { renderHtml } from "./src/html.ts";
 import { readReport, renderStatechart, writeFailure, writeReport } from "./src/index.ts";
@@ -200,6 +201,52 @@ test("REP-4 renderFilmstrip blends dense 15-frame saliency heatmaps without SVG 
   assert.equal(data[coldOffset], 255, "Cold left half of white tile must stay untinted.");
   assert.equal(data[coldOffset + 2], 255);
   assert.ok((data[hotOffset] ?? 0) > (data[hotOffset + 2] ?? 0) + 40, "Hot right half must show orange saliency tint.");
+});
+
+test("REP-6 HTML and filmstrip show the same cold, secondary, medium and peak heat on a white tile", async () => {
+  const report = await sampleReport();
+  const levels = [0.06, 0.084, 0.216, 0.65, 1];
+  const total = levels.reduce((a, b) => a + b, 0);
+  const frame = report.frames[0]!;
+  const white = await sharp({ create: { width: 320, height: 200, channels: 3, background: "white" } }).png().toBuffer();
+  frame.screenshot = white.toString("base64");
+  frame.map = saliencyMapSchema.parse({ columns: levels.length, rows: 1, values: levels.map(v => v / total) });
+  const { data, info } = await sharp(await renderFilmstrip(report)).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    await page.setContent(renderHtml(report));
+    const htmlPixels = await page.locator("canvas#heat").evaluate(canvas => {
+      if (!(canvas instanceof HTMLCanvasElement)) throw Error("Missing heat canvas");
+      const ctx = canvas.getContext("2d")!;
+      ctx.globalCompositeOperation = "destination-over";
+      ctx.fillStyle = "white";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      return Array.from(ctx.getImageData(0, 0, canvas.width, 1).data);
+    });
+    const pixels = levels.map((_, i) => {
+      const offset = ((12 + 80) * info.width + 12 + (i + 0.5) * 260 / levels.length) * 3;
+      const rgb = [...data.subarray(offset, offset + 3)];
+      rgb.forEach((value, channel) => assert.ok(Math.abs(value - htmlPixels[4 * i + channel]!) <= 2,
+        `Cell ${i}: filmstrip ${rgb} vs HTML ${htmlPixels.slice(4 * i, 4 * i + 3)}`));
+      return rgb;
+    });
+    const [cold, faint, cool, yellow, hot] = pixels;
+    assert.deepEqual(cold, [255, 255, 255]);
+    assert.ok(faint![0]! < faint![2]! && cool![0]! < faint![0]!, "Secondary cyan survives and fades with the signal.");
+    assert.ok(yellow![0]! > yellow![2]! && yellow![1]! > yellow![2]!);
+    assert.ok(hot![0]! > hot![1]! && hot![1]! < yellow![1]!);
+    frame.map = saliencyMapSchema.parse({ columns: 2, rows: 1, values: [0.5, 0.5] });
+    await page.setContent(renderHtml(report));
+    assert.equal(await page.locator("canvas#heat").evaluate(canvas => (canvas as HTMLCanvasElement)
+      .getContext("2d")!.getImageData(0, 0, 1, 1).data[3]), 0, "A blank frame's uniform fallback has no hot spot.");
+    frame.map = saliencyMapSchema.parse({ columns: 2, rows: 1, values: [0.5 + 1e-12, 0.5 - 1e-12] });
+    await page.setContent(renderHtml(report));
+    assert.equal(await page.locator("canvas#heat").evaluate(canvas => (canvas as HTMLCanvasElement)
+      .getContext("2d")!.getImageData(0, 0, 1, 1).data[3]), 0, "Near-uniform floating-point noise must not tint an entire frame red.");
+  } finally {
+    await browser.close();
+  }
 });
 
 test("REP-5 renderFilmstrip clips and width-truncates long CJK captions so text never bleeds into adjacent tiles", async () => {

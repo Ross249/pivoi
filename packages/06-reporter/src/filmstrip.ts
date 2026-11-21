@@ -1,5 +1,6 @@
 import sharp from "sharp";
 import type { AuditReport } from "@peek/contracts";
+import { heatPixels } from "./heat.ts";
 import { escapeHtml } from "./html.ts";
 
 function isWideCodePoint(code: number): boolean {
@@ -43,21 +44,17 @@ export async function renderFilmstrip(report: AuditReport): Promise<Buffer> {
       const buffer = await sharp(Buffer.from(frame.screenshot, "base64"))
         .resize(imageWidth, imageHeight, { fit: "fill" }).toColourspace("srgb").removeAlpha().raw().toBuffer();
       const map = frame.map;
-      const peak = Math.max(...map.values);
-      if (peak > 0) {
-        const heatR = 0xf8, heatG = 0xa5, heatB = 0x23;
-        for (let py = 0; py < imageHeight; py++) {
-          const row = Math.min(map.rows - 1, Math.floor(py * map.rows / imageHeight));
-          for (let px = 0; px < imageWidth; px++) {
-            const col = Math.min(map.columns - 1, Math.floor(px * map.columns / imageWidth));
-            const ratio = (map.values[row * map.columns + col] ?? 0) / peak;
-            if (ratio < 0.22) continue;
-            const alpha = ratio * 0.47;
-            const inverse = 1 - alpha;
-            const offset = (py * imageWidth + px) * 3;
-            buffer[offset] = Math.round((buffer[offset] ?? 0) * inverse + heatR * alpha);
-            buffer[offset + 1] = Math.round((buffer[offset + 1] ?? 0) * inverse + heatG * alpha);
-            buffer[offset + 2] = Math.round((buffer[offset + 2] ?? 0) * inverse + heatB * alpha);
+      const heat = heatPixels(map);
+      for (let py = 0; py < imageHeight; py++) {
+        const row = Math.floor(py * map.rows / imageHeight);
+        for (let px = 0; px < imageWidth; px++) {
+          const col = Math.floor(px * map.columns / imageWidth);
+          const cell = 4 * (row * map.columns + col);
+          const alpha = heat[cell + 3]! / 255;
+          if (!alpha) continue;
+          const offset = (py * imageWidth + px) * 3;
+          for (let c = 0; c < 3; c++) {
+            buffer[offset + c] = Math.round(buffer[offset + c]! * (1 - alpha) + heat[cell + c]! * alpha);
           }
         }
       }
