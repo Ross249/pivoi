@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { CDPSession } from "playwright-core";
-import { timestampMs, viewportSchema, type CaptureNotification, type Clock } from "@peek/contracts";
+import { captureOptionsSchema, timestampMs, viewportSchema, type CaptureNotification, type Clock } from "@peek/contracts";
 import { CaptureProtocol } from "@peek/orchestrator";
 import { classifyRequestCriticality, waitForCdpQuietWindow } from "../../packages/02-driver-cdp/src/barriers.ts";
 import { Screencast } from "../../packages/02-driver-cdp/src/screencast.ts";
@@ -374,6 +374,22 @@ test("CDP-8 classifyRequestCriticality keeps stylesheets, fonts and same-origin 
   assert.equal(classifyRequestCriticality("Fetch", "https://docs.python.org/api/status", "https://docs.python.org"), "background");
   assert.equal(classifyRequestCriticality("Ping", "https://analytics.python.org/beacon", "https://docs.python.org"), "ignore");
   assert.equal(classifyRequestCriticality("WebSocket", "wss://docs.python.org/ws", "https://docs.python.org"), "ignore");
+});
+
+test("CDP-10 slow captures accept 120s and only same-origin binary Fetch/XHR blocks quiet", () => {
+  const url = "https://game.test";
+  const profile = { url, viewport: { width: 800, height: 600 }, quietMs: 500, throttle: "none" };
+  assert.ok(captureOptionsSchema.safeParse({ ...profile, timeoutMs: 120_000 }).success);
+  assert.equal(captureOptionsSchema.safeParse({ ...profile, timeoutMs: 120_001 }).success, false);
+  for (const type of ["Fetch", "XHR"]) {
+    for (const ext of ["glb", "gltf", "BIN", "wasm", "ktx2", "hdr", "exr", "drc", "basis", "f32", "gz"]) {
+      assert.equal(classifyRequestCriticality(type, `${url}/scene.${ext}?v=2#part`, url), "critical");
+      assert.equal(classifyRequestCriticality(type, `https://cdn.game.test/scene.${ext}`, url), "background");
+    }
+    for (const path of ["/api?file=scene.glb", "/a.bin/info", "/sprite.png", "/stats"]) {
+      assert.equal(classifyRequestCriticality(type, url + path, url), "background");
+    }
+  }
 });
 
 test("CDP-9 Screencast seal grants 2500ms captureScreenshot timeout for slow WebGL/hero compositors", async () => {

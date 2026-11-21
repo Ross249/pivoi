@@ -37,6 +37,10 @@ test("CLI-1 parseArguments handles valid commands and rejects conflicting or mal
   }
   const explicitTimeout = parseArguments(["run", "https://example.test/", "--throttle", "4g", "--timeout", "5000"]);
   assert.ok(explicitTimeout.kind === "run" && explicitTimeout.options.capture.timeoutMs === 5000);
+  for (const ms of [500, 120_000]) {
+    const run = parseArguments(["run", "https://example.test/", "--timeout", String(ms)]);
+    assert.ok(run.kind === "run" && run.options.capture.timeoutMs === ms);
+  }
 
   for (const invalid of [
     ["unknown"],

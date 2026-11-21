@@ -38,7 +38,7 @@ Run options
   --record                   Save capture and validated live Jev responses
   --recapture                In replay mode, fetch the site (Jev still replays)
   --quiet-window MS          Activity-free window (default 1150)
-  --timeout MS               Capture deadline (default 8000, 12000 on 4g)
+  --timeout MS               Capture deadline, 500–120000 (default 8000, 12000 on 4g)
   --out DIRECTORY            Report output directory
   --open | --no-open         Open the HTML report (default on interactive terminals)
   --max-pcls N --max-ttfa MS --max-hijacks N --max-churn N

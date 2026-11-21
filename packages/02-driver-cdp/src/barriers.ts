@@ -4,6 +4,7 @@ import { timestampMs, type Clock, type Count, type TimestampMs } from "@peek/con
 const alwaysCriticalResourceTypes = new Set(["Document", "Stylesheet", "Font"]);
 const sameOriginCriticalResourceTypes = new Set(["Script", "Image", "Media"]);
 const backgroundResourceTypes = new Set(["XHR", "Fetch"]);
+const sceneAsset = /\.(?:glb|gltf|bin|wasm|ktx2|hdr|exr|drc|basis|f32|gz)$/iu;
 
 /** Classify whether a CDP network request blocks quiet settlement, gets a background grace window, or is ignored. */
 export function classifyRequestCriticality(
@@ -16,7 +17,10 @@ export function classifyRequestCriticality(
     if (!pageOrigin || !URL.canParse(requestUrl)) return "critical";
     return new URL(requestUrl).origin === pageOrigin ? "critical" : "background";
   }
-  if (backgroundResourceTypes.has(type)) return "background";
+  if (backgroundResourceTypes.has(type)) {
+    const url = URL.parse(requestUrl);
+    return url?.origin === pageOrigin && sceneAsset.test(url.pathname) ? "critical" : "background";
+  }
   return "ignore";
 }
 
