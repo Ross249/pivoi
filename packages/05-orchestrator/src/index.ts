@@ -204,6 +204,7 @@ export async function runAudit(
       modelId: ports.arbiter.modelId,
       frames: bundle.frames.map((frame, index) => ({
         ...focus[index],
+        ...(frame.phase ? { phase: frame.phase } : {}),
         screenshot: frame.png,
         map: frames[index]?.map,
         pixelChange: frames[index]?.change,

@@ -18,6 +18,17 @@ interface Sample {
   generation: number;
 }
 
+interface CaptureTiming {
+  readonly tracking: boolean;
+  readonly readyAtMs: TimestampMs | undefined;
+  readonly limitMs: TimestampMs;
+}
+
+function nearest(frames: CapturedFrame[], time: TimestampMs) {
+  return frames.reduce((best, frame) =>
+    Math.abs(frame.timestampMs - time) < Math.abs(best.timestampMs - time) ? frame : best);
+}
+
 export class Screencast {
   readonly frames: CapturedFrame[] = [];
   #accepting = true;
@@ -28,6 +39,7 @@ export class Screencast {
   #fault: Error | undefined;
   #lastImage = "";
   #lastReceived = -Infinity;
+  #firstPaintMs: TimestampMs | undefined;
 
   constructor(
     private readonly session: CDPSession,
@@ -40,7 +52,7 @@ export class Screencast {
     private readonly notify: (notification: CaptureNotification) => void,
     private readonly degrade: (code: AuditError["code"], message: string) => void,
     private readonly activity: () => void,
-    private readonly limitMs?: () => TimestampMs,
+    private readonly timing?: CaptureTiming,
   ) {}
 
   elapsed(): TimestampMs {
@@ -51,10 +63,14 @@ export class Screencast {
     this.#generation++;
     this.#latest = undefined;
     this.#lastImage = "";
+    this.#firstPaintMs = undefined;
     if (resetCommitted && this.frames.length > 1) {
       for (const frame of this.frames.splice(1)) this.notify({ action: "drop", frame });
     }
+    if (this.frames[0]) delete this.frames[0].phase;
   }
+
+  firstPaint(time: TimestampMs): void { this.#firstPaintMs ??= time; }
 
   receive(event: ScreencastPayload, accept = true): void {
     void waitForFrameAck(this.session, count(event.sessionId), this.signal).catch(error => {
@@ -82,6 +98,7 @@ export class Screencast {
     this.#accepting = false;
     this.#latest = undefined;
     await this.#active;
+    this.#markPhases();
     if (this.#fault) throw this.#fault;
   }
 
@@ -160,28 +177,51 @@ export class Screencast {
 
   #commit(sample: Sample, dom: DomSnapshot | null, domSkewMs: TimestampMs | undefined): void {
     if (this.signal.aborted || this.#generation !== sample.generation
-      || this.limitMs && sample.timestamp > this.limitMs()
+      || this.timing && sample.timestamp > this.timing.limitMs
       || sample.timestamp <= (this.frames.at(-1)?.timestampMs ?? -1)) return;
-    if (this.frames.length >= maxKeyframes) this.#retire(sample.timestamp);
     const frame: CapturedFrame = {
       id: frameId(this.#nextId++), timestampMs: sample.timestamp, png: sample.data, dom, staleDom: dom === null,
       ...(domSkewMs !== undefined ? { domSkewMs } : {}),
     };
     this.frames.push(frame);
+    this.#markPhases();
+    if (this.frames.length > maxKeyframes) this.#retire();
     this.notify({ action: "frame", frame });
   }
 
-  #retire(incoming: TimestampMs): void {
+  #markPhases(): void {
+    if (!this.timing?.tracking) return;
+    const { readyAtMs } = this.timing;
+    for (const frame of this.frames) frame.phase = readyAtMs !== undefined && frame.timestampMs >= readyAtMs ? "ready" : "loading";
+    if (readyAtMs === undefined) return;
+    const loading = this.frames.filter(frame => frame.phase === "loading");
+    if (loading.length <= 4) return;
+    const first = loading[0]!, last = loading.at(-1)!;
+    const painted = this.#firstPaintMs === undefined ? loading[1]! : nearest(loading.slice(1), this.#firstPaintMs);
+    const middle = nearest(loading, timestampMs((first.timestampMs + last.timestampMs) / 2));
+    const keep = new Set([first, painted, middle, last]);
+    for (const frame of loading) if (!keep.has(frame)) this.#drop(frame);
+  }
+
+  #retire(): void {
+    const tracking = this.timing?.tracking;
+    const ready = this.timing?.readyAtMs !== undefined;
+    const protect = ready ? this.frames.find(frame => frame.phase === "ready")
+      : tracking && this.#firstPaintMs !== undefined ? nearest(this.frames.slice(1), this.#firstPaintMs) : this.frames[1];
     let index = 1;
     let min = Infinity;
-    for (let i = 1; i < this.frames.length; i++) {
+    for (let i = 1; i < this.frames.length - 1; i++) {
       const current = this.frames[i], before = this.frames[i - 1], after = this.frames[i + 1];
-      if (!current || !before) continue;
-      const age = (after?.timestampMs ?? incoming) - before.timestampMs;
+      if (!current || !before || !after || tracking && (current === protect || ready && current.phase === "loading")) continue;
+      const age = after.timestampMs - before.timestampMs;
       const cost = age * (current.dom ? 2 : 1);
       if (cost < min) { min = cost; index = i; }
     }
-    const [frame] = this.frames.splice(index, 1);
-    if (frame) this.notify({ action: "drop", frame });
+    this.#drop(this.frames[index]!);
+  }
+
+  #drop(frame: CapturedFrame): void {
+    this.frames.splice(this.frames.indexOf(frame), 1);
+    this.notify({ action: "drop", frame });
   }
 }

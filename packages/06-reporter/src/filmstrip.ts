@@ -89,7 +89,7 @@ export async function renderFilmstrip(report: AuditReport): Promise<Buffer> {
     const short = fitLabel(label, 32);
     const y = tileHeight + gutter + 20;
     defs.push(`<clipPath id="cap-${index}"><rect x="${tileLeft}" y="${tileHeight + gutter}" width="${tileWidth}" height="${labelHeight}"/></clipPath>`);
-    overlays.push(`<g clip-path="url(#cap-${index})"><text x="${tileLeft}" y="${y}" fill="#d8ebe8" font-size="13" font-weight="bold">${Math.round(frame.timestampMs)} ms · H(t) ${frame.entropy.toFixed(2)} bits</text>
+    overlays.push(`<g clip-path="url(#cap-${index})"><text x="${tileLeft}" y="${y}" fill="#d8ebe8" font-size="13" font-weight="bold">${Math.round(frame.timestampMs)} ms${frame.phase ? ` · ${frame.phase}` : ""} · H(t) ${frame.entropy.toFixed(2)} bits</text>
       <text x="${tileLeft}" y="${y + 18}" fill="#a7bec2" font-size="12">${escapeHtml(short)}</text></g>`);
   }
   tiles.push({ input: Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" font-family="sans-serif"><defs>${defs.join("")}</defs>${overlays.join("")}</svg>`), top: 0, left: 0 });

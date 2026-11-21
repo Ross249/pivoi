@@ -10,6 +10,7 @@ export const maxBufferedFrames = 64;
 export const maxKeyframes = 15;
 export const readyWindowMs = timestampMs(3000);
 export const captureEndSchema = z.enum(["QUIET", "READY_WINDOW", "HARD_TIMEOUT"]);
+export const framePhaseSchema = z.enum(["loading", "ready"]);
 export const throttleSchema = z.enum(["none", "4g"]);
 export const captureOptionsSchema = z.strictObject({
   url: urlSchema,
@@ -49,6 +50,7 @@ export const domSnapshotSchema = z.strictObject({
 });
 export const frameSchema = z.strictObject({
   id: frameIdSchema,
+  phase: framePhaseSchema.optional(),
   timestampMs: timestampMsSchema,
   png: z.base64().min(1),
   dom: domSnapshotSchema.nullable(),
