@@ -108,3 +108,26 @@ test("VISUAL-3 equal small RGB steps gain more heat on dark pixels, but retain l
     assert.deepEqual(sense.motionPoint, { x: 45, y: 120 });
   }
 });
+
+test("VISUAL-4 RMS motion heat preserves sparse localized font and ribbon edges without inflating linear change evidence", () => {
+  const columns = 2, rows = 1, pixelWidth = columns * 5, pixelHeight = 5;
+  const before = Buffer.alloc(pixelWidth * pixelHeight * 3, 24);
+  const after = Buffer.from(before);
+  for (let x = 0; x < 4; x++) {
+    const i = (2 * pixelWidth + x) * 3;
+    after[i] = 84;
+    after[i + 1] = 84;
+    after[i + 2] = 84;
+  }
+  const noise = (2 * pixelWidth + 5) * 3;
+  after[noise] = 25;
+  after[noise + 1] = 25;
+  after[noise + 2] = 25;
+  const sense = channels({ columns, rows, pixelWidth, pixelHeight, data: after },
+    { columns, rows, pixelWidth, pixelHeight, data: before }, [], viewport);
+  const expectedLinearMean = (4 * 60 / 255) / 25;
+  assert.ok(Math.abs(sense.changeMap.values[0]! - expectedLinearMean) < 1e-10, "Linear changeMap must remain the exact arithmetic mean.");
+  assert.ok(Math.abs(sense.motionPeak - expectedLinearMean) < 1e-10, "motionPeak must remain the exact linear peak.");
+  assert.ok(sense.motion[0]! > expectedLinearMean * 2.2, `Expected RMS heat (>2.2x mean) for sparse stroke, got ${sense.motion[0]} vs mean ${expectedLinearMean}.`);
+  assert.ok(sense.motion[1]! < 0.002, `Single-pixel 1-level dark flicker must stay negligible, got ${sense.motion[1]}.`);
+});

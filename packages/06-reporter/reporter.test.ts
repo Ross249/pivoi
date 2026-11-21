@@ -244,6 +244,15 @@ test("REP-6 HTML and filmstrip show the same cold, secondary, medium and peak he
     await page.setContent(renderHtml(report));
     assert.equal(await page.locator("canvas#heat").evaluate(canvas => (canvas as HTMLCanvasElement)
       .getContext("2d")!.getImageData(0, 0, 1, 1).data[3]), 0, "Near-uniform floating-point noise must not tint an entire frame red.");
+    frame.map = saliencyMapSchema.parse({ columns: 3, rows: 1, values: [0.06, 0.12, 1].map(v => v / 1.18) });
+    await page.setContent(renderHtml(report));
+    const alphas = await page.locator("canvas#heat").evaluate(canvas => {
+      const d = (canvas as HTMLCanvasElement).getContext("2d")!.getImageData(0, 0, 3, 1).data;
+      return [d[3]!, d[7]!, d[11]!];
+    });
+    assert.equal(alphas[0], 0, "Cold cell <=0.07 stays transparent.");
+    assert.ok(alphas[1]! >= 23, `Secondary ratio 0.12 should stay legible (alpha >= 23/255), got ${alphas[1]}.`);
+    assert.ok(alphas[2]! > alphas[1]! * 4, "Peak heat must remain strongly dominant over secondary tint.");
   } finally {
     await browser.close();
   }
