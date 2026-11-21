@@ -98,12 +98,14 @@ export class Screencast {
     if (!this.#active) this.#active = this.#pump();
   }
 
-  async stop(): Promise<void> {
+  async stop(cutoff?: TimestampMs): Promise<void> {
     this.#accepting = false;
+    const pending = this.#latest;
     this.#latest = undefined;
     await this.#active;
-    this.#markPhases();
     if (this.#fault) throw this.#fault;
+    if (pending && cutoff !== undefined && pending.timestamp <= cutoff && !this.signal.aborted) await this.#record(pending);
+    this.#markPhases();
   }
 
   async seal(cutoff: TimestampMs, needsInterval: boolean, retryStaleDom = false): Promise<void> {
@@ -175,6 +177,11 @@ export class Screencast {
 
   async #record(sample: Sample): Promise<void> {
     if (sample.timestamp <= (this.frames.at(-1)?.timestampMs ?? -1)) return;
+    if (this.elapsed() - sample.timestamp > maxDomSkewMs) {
+      this.degrade("DOM_SNAPSHOT_STALE", "One or more frames exceeded the 50ms DOM alignment bound.");
+      this.#commit(sample, null, undefined);
+      return;
+    }
     const { dom, domSkewMs } = await this.#snapshotDom(sample.timestamp, sample.scale, true);
     this.#commit(sample, dom, domSkewMs);
   }

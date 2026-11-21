@@ -424,6 +424,30 @@ test("CDP-11 a long animated loader preserves blank, first paint, middle and las
   assert.deepEqual([...protocol.retained], screen.frames.map(frame => frame.id));
 });
 
+test("CDP-12 draining keeps the last real pre-cutoff scene frame even when DOM alignment is already impossible", async () => {
+  let now = 100, snapshots = 0;
+  const busy = Promise.withResolvers<{ strings: string[]; documents: never[] }>();
+  const session = {
+    async send(method: string) {
+      if (method === "DOMSnapshot.captureSnapshot") { snapshots++; return busy.promise; }
+      return {};
+    },
+  } as unknown as CDPSession;
+  const clock: Clock = { now: () => timestampMs(now), after: () => () => {} };
+  const screen = new Screencast(session, "main", viewportSchema.parse({ width: 800, height: 600 }),
+    clock, timestampMs(0), timestampMs(0), new AbortController().signal, () => {}, () => {}, () => {});
+  screen.receive({ data: "AQ==", metadata: { timestamp: 0.1 }, sessionId: 1 });
+  now = 160;
+  screen.receive({ data: "Ag==", metadata: { timestamp: 0.16 }, sessionId: 2 });
+  const drain = screen.stop(timestampMs(170));
+  now = 280;
+  busy.resolve({ strings: [], documents: [] });
+  await drain;
+  assert.deepEqual(screen.frames.map(f => f.timestampMs), [100, 160]);
+  assert.equal(screen.frames.at(-1)?.staleDom, true);
+  assert.equal(snapshots, 1, "Do not request a DOM snapshot that already misses the 50ms alignment bound.");
+});
+
 test("CDP-9 Screencast seal grants 2500ms captureScreenshot timeout for slow WebGL/hero compositors", async () => {
   let now = 8000;
   let shotTimeout: number | undefined;

@@ -81,22 +81,21 @@ async function observe(
       || !bindings.has(event.executionContextId) || bindings.get(event.executionContextId) !== documentGeneration) return;
     try {
       const value: unknown = JSON.parse(event.payload);
-      if (!value || typeof value !== "object") return;
+      if (!value || typeof value !== "object" || !("epochMs" in value)) return;
+      const { epochMs, ...fields } = value;
+      if (typeof epochMs !== "number" || !Number.isFinite(epochMs)) return;
+      const delta = epochMs - wall, received = elapsed();
+      if (delta < -10 || delta > received + 100) return;
       if ("kind" in value && value.kind === "LOADING_STATE") {
         if ("overlay" in value && typeof value.overlay === "boolean" && "match" in value && typeof value.match === "boolean") {
-          barrier.domState(value.overlay, value.match);
+          barrier.domState(value.overlay, value.match, timestampMs(Math.max(0, Math.min(delta, received))));
         }
         return;
       }
-      if (!("epochMs" in value)) return;
       if (events.length >= 2048) {
         degrade("CAPTURE_PROBE_OVERFLOW", "The browser observation event limit was reached.");
         return;
       }
-      const { epochMs, ...fields } = value;
-      if (typeof epochMs !== "number" || !Number.isFinite(epochMs)) return;
-      const delta = epochMs - wall;
-      if (delta < -10 || delta > elapsed() + 100) return;
       const result = captureEventSchema.safeParse({ ...fields, timestampMs: Math.max(0, delta) });
       if (!result.success) { degrade("CAPTURE_FAILED", "Discarded invalid browser timing evidence."); return; }
       const parsed = result.data;
@@ -160,7 +159,7 @@ async function observe(
     notify({ action: "drain" });
     const sealedGeneration = documentGeneration;
     const cutoff = timestampMs(Math.min(elapsed(), barrier.limitMs));
-    await frames.stop();
+    await frames.stop(cutoff);
     try {
       await session.send("Page.stopScreencast", {}, { signal, timeout: 250 });
     } catch (error) {
