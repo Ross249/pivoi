@@ -4,12 +4,12 @@ peek 是網站冷啟動的視覺注意力審計 CLI。它用 Chromium 拍下首�
 
 ## Install a release tarball
 
-Version tags matching `package.json` publish the verified tarball and its SHA-256 checksum to [GitHub Releases](https://github.com/Ross249/lighthouse/releases). The public npm package named `peek` belongs to a different project. Once `v0.2.0` is released, run these commands in an empty directory with Node.js 24 or later (`ONNXRUNTIME_NODE_INSTALL=skip` skips the unused Linux CUDA download; the CPU provider is already bundled):
+Version tags matching `package.json` publish the verified tarball and its SHA-256 checksum to [GitHub Releases](https://github.com/Ross249/lighthouse/releases). The public npm package named `peek` belongs to a different project. Run these commands in an empty directory with Node.js 24 or later (`ONNXRUNTIME_NODE_INSTALL=skip` skips the unused Linux CUDA download; the CPU provider is already bundled):
 
 ```sh
-gh release download v0.2.0 --repo Ross249/lighthouse --pattern 'peek-0.2.0.tgz*'
-shasum -a 256 -c peek-0.2.0.tgz.sha256 # Linux: sha256sum -c peek-0.2.0.tgz.sha256
-ONNXRUNTIME_NODE_INSTALL=skip npm install ./peek-0.2.0.tgz
+gh release download v0.2.1 --repo Ross249/lighthouse --pattern 'peek-0.2.1.tgz*'
+shasum -a 256 -c peek-0.2.1.tgz.sha256 # Linux: sha256sum -c peek-0.2.1.tgz.sha256
+ONNXRUNTIME_NODE_INSTALL=skip npm install ./peek-0.2.1.tgz
 npx playwright-core install chromium
 npx peek run https://example.org/
 ```
