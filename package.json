@@ -18,12 +18,7 @@
     "verification/cassettes/*.json",
     "verification/cassettes/captures/58fb1423229216b818307f488df47324f758433f740402efd1270254bd90d3a2.json",
     "dist/review-client.js",
-    "verification/golden-eval/dataset.jsonl",
-    "verification/golden-eval/review.template.html",
-    "verification/golden-eval/images/*.webp",
-    "verification/golden-eval/dom/*.json",
-    "verification/golden-eval/sampling.json",
-    "verification/golden-eval/source-matrix.json"
+    "dist/review-corpus"
   ],
   "scripts": {
     "build": "node tooling/build.mjs",

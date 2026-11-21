@@ -54,11 +54,25 @@ jobs:
           mkdir consumer
           cd consumer
           npm install --prefix . --omit=dev --no-audit --no-fund ../packed/*.tgz
+          test "$(./node_modules/.bin/peek --version)" = "$(jq -r .version "$GITHUB_WORKSPACE/package.json")"
           cmp "$GITHUB_WORKSPACE/verification/fixtures-server/fixture.ttf" node_modules/peek/dist/fixture.ttf
           test -s node_modules/peek/dist/review-client.js
           for file in "$GITHUB_WORKSPACE"/verification/cassettes/*.json; do
             cmp "$file" "node_modules/peek/verification/cassettes/${file##*/}"
           done
+          for file in "$GITHUB_WORKSPACE"/verification/cassettes/captures/*.json; do
+            cmp "$file" "node_modules/peek/verification/cassettes/captures/${file##*/}"
+          done
+          ./node_modules/.bin/peek review --bundle --no-open --out "$RUNNER_TEMP/review.html"
+          node -e '
+            const html = require("node:fs").readFileSync(process.argv[1], "utf8");
+            const match = html.match(/<script type="application\/json" id="corpus">([\s\S]*?)<\/script>/u);
+            if (!match) throw Error("Missing corpus payload in review bundle.");
+            const { samples } = JSON.parse(match[1]);
+            if (samples.length < 36 || !samples.every(s => s.before.image.startsWith("data:image/webp;base64,") && s.after.image.startsWith("data:image/webp;base64,"))) {
+              throw Error("Incomplete bundled review corpus.");
+            }
+          ' "$RUNNER_TEMP/review.html"
           ./node_modules/.bin/playwright-core install --with-deps chromium
           ./node_modules/.bin/peek self-verify --suite fast --out "$RUNNER_TEMP/installed-cli"
           jq -e '.passed == true and .scope == "installed-cli" and .suite == "fast"' \

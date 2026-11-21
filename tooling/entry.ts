@@ -71,7 +71,10 @@ process.exitCode = await main(process.argv.slice(2), {
     return code === 0 ? success(true) : failure("REPORT_WRITE_FAILED", `Could not open ${resolve(path, "report.html")}.`);
   },
   async review(options) {
-    const assets=resolve(root,"verification/golden-eval"), folder=options.corpus?resolve(options.corpus):assets, client=resolve(root,"dist/review-client.js");
+    const sourceCorpus = resolve(root, "verification/golden-eval");
+    const assets = existsSync(resolve(sourceCorpus, "dataset.jsonl")) ? sourceCorpus : resolve(root, "dist/review-corpus");
+    const folder = options.corpus ? resolve(options.corpus) : assets;
+    const client = resolve(root, "dist/review-client.js");
     const executable=process.platform==="darwin"?"open":process.platform==="win32"?"explorer.exe":"xdg-open";
     if(options.bundle){
       const file=await writeBundle(folder,client,options.out??"review.html",assets,options.annotations);
