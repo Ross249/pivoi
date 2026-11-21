@@ -31,6 +31,8 @@ export function waitForFrameAck(session: CDPSession, id: Count, signal: AbortSig
 export function waitForCdpQuietWindow(clock: Clock, quietMs: TimestampMs, signal: AbortSignal): {
   settled: Promise<boolean>;
   activity(): void;
+  hold(held: boolean): void;
+  resetRequests(): void;
   navigationCommitted(): void;
   requestStarted(id: string, critical?: boolean): void;
   requestFinished(id: string): void;
@@ -38,6 +40,7 @@ export function waitForCdpQuietWindow(clock: Clock, quietMs: TimestampMs, signal
   const criticalInflight = new Set<string>();
   const backgroundInflight = new Set<string>();
   let committed = false;
+  let held = false;
   let finished = false;
   let lastActivityAt = clock.now();
   let cancel: (() => void) | undefined;
@@ -53,7 +56,7 @@ export function waitForCdpQuietWindow(clock: Clock, quietMs: TimestampMs, signal
   function schedule(): void {
     cancel?.();
     cancel = undefined;
-    if (finished || signal.aborted || !committed || criticalInflight.size > 0) return;
+    if (finished || signal.aborted || held || !committed || criticalInflight.size > 0) return;
     const windowMs = backgroundInflight.size > 0 ? quietMs * 2 : quietMs;
     const remaining = Math.max(0, windowMs - (clock.now() - lastActivityAt));
     cancel = clock.after(timestampMs(remaining), () => finish(true));
@@ -67,12 +70,16 @@ export function waitForCdpQuietWindow(clock: Clock, quietMs: TimestampMs, signal
   return {
     settled,
     activity,
+    hold(value) { if (value !== held) { held = value; schedule(); } },
+    resetRequests() { criticalInflight.clear(); backgroundInflight.clear(); activity(); },
     navigationCommitted() { committed = true; activity(); },
     requestStarted(id, critical = true) {
       if (critical) {
+        backgroundInflight.delete(id);
         criticalInflight.add(id);
         activity();
       } else {
+        criticalInflight.delete(id);
         backgroundInflight.add(id);
         schedule();
       }

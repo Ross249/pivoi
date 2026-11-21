@@ -40,6 +40,7 @@ export class Screencast {
     private readonly notify: (notification: CaptureNotification) => void,
     private readonly degrade: (code: AuditError["code"], message: string) => void,
     private readonly activity: () => void,
+    private readonly limitMs?: () => TimestampMs,
   ) {}
 
   elapsed(): TimestampMs {
@@ -159,6 +160,7 @@ export class Screencast {
 
   #commit(sample: Sample, dom: DomSnapshot | null, domSkewMs: TimestampMs | undefined): void {
     if (this.signal.aborted || this.#generation !== sample.generation
+      || this.limitMs && sample.timestamp > this.limitMs()
       || sample.timestamp <= (this.frames.at(-1)?.timestampMs ?? -1)) return;
     if (this.frames.length >= maxKeyframes) this.#retire(sample.timestamp);
     const frame: CapturedFrame = {

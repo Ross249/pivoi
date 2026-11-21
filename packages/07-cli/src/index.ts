@@ -1,4 +1,4 @@
-import { errorMessage, timestampMs, type Result, type TimeSeriesMetrics } from "@peek/contracts";
+import { captureLimitMs, errorMessage, timestampMs, type Result, type TimeSeriesMetrics } from "@peek/contracts";
 import { runAudit } from "@peek/orchestrator";
 import { readReport, writeFailure, writeReport } from "@peek/reporter";
 import { parseArguments, type RunOptions } from "./args.ts";
@@ -38,7 +38,11 @@ Run options
   --record                   Save capture and validated live Jev responses
   --recapture                In replay mode, fetch the site (Jev still replays)
   --quiet-window MS          Activity-free window (default 1150)
-  --timeout MS               Capture deadline, 500–120000 (default 8000, 12000 on 4g)
+  --timeout MS               Hard capture limit, 500–120000 (default 8000, 12000 on 4g;
+                             active loaders/scene downloads can extend the default to 60000)
+  --wait-hidden SELECTOR     Observe a visible loader until it disappears
+  --wait-for SELECTOR        Observe until a matching element becomes visible
+                             After readiness, capture 3s of scene activity within the limit
   --out DIRECTORY            Report output directory
   --open | --no-open         Open the HTML report (default on interactive terminals)
   --max-pcls N --max-ttfa MS --max-hijacks N --max-churn N
@@ -78,7 +82,7 @@ export async function main(argv: readonly string[], env: Environment): Promise<E
     if (command.kind !== "run") throw Error("Unrecognized command.");
     const { options } = command;
     const directory = options.directory ?? env.directory();
-    const audit = await runAudit(env.ports(options), options.capture, options.mode, timestampMs(options.capture.timeoutMs + (options.saliency === "heuristic" ? 15_000 : 65_000)));
+    const audit = await runAudit(env.ports(options), options.capture, options.mode, timestampMs(captureLimitMs(options.capture) + (options.saliency === "heuristic" ? 15_000 : 65_000)));
     if (!audit.report.ok) {
       const diagnostic = await writeFailure(directory, audit.report.error, audit.trace);
       if (!diagnostic.ok) env.stderr(`${diagnostic.error.code} ${diagnostic.error.message}\n`);

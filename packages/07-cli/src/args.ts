@@ -24,7 +24,7 @@ export type Command =
   | { kind: "self-verify"; suite: "fast" | "full"; directory: string | undefined };
 
 const values = new Set(["viewport", "throttle", "jev-mode", "out", "cassettes", "saliency", "model", "timeout",
-  "quiet-window", "max-pcls", "max-ttfa", "max-hijacks", "max-churn", "suite", "port", "corpus", "annotations"]);
+  "quiet-window", "wait-hidden", "wait-for", "max-pcls", "max-ttfa", "max-hijacks", "max-churn", "suite", "port", "corpus", "annotations"]);
 const booleans = new Set(["offline-jev", "record", "recapture", "open", "no-open", "bundle"]);
 
 function number(value: string | undefined, fallback?: number): number | undefined {
@@ -98,12 +98,16 @@ export function parseArguments(argv: readonly string[]): Command {
   if (maxHijacks !== undefined && !Number.isSafeInteger(maxHijacks)) throw Error("--max-hijacks requires an integer.");
   const throttle = flags.get("throttle") ?? "none";
   const timeoutMs = number(flags.get("timeout")) ?? (throttle === "4g" ? 12000 : 8000);
+  const hidden = flags.get("wait-hidden"), visible = flags.get("wait-for");
+  if (hidden && visible) throw Error("Choose one readiness signal: --wait-hidden or --wait-for.");
   return {
     kind: "run",
     options: {
       capture: captureOptionsSchema.parse({
         url, viewport: { width: Number(dimensions[1]), height: Number(dimensions[2]) },
         throttle, quietMs: number(flags.get("quiet-window"), Math.min(1150, timeoutMs)), timeoutMs,
+        ...(!flags.has("timeout") ? { adaptiveTimeout: true } : {}),
+        ...(hidden || visible ? { wait: { state: hidden ? "hidden" : "visible", selector: hidden ?? visible } } : {}),
       }),
       mode, saliency, model: flags.get("model"), directory: flags.get("out"), cassettes: flags.get("cassettes"),
       record: flags.has("record"), recapture: flags.has("recapture"),

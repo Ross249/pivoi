@@ -1,6 +1,6 @@
 import * as z from "zod";
 import { auditErrorSchema } from "./errors.ts";
-import { captureEventSchema, domSnapshotSchema } from "./capture.ts";
+import { captureEndSchema, captureEventSchema, domSnapshotSchema } from "./capture.ts";
 import {
   changeMapSchema,
   countSchema,
@@ -194,7 +194,8 @@ export const auditReportSchema = z
     viewport: viewportSchema,
     durationMs: timestampMsSchema,
     ttiMs: timestampMsSchema,
-    captureEnd: z.enum(["QUIET", "HARD_TIMEOUT"]),
+    captureEnd: captureEndSchema,
+    readyAtMs: timestampMsSchema.optional(),
     mode: arbiterModeSchema,
     saliencyModel: z.enum(["sum", "umsi", "heuristic"]),
     modelId: z.string().min(1),

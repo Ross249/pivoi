@@ -42,6 +42,10 @@ node peek.mjs self-verify --suite fast
 
 `--max-ttfa` 的單位為毫秒。`--max-pcls`、`--max-hijacks`、`--max-churn` 可獨立使用。`peek --help` 列出所有參數。
 
+一般頁面仍按 quiet window 收尾，預設上限 8 秒（4G 為 12 秒）。若可見的 loading／preloader／splash 或帶有 `aria-busy="true"`、`role="progressbar"` 的元素覆蓋至少 90% 的視窗寬高，或同源 Fetch／XHR 正在下載場景資產，採集會等到遮罩消失、資產請求結束，再觀察 3 秒。動畫和一般背景請求不會重設這段視窗；必要時自動延長，上限是從冷啟動算起的 60 秒。
+
+`--wait-hidden '.loading-screen'` 要求至少看見一次匹配元素，再等到所有匹配都隱藏或移除；`--wait-for '#hud'` 則等到任一匹配可見。手動條件優先於自動就緒判斷。`--timeout 20000` 之類的明確上限（500–120000 ms）也適用於最後的 3 秒。`readyAtMs` 是觀察到就緒的冷啟動時間；報告以 `READY_WINDOW`、`QUIET` 或 `HARD_TIMEOUT` 區分收尾原因。
+
 ## 視覺模型與離線模式
 
 本機預設尋找 SUM 的 ONNX 圖，以 256 × 256 RGB 影像及 UI condition 3 推論。從原始碼可用 Python 3.11 匯出固定版本的上游權重，並比對 PyTorch 與 ONNX 的數值輸出。macOS 可透過 `PEEK_PYTHON` 選擇原生架構的 Python。
@@ -72,6 +76,8 @@ node peek.mjs run https://example.org/ --jev-mode replay --cassettes ./recording
 `--record` 也會把截圖、對齊的 DOM 和採集事件保存在錄製目錄的 `captures/`（未指定 `--cassettes` 時用 `artifacts/cassettes/`）。同一採集設定保留最近一次採集；想保留獨立跑次請分開目錄。這些是本機證據，不應公開含敏感內容的錄製目錄。`replay` 預設不開 Chromium，也不呼叫 Jev；以相同 URL、viewport、throttle、quiet window、timeout 與顯著性模型重播。若找不到採集或相同狀態／schema／模型 ID 的 Jev 錄製（例如 live 曾降級），會以退出碼 1 失敗，不會改連網路。
 
 若只有 Jev 錄製檔，可用 `--jev-mode replay --recapture` 重新連網站採集，但仍不呼叫 Jev。頁面或載入序列改變可能造成 Jev cassette miss。
+
+回放也須使用相同的自動／固定 deadline 及等待選擇器。回放舊版錄製時，請明確傳入當時的 `--timeout`（通常是 `8000` 或 `12000`）及 `--viewport`。
 
 ## 指標與報告
 

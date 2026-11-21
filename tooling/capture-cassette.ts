@@ -7,6 +7,8 @@ function location(directory: string, options: CaptureOptions) {
   const key = createHash("sha256").update(JSON.stringify([
     "peek-capture/1", new URL(options.url).href, options.viewport.width, options.viewport.height,
     options.throttle, options.quietMs, options.timeoutMs,
+    ...(options.adaptiveTimeout ? ["adaptive-60s"] : []),
+    ...(options.wait ? [options.wait.state, options.wait.selector] : []),
   ])).digest("hex");
   const folder = join(directory, "captures");
   return { key, folder, path: join(folder, `${key}.json`) };

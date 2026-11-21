@@ -22,6 +22,7 @@ test("CLI-1 parseArguments handles valid commands and rejects conflicting or mal
   const replay = parseArguments(["run", "https://example.test/", "--jev-mode", "replay", "--recapture"]);
   assert.ok(replay.kind === "run" && replay.options.recapture);
   assert.equal(replay.options.capture.timeoutMs, 8000);
+  assert.equal(replay.options.capture.adaptiveTimeout, true);
 
   const shorthand = parseArguments(["https://example.test/", "--viewport=1280x720", "--throttle", "4g",
     "--offline-jev", "--saliency", "heuristic", "--no-open", "--max-pcls", "0.08", "--max-hijacks", "0"]);
@@ -37,6 +38,10 @@ test("CLI-1 parseArguments handles valid commands and rejects conflicting or mal
   }
   const explicitTimeout = parseArguments(["run", "https://example.test/", "--throttle", "4g", "--timeout", "5000"]);
   assert.ok(explicitTimeout.kind === "run" && explicitTimeout.options.capture.timeoutMs === 5000);
+  assert.ok(!explicitTimeout.options.capture.adaptiveTimeout);
+  const manual = parseArguments(["run", "https://example.test/", "--wait-hidden", ".spinner"]);
+  assert.ok(manual.kind === "run");
+  assert.deepEqual(manual.options.capture.wait, { state: "hidden", selector: ".spinner" });
   for (const ms of [500, 120_000]) {
     const run = parseArguments(["run", "https://example.test/", "--timeout", String(ms)]);
     assert.ok(run.kind === "run" && run.options.capture.timeoutMs === ms);
@@ -46,6 +51,7 @@ test("CLI-1 parseArguments handles valid commands and rejects conflicting or mal
     ["unknown"],
     ["run"],
     ["run", "https://example.test/", "--viewport", "bad"],
+    ["run", "https://example.test/", "--wait-hidden", ".spinner", "--wait-for", "#hud"],
     ["run", "https://example.test/", "--offline-jev", "--jev-mode", "live"],
     ["run", "https://example.test/", "--open", "--no-open"],
     ["run", "https://example.test/", "--record"],
