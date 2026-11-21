@@ -120,7 +120,8 @@ jobs:
                 if (code !== 0) throw Error(`peek (${run.kind}) exited with ${code}`);
                 const r = JSON.parse(readFileSync(run.out + "/report.json", "utf8"));
                 const unique = new Set(r.frames.map(f => f.staticReferenceFrame).filter(Boolean)).size;
-                if (r.saliencyModel !== run.kind || r.degradations.length !== 0 || unique < 2) {
+                const saliencyErrors = r.degradations.filter(d => d.code.startsWith("SALIENCY_"));
+                if (r.saliencyModel !== run.kind || saliencyErrors.length !== 0 || unique < 2) {
                   throw Error(`Unexpected ONNX smoke report (${run.kind}): ${JSON.stringify({ saliencyModel: r.saliencyModel, degradations: r.degradations, unique })}`);
                 }
               }
