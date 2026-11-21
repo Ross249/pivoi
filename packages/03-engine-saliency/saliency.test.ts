@@ -66,6 +66,16 @@ test("SAL-1 missing or corrupt ONNX graphs degrade gracefully to heuristic and r
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
+  const mismatch = await createSaliencyEngine({
+    kind: "sum",
+    path: resolve(import.meta.dirname, "../../verification/fixtures-server/saliency-image-probe.onnx"),
+  }).analyze(bundle, new AbortController().signal);
+  assert.equal(mismatch.ok, true);
+  if (mismatch.ok) {
+    assert.equal(mismatch.value.model, "heuristic");
+    assert.ok(mismatch.value.degradations.some(error =>
+      error.code === "SALIENCY_MODEL_UNAVAILABLE" && error.message.includes("UI condition 3")));
+  }
   const aborted = new AbortController();
   aborted.abort("deadline");
   const cancelled = await createSaliencyEngine({ kind: "heuristic", path: undefined }).analyze(bundle, aborted.signal);
@@ -112,7 +122,7 @@ test("SAL-2 detects Lab color and vertical spacing section discontinuities witho
   assert.ok(spacingAnomaly && spacingAnomaly.magnitude >= 35, "Expected section gap std-dev >= 35px spacing discontinuity.");
 });
 
-async function checkSumInference(modelPath: string) {
+async function checkOnnxInference(kind: "sum" | "umsi", modelPath: string) {
   const heroPng = await pngFromSvg('<svg width="360" height="240" xmlns="http://www.w3.org/2000/svg"><rect width="360" height="240" fill="#f5f6fa"/><rect x="30" y="50" width="220" height="44" fill="#15152a"/><rect x="30" y="115" width="110" height="36" fill="#06796a"/></svg>');
   const subtlePng = await pngFromSvg('<svg width="360" height="240" xmlns="http://www.w3.org/2000/svg"><rect width="360" height="240" fill="#f5f6fa"/><rect x="30" y="50" width="220" height="44" fill="#15152a"/><rect x="30" y="115" width="110" height="36" fill="#06796a"/><rect x="316" y="16" width="24" height="24" fill="#b8b8c4"/></svg>');
   const promoPng = await pngFromSvg('<svg width="360" height="240" xmlns="http://www.w3.org/2000/svg"><rect width="360" height="240" fill="#f5f6fa"/><rect x="0" y="0" width="360" height="60" fill="#b50020"/><rect x="30" y="110" width="220" height="44" fill="#15152a"/></svg>');
@@ -142,25 +152,25 @@ async function checkSumInference(modelPath: string) {
     endedBy: "QUIET",
     degradations: [],
   });
-  const engine = createSaliencyEngine({ kind: "sum", path: modelPath });
+  const engine = createSaliencyEngine({ kind, path: modelPath });
   const result = await engine.analyze(bundle, new AbortController().signal);
   const single = await engine.analyze(singleBundle, new AbortController().signal);
   assert.ok(result.ok && single.ok);
   for (const analysis of [result.value, single.value]) {
     assert.deepEqual(analysis.degradations, []);
-    assert.equal(analysis.model, "sum");
+    assert.equal(analysis.model, kind);
   }
   const [f1, f2, f3, f4, f5] = result.value.frames;
   assert.ok(f1 && f2 && f3 && f4 && f5);
   assert.equal(f1.staticReferenceFrame, 1);
-  assert.equal(f2.staticReferenceFrame, 1, "Unchanged static frame must reuse the cached SUM reference frame.");
-  assert.equal(f3.staticReferenceFrame, 1, "Subtle <1.2% peripheral change must reuse the cached SUM reference frame.");
+  assert.equal(f2.staticReferenceFrame, 1, "Unchanged static frame must reuse the reference frame.");
+  assert.equal(f3.staticReferenceFrame, 1, "Subtle <1.2% peripheral change must reuse the reference frame.");
   assert.equal(f4.staticReferenceFrame, 1);
   assert.deepEqual(f4.map, f1.map, "Once motion settles, the subtly changed image must use the original static map.");
-  assert.equal(f5.staticReferenceFrame, 5, "Visually changed frame must trigger fresh SUM inference.");
+  assert.equal(f5.staticReferenceFrame, 5, "Visually changed frame must trigger fresh inference.");
   const singleFirst = single.value.frames[0]!;
   for (let i = 0; i < f1.map.values.length; i++) {
-    assert.ok(Math.abs((f1.map.values[i] ?? 0) - (singleFirst.map.values[i] ?? 0)) < 1e-6, "Parallel SUM must match single-frame inference.");
+    assert.ok(Math.abs((f1.map.values[i] ?? 0) - (singleFirst.map.values[i] ?? 0)) < 1e-6, "Batch and single-frame inference must agree.");
   }
   for (const frame of result.value.frames) {
     const sum = frame.map.values.reduce((acc, v) => acc + v, 0);
@@ -170,22 +180,27 @@ async function checkSumInference(modelPath: string) {
   return f1.map;
 }
 
-test("SAL-3 real ONNX inference preprocesses RGB, feeds UI condition 3 and reuses static maps", async () => {
-  const map = await checkSumInference(resolve(import.meta.dirname, "../../verification/fixtures-server/saliency-probe.onnx"));
+async function checkProbe(kind: "sum" | "umsi", filename: string) {
+  const map = await checkOnnxInference(kind, resolve(import.meta.dirname, "../../verification/fixtures-server", filename));
   const at = (x: number, y: number) =>
     map.values[Math.floor(y / viewport.height * map.rows) * map.columns + Math.floor(x / viewport.width * map.columns)]!;
-  // The probe returns R + 2G + 3B (ImageNet-normalized) + 12 for UI condition 3.
+  // Both probes return R + 2G + 3B (ImageNet-normalized) + 12; SUM needs UI condition 3 for that bias.
   // Interior color ratios survive both map normalizations and are independent of resize edges.
   const background = at(335, 215); // #f5f6fa
   assert.ok(Math.abs(at(95, 75) / background - 0.14035668) < 1e-5, "Expected #15152a / background saliency.");
   assert.ok(Math.abs(at(85, 135) / background - 0.39117008) < 1e-5, "Expected #06796a / background saliency.");
-});
+}
+
+test("SAL-3 real ONNX inference preprocesses RGB, feeds UI condition 3 and reuses static maps",
+  () => checkProbe("sum", "saliency-probe.onnx"));
+test("SAL-5 UMSI runs an image-only ONNX graph and reuses static maps",
+  () => checkProbe("umsi", "saliency-image-probe.onnx"));
 
 const cachedSum = resolve(".cache/peek-models/sum-ui.onnx");
 test("cached SUM checkpoint also satisfies the keyframe contract", {
   skip: existsSync(cachedSum) ? false : "Optional checkpoint from pnpm setup:sum",
 }, async () => {
-  await checkSumInference(cachedSum);
+  await checkOnnxInference("sum", cachedSum);
 });
 
 test("SAL-4 persistent unchanged section discontinuities are reported once instead of duplicated on every frame", async () => {
