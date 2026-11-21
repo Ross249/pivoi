@@ -77,6 +77,38 @@ jobs:
           ./node_modules/.bin/peek self-verify --suite fast --out "$RUNNER_TEMP/installed-cli"
           jq -e '.passed == true and .scope == "installed-cli" and .suite == "fast"' \
             "$RUNNER_TEMP/installed-cli/verification-manifest.json"
+          node --input-type=module -e '
+            import { spawn } from "node:child_process";
+            import { readFileSync } from "node:fs";
+            import { createServer } from "node:http";
+            const server = createServer((_req, res) => {
+              res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", Connection: "close" });
+              res.end("<!doctype html><html><body style=\"margin:0;background:#f5f6fa\"><main style=\"padding:48px\"><h1 id=\"hero\">Hero</h1><button id=\"cta\">Start</button></main><script>setTimeout(()=>{const d=document.createElement(\"div\");d.id=\"banner\";d.style.cssText=\"position:fixed;inset:0 0 auto 0;height:140px;background:#b50020;color:#fff;font:700 28px sans-serif;padding:32px\";d.textContent=\"Promo\";document.body.append(d);},350);</script></body></html>");
+            });
+            await new Promise(ok => server.listen(0, "127.0.0.1", ok));
+            try {
+              const { port } = server.address();
+              const out = process.env.RUNNER_TEMP + "/onnx-smoke";
+              const code = await new Promise((resolve, reject) => {
+                const child = spawn("./node_modules/.bin/peek", [
+                  "run", `http://127.0.0.1:${port}/`, "--viewport", "640x480",
+                  "--saliency", "sum", "--model", process.env.GITHUB_WORKSPACE + "/verification/fixtures-server/saliency-probe.onnx",
+                  "--jev-mode", "offline", "--no-open", "--out", out,
+                ], { stdio: "inherit" });
+                child.once("error", reject);
+                child.once("close", resolve);
+              });
+              if (code !== 0) throw Error(`peek exited with ${code}`);
+              const r = JSON.parse(readFileSync(out + "/report.json", "utf8"));
+              const unique = new Set(r.frames.map(f => f.staticReferenceFrame).filter(Boolean)).size;
+              if (r.saliencyModel !== "sum" || r.degradations.length !== 0 || unique < 2) {
+                throw Error(`Unexpected ONNX smoke report: ${JSON.stringify({ saliencyModel: r.saliencyModel, degradations: r.degradations, unique })}`);
+              }
+            } finally {
+              server.closeAllConnections();
+              await new Promise(ok => server.close(ok));
+            }
+          '
       - uses: actions/upload-artifact@v4
         if: always()
         with:
