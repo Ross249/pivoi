@@ -112,12 +112,7 @@ test("SAL-2 detects Lab color and vertical spacing section discontinuities witho
   assert.ok(spacingAnomaly && spacingAnomaly.magnitude >= 35, "Expected section gap std-dev >= 35px spacing discontinuity.");
 });
 
-test("SAL-3 SUM ONNX produces normalized simplex maps, parallelizes keyframes, and reuses staticReferenceFrame across subtle changes", async context => {
-  const modelPath = resolve(".cache/peek-models/sum-ui.onnx");
-  if (!existsSync(modelPath)) {
-    context.skip("Cached SUM ONNX model not present in .cache/peek-models/sum-ui.onnx");
-    return;
-  }
+async function checkSumInference(modelPath: string) {
   const heroPng = await pngFromSvg('<svg width="360" height="240" xmlns="http://www.w3.org/2000/svg"><rect width="360" height="240" fill="#f5f6fa"/><rect x="30" y="50" width="220" height="44" fill="#15152a"/><rect x="30" y="115" width="110" height="36" fill="#06796a"/></svg>');
   const subtlePng = await pngFromSvg('<svg width="360" height="240" xmlns="http://www.w3.org/2000/svg"><rect width="360" height="240" fill="#f5f6fa"/><rect x="30" y="50" width="220" height="44" fill="#15152a"/><rect x="30" y="115" width="110" height="36" fill="#06796a"/><rect x="316" y="16" width="24" height="24" fill="#b8b8c4"/></svg>');
   const promoPng = await pngFromSvg('<svg width="360" height="240" xmlns="http://www.w3.org/2000/svg"><rect width="360" height="240" fill="#f5f6fa"/><rect x="0" y="0" width="360" height="60" fill="#b50020"/><rect x="30" y="110" width="220" height="44" fill="#15152a"/></svg>');
@@ -128,7 +123,8 @@ test("SAL-3 SUM ONNX produces normalized simplex maps, parallelizes keyframes, a
       { id: 1, timestampMs: 100, png: heroPng, dom: null, staleDom: true },
       { id: 2, timestampMs: 200, png: heroPng, dom: null, staleDom: true },
       { id: 3, timestampMs: 250, png: subtlePng, dom: null, staleDom: true },
-      { id: 4, timestampMs: 300, png: promoPng, dom: null, staleDom: true },
+      { id: 4, timestampMs: 275, png: subtlePng, dom: null, staleDom: true },
+      { id: 5, timestampMs: 300, png: promoPng, dom: null, staleDom: true },
     ],
     events: [],
     ttiMs: 300,
@@ -149,26 +145,47 @@ test("SAL-3 SUM ONNX produces normalized simplex maps, parallelizes keyframes, a
   const engine = createSaliencyEngine({ kind: "sum", path: modelPath });
   const result = await engine.analyze(bundle, new AbortController().signal);
   const single = await engine.analyze(singleBundle, new AbortController().signal);
-  assert.equal(result.ok, true);
-  assert.equal(single.ok, true);
-  if (!result.ok || !single.ok) return;
-  assert.equal(result.value.model, "sum");
-  assert.deepEqual(result.value.degradations, []);
-  const [f1, f2, f3, f4] = result.value.frames;
-  assert.ok(f1 && f2 && f3 && f4);
+  assert.ok(result.ok && single.ok);
+  for (const analysis of [result.value, single.value]) {
+    assert.deepEqual(analysis.degradations, []);
+    assert.equal(analysis.model, "sum");
+  }
+  const [f1, f2, f3, f4, f5] = result.value.frames;
+  assert.ok(f1 && f2 && f3 && f4 && f5);
   assert.equal(f1.staticReferenceFrame, 1);
   assert.equal(f2.staticReferenceFrame, 1, "Unchanged static frame must reuse the cached SUM reference frame.");
   assert.equal(f3.staticReferenceFrame, 1, "Subtle <1.2% peripheral change must reuse the cached SUM reference frame.");
-  assert.equal(f4.staticReferenceFrame, 4, "Visually changed frame must trigger fresh SUM inference.");
+  assert.equal(f4.staticReferenceFrame, 1);
+  assert.deepEqual(f4.map, f1.map, "Once motion settles, the subtly changed image must use the original static map.");
+  assert.equal(f5.staticReferenceFrame, 5, "Visually changed frame must trigger fresh SUM inference.");
   const singleFirst = single.value.frames[0]!;
   for (let i = 0; i < f1.map.values.length; i++) {
     assert.ok(Math.abs((f1.map.values[i] ?? 0) - (singleFirst.map.values[i] ?? 0)) < 1e-6, "Parallel SUM must match single-frame inference.");
   }
-  for (const frame of [f1, f2, f3, f4]) {
+  for (const frame of result.value.frames) {
     const sum = frame.map.values.reduce((acc, v) => acc + v, 0);
     assert.ok(Math.abs(sum - 1) < 1e-6);
     assert.ok(frame.entropy >= 0 && Number.isFinite(frame.entropy));
   }
+  return f1.map;
+}
+
+test("SAL-3 real ONNX inference preprocesses RGB, feeds UI condition 3 and reuses static maps", async () => {
+  const map = await checkSumInference(resolve(import.meta.dirname, "../../verification/fixtures-server/saliency-probe.onnx"));
+  const at = (x: number, y: number) =>
+    map.values[Math.floor(y / viewport.height * map.rows) * map.columns + Math.floor(x / viewport.width * map.columns)]!;
+  // The probe returns R + 2G + 3B (ImageNet-normalized) + 12 for UI condition 3.
+  // Interior color ratios survive both map normalizations and are independent of resize edges.
+  const background = at(335, 215); // #f5f6fa
+  assert.ok(Math.abs(at(95, 75) / background - 0.14035668) < 1e-5, "Expected #15152a / background saliency.");
+  assert.ok(Math.abs(at(85, 135) / background - 0.39117008) < 1e-5, "Expected #06796a / background saliency.");
+});
+
+const cachedSum = resolve(".cache/peek-models/sum-ui.onnx");
+test("cached SUM checkpoint also satisfies the keyframe contract", {
+  skip: existsSync(cachedSum) ? false : "Optional checkpoint from pnpm setup:sum",
+}, async () => {
+  await checkSumInference(cachedSum);
 });
 
 test("SAL-4 persistent unchanged section discontinuities are reported once instead of duplicated on every frame", async () => {
