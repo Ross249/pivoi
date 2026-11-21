@@ -22,7 +22,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           archive="peek-${GITHUB_REF_NAME#v}.tgz"
+          if [ ! -f "$archive" ]; then
+            echo "Expected $archive for tag $GITHUB_REF_NAME; found: $(ls -1 *.tgz 2>/dev/null || echo none)" >&2
+            exit 1
+          fi
           tar -xOf "$archive" package/package.json |
             jq -e --arg tag "$GITHUB_REF_NAME" '("v" + .version) == $tag'
-          gh release create "$GITHUB_REF_NAME" "$archive" --repo "$GITHUB_REPOSITORY" \
+          sha256sum "$archive" > "$archive.sha256"
+          sha256sum -c "$archive.sha256"
+          gh release create "$GITHUB_REF_NAME" "$archive" "$archive.sha256" --repo "$GITHUB_REPOSITORY" \
             --verify-tag --title "$GITHUB_REF_NAME" --generate-notes
