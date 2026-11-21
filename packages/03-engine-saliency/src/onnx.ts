@@ -169,9 +169,8 @@ export async function loadStaticModel(path: string, kind: ModelKind): Promise<St
     }
     const condition = session.inputMetadata.find(input => input.isTensor && input.type === "float32"
       && input.shape.length === 2 && input.shape[1] === 4);
-    if (session.inputMetadata.length !== (condition ? 2 : 1) || kind === "sum" && !condition) {
-      throw Error("SUM needs a float32 [1,4] input for UI condition 3.");
-    }
+    if (kind === "sum" && !condition) throw Error("SUM needs a float32 [1,4] input for UI condition 3.");
+    if (session.inputMetadata.length !== (condition ? 2 : 1)) throw Error("ONNX graph has unsupported extra inputs.");
     const outputName = session.outputNames[0];
     if (!outputName || session.outputNames.length !== 1) throw Error("ONNX graph must expose one saliency map.");
     const imageName = image.name;

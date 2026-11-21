@@ -93,21 +93,36 @@ jobs:
             await new Promise(ok => server.listen(0, "127.0.0.1", ok));
             try {
               const { port } = server.address();
-              const out = process.env.RUNNER_TEMP + "/onnx-smoke";
-              const code = await new Promise((resolve, reject) => {
-                const child = spawn("./node_modules/.bin/peek", [
-                  "run", `http://127.0.0.1:${port}/`, "--viewport", "640x480",
-                  "--saliency", "sum", "--model", process.env.GITHUB_WORKSPACE + "/verification/fixtures-server/saliency-probe.onnx",
-                  "--jev-mode", "offline", "--no-open", "--out", out,
-                ], { stdio: "inherit" });
-                child.once("error", reject);
-                child.once("close", resolve);
-              });
-              if (code !== 0) throw Error(`peek exited with ${code}`);
-              const r = JSON.parse(readFileSync(out + "/report.json", "utf8"));
-              const unique = new Set(r.frames.map(f => f.staticReferenceFrame).filter(Boolean)).size;
-              if (r.saliencyModel !== "sum" || r.degradations.length !== 0 || unique < 2) {
-                throw Error(`Unexpected ONNX smoke report: ${JSON.stringify({ saliencyModel: r.saliencyModel, degradations: r.degradations, unique })}`);
+              const runs = [
+                {
+                  kind: "sum",
+                  out: process.env.RUNNER_TEMP + "/onnx-smoke-sum",
+                  extra: ["--model", process.env.GITHUB_WORKSPACE + "/verification/fixtures-server/saliency-probe.onnx"],
+                  env: process.env,
+                },
+                {
+                  kind: "umsi",
+                  out: process.env.RUNNER_TEMP + "/onnx-smoke-umsi",
+                  extra: [],
+                  env: { ...process.env, PEEK_UMSI_ONNX: process.env.GITHUB_WORKSPACE + "/verification/fixtures-server/saliency-image-probe.onnx" },
+                },
+              ];
+              for (const run of runs) {
+                const code = await new Promise((resolve, reject) => {
+                  const child = spawn("./node_modules/.bin/peek", [
+                    "run", `http://127.0.0.1:${port}/`, "--viewport", "640x480",
+                    "--saliency", run.kind, ...run.extra,
+                    "--jev-mode", "offline", "--no-open", "--out", run.out,
+                  ], { stdio: "inherit", env: run.env });
+                  child.once("error", reject);
+                  child.once("close", resolve);
+                });
+                if (code !== 0) throw Error(`peek (${run.kind}) exited with ${code}`);
+                const r = JSON.parse(readFileSync(run.out + "/report.json", "utf8"));
+                const unique = new Set(r.frames.map(f => f.staticReferenceFrame).filter(Boolean)).size;
+                if (r.saliencyModel !== run.kind || r.degradations.length !== 0 || unique < 2) {
+                  throw Error(`Unexpected ONNX smoke report (${run.kind}): ${JSON.stringify({ saliencyModel: r.saliencyModel, degradations: r.degradations, unique })}`);
+                }
               }
             } finally {
               server.closeAllConnections();

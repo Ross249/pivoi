@@ -66,6 +66,16 @@ test("SAL-1 missing or corrupt ONNX graphs degrade gracefully to heuristic and r
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
+  const mismatch = await createSaliencyEngine({
+    kind: "sum",
+    path: resolve(import.meta.dirname, "../../verification/fixtures-server/saliency-image-probe.onnx"),
+  }).analyze(bundle, new AbortController().signal);
+  assert.equal(mismatch.ok, true);
+  if (mismatch.ok) {
+    assert.equal(mismatch.value.model, "heuristic");
+    assert.ok(mismatch.value.degradations.some(error =>
+      error.code === "SALIENCY_MODEL_UNAVAILABLE" && error.message.includes("UI condition 3")));
+  }
   const aborted = new AbortController();
   aborted.abort("deadline");
   const cancelled = await createSaliencyEngine({ kind: "heuristic", path: undefined }).analyze(bundle, aborted.signal);
