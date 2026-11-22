@@ -12,6 +12,7 @@
   "type": "module",
   "packageManager": "bun@1.4.4",
   "engines": {
+    "bun": ">=1.4.4",
     "node": ">=24"
   },
   "bin": {
@@ -27,38 +28,38 @@
     "dist/review-corpus"
   ],
   "scripts": {
-    "build": "node tooling/build.mjs",
+    "build": "bun tooling/build.mjs",
     "prepack": "bun run build",
-    "peek": "node --import tsx tooling/entry.ts",
-    "audit": "node --import tsx tooling/entry.ts run",
-    "typecheck": "tsc --noEmit",
-    "lint": "eslint packages verification tooling",
-    "verify:static": "node tooling/static.mjs",
-    "verify:fixtures": "bun run build && node --import tsx verification/fixtures-server/verify.ts",
-    "verify:pbt": "node --import tsx --test packages/01-core-math/metrics.test.ts",
-    "verify:tla": "node tooling/formal.mjs tla",
-    "verify:lean": "node tooling/formal.mjs lean",
-    "verify:report-ui": "node --import tsx --test verification/report-ui-fuzz/report.spec.ts",
-    "verify:full": "node tooling/verify.mjs full",
-    "verify:fast": "node tooling/verify.mjs fast",
-    "verify:jev-eval": "node --env-file-if-exists=.env --import tsx verification/golden-eval/eval.ts",
+    "peek": "bun tooling/entry.ts",
+    "audit": "bun tooling/entry.ts run",
+    "typecheck": "bun --bun run tsc --noEmit",
+    "lint": "bun --bun run eslint packages verification tooling",
+    "verify:static": "bun tooling/static.mjs",
+    "verify:fixtures": "bun run build && bun verification/fixtures-server/verify.ts",
+    "verify:pbt": "bun test ./packages/01-core-math/metrics.test.ts",
+    "verify:tla": "bun tooling/formal.mjs tla",
+    "verify:lean": "bun tooling/formal.mjs lean",
+    "verify:report-ui": "bun test ./verification/report-ui-fuzz/report.spec.ts",
+    "verify:full": "bun tooling/verify.mjs full",
+    "verify:fast": "bun tooling/verify.mjs fast",
+    "verify:jev-eval": "bun verification/golden-eval/eval.ts",
     "check": "bun run verify:full",
-    "test": "node --import tsx --test packages/03-engine-saliency/saliency.test.ts packages/04-arbiter-jev/arbiter.test.ts packages/05-orchestrator/protocol.test.ts packages/06-reporter/reporter.test.ts packages/07-cli/cli.test.ts verification/fixtures-server/capture-race.test.ts",
+    "test": "bun test ./packages/03-engine-saliency/saliency.test.ts ./packages/04-arbiter-jev/arbiter.test.ts ./packages/05-orchestrator/protocol.test.ts ./packages/06-reporter/reporter.test.ts ./packages/07-cli/cli.test.ts ./verification/fixtures-server/capture-race.test.ts",
     "setup:formal": "sh tooling/setup-formal.sh",
-    "record:cassettes": "node --env-file-if-exists=.env --import tsx verification/cassettes/record.ts",
+    "record:cassettes": "bun verification/cassettes/record.ts",
     "setup:sum": "sh tooling/setup-sum.sh",
-    "verify:sum": "node tooling/verify-sum.mjs",
-    "review:golden": "node peek.mjs review",
-    "review:synthesize": "node --import tsx verification/golden-eval/synthesize.ts",
+    "verify:sum": "bun tooling/verify-sum.mjs",
+    "review:golden": "bun peek.mjs review",
+    "review:synthesize": "bun verification/golden-eval/synthesize.ts",
     "setup:hooks": "git config --local core.hooksPath .githooks",
-    "corpus:build": "node --import tsx verification/golden-eval/build-corpus.ts"
+    "corpus:build": "bun verification/golden-eval/build-corpus.ts"
   },
   "dependencies": {
     "playwright-core": "1.65.0",
     "sharp": "0.34.5"
   },
   "optionalDependencies": {
-    "onnxruntime-node": "1.23.2"
+    "onnxruntime-node": "1.24.3"
   },
   "devDependencies": {
     "@peek/contracts": "workspace:*",
@@ -75,7 +76,6 @@
     "esbuild": "^0.25.12",
     "eslint": "^9.39.4",
     "fast-check": "^4.6.0",
-    "tsx": "^4.21.0",
     "typescript": "5.9.3"
   },
   "workspaces": ["packages/*"],

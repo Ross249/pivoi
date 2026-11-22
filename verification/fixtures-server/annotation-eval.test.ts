@@ -103,8 +103,6 @@ test("AUDIT-EVAL2 CLI offline output distinguishes pending, insufficient and com
       const result = await promisify(execFile)(
         process.execPath,
         [
-          "--import",
-          "tsx",
           "verification/golden-eval/eval.ts",
           "--mode",
           "offline",
@@ -210,7 +208,7 @@ test("AUDIT-EVAL4 bundled replay checks all seven gates without contacting the p
       const destination = join(dir, status);
       const child = await promisify(execFile)(
         process.execPath,
-        ["--import", "tsx", "verification/golden-eval/eval.ts", "--mode", "replay", "--out", destination],
+        ["verification/golden-eval/eval.ts", "--mode", "replay", "--out", destination],
         { env: { ...process.env, JEV_API_KEY: "", PEEK_JEV_MAX_PAGE_TOKENS: tokenLimit, PEEK_JEV_P95_MS: undefined } },
       ).then(() => 0, (error: { code: number }) => error.code);
       const record = JSON.parse(await readFile(join(destination, "calibration.json"), "utf8"));

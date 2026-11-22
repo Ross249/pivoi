@@ -92,7 +92,7 @@ process.exitCode = await main(process.argv.slice(2), {
   async verify(suite, directory) {
     const destination = directory ? resolve(directory) : artifact("verify");
     const verifyScript = resolve(root, "tooling/verify.mjs");
-    if (existsSync(verifyScript)) return run(process.execPath, [verifyScript, suite, destination], root);
+    if (existsSync(verifyScript)) return run("bun", [verifyScript, suite, destination], root);
     const result = await verifyInstalled(destination, suite, resolve(root, "peek.mjs"));
     process.stdout.write(`${result ? "PASS" : "FAIL"} ${resolve(destination, "verification-manifest.json")}\n`);
     return result ? 0 : 1;

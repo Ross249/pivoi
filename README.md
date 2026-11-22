@@ -16,14 +16,14 @@ npx peek run https://example.org/
 
 ## 在原始碼目錄執行
 
-需要 Bun 1.4.4、Node.js 24 與 Chromium。
+需要 Bun 1.4.4 與 Chromium。在 repo 根目錄安裝一次，即可連結 `packages/*` 下的八個 workspace。
 
 ```sh
 bun install --frozen-lockfile
-bun run playwright-core install chromium
+bun --bun run playwright-core install chromium
 bun run setup:hooks
 bun run build
-node peek.mjs run https://example.org/
+bun peek.mjs run https://example.org/
 ```
 
 互動終端預設開啟報告。CI 或腳本可指定 `--no-open`。每次執行預設使用新的 `artifacts/audit/` 子目錄，`--out` 可指定尚未使用的目的地。從 npm tarball 安裝後，執行檔名稱為 `peek`。
@@ -31,9 +31,9 @@ node peek.mjs run https://example.org/
 `peek run <url>` 預設依序審計 Desktop（1440×900）與 Mobile（Pixel 7 Chromium 模擬，412×839，手機 UA、DPR 與觸控）。兩次冷啟動使用獨立瀏覽器，等待條件和指標預算逐裝置套用。只需一份時可指定 `--device desktop` 或 `--device mobile`。單傳 `--viewport` 沿用舊版的單一桌面 viewport；搭配 `--device both` 時只改桌面尺寸。
 
 ```sh
-node peek.mjs run https://example.org/ --viewport 1440x900 --throttle 4g --max-pcls 0.08 --out ./audit-4g
-node peek.mjs diff ./audit-baseline/report.json ./audit-4g/report.json
-node peek.mjs self-verify --suite fast
+bun peek.mjs run https://example.org/ --viewport 1440x900 --throttle 4g --max-pcls 0.08 --out ./audit-4g
+bun peek.mjs diff ./audit-baseline/report.json ./audit-4g/report.json
+bun peek.mjs self-verify --suite fast
 ```
 
 | 退出碼 | 意義 |
@@ -59,7 +59,7 @@ CLI 在 stderr 顯示目前等待原因、場景下載數、經過秒數／上�
 ```sh
 bun run setup:sum
 bun run verify:sum
-node peek.mjs run https://example.org/ --saliency sum
+bun peek.mjs run https://example.org/ --saliency sum
 ```
 
 SUM 模型位於 `.cache/peek-models/sum-ui.onnx`。已安裝的 CLI 可用 `--model /path/to/sum-ui.onnx` 或 `PEEK_SUM_ONNX` 指定同一檔案。
@@ -75,8 +75,8 @@ UMSI++ 使用自備 ONNX 模型：`--saliency umsi --model /path/to/umsi.onnx`�
 預設 `--jev-mode offline` 使用可重現的封閉選項規則。選擇 `live` 時，將 `JEV_API_KEY` 放在環境變數或工作目錄的 `.env`。Jev 收到的是候選標籤、角色與量化後的顯著性、位置、動態等欄位。截圖留在本機報告。即時請求失敗或逾時會留下錯誤碼並採用規則仲裁。[TypeSafe System One API](https://docs.typesafe.ai/api/system-one)
 
 ```sh
-node peek.mjs run https://example.org/ --jev-mode live --record --cassettes ./recordings
-node peek.mjs run https://example.org/ --jev-mode replay --cassettes ./recordings
+bun peek.mjs run https://example.org/ --jev-mode live --record --cassettes ./recordings
+bun peek.mjs run https://example.org/ --jev-mode replay --cassettes ./recordings
 ```
 
 `--record` 也會把截圖、對齊的 DOM 和採集事件保存在錄製目錄的 `captures/`（未指定 `--cassettes` 時用 `artifacts/cassettes/`）。同一採集設定保留最近一次採集；想保留獨立跑次請分開目錄。這些是本機證據，不應公開含敏感內容的錄製目錄。`replay` 預設不開 Chromium，也不呼叫 Jev；以相同 URL、viewport、throttle、quiet window、timeout 與顯著性模型重播。若找不到採集或相同狀態／schema／模型 ID 的 Jev 錄製（例如 live 曾降級），會以退出碼 1 失敗，不會改連網路。
@@ -121,8 +121,8 @@ bun run verify:full
 
 ```bash
 bun run build
-node peek.mjs review --no-open
-node peek.mjs review --bundle --out ~/Downloads/peek-review.html
+bun peek.mjs review --no-open
+bun peek.mjs review --bundle --out ~/Downloads/peek-review.html
 ```
 
 **標註的是後一幀當下最吸引注意的區域。即使前後沒有變化，畫面仍可能有焦點。** 填入審核者代號，按住畫筆圈選，可圈多處、復原、放大。只有後幀本身無明確焦點（例如全白／純雜訊）才按「畫面無明確焦點」；壞圖另外標記。像素差異是選用輔助，不能代替對焦點的判斷。
@@ -160,7 +160,7 @@ JSON 清單指定連續兩幀、網站、裝置及採樣分類。建置器保留
 
 ```bash
 bun run corpus:build manifest.json ./review-corpus
-node peek.mjs review --corpus ./review-corpus
+bun peek.mjs review --corpus ./review-corpus
 ```
 
 人工圈選評估保留原始多邊形與截圖雜湊，DOM 合成不會把未匹配區域改成無焦點。候選清單可使用剩餘的第八個名額補上未覆蓋區域的變化內容，保留原先排序。`priorFocus` 是前幀顯著性估計（並非實測眼動），只供本地連續性檢查：相同語義單元、實際焦點位置差不超過 1px，且量化位移為零時，不把該單元的像素更新算作視線跳躍。原始 Jev 歸因仍保存在 cassette 與評估的 `rawChoice`，`choice` 記錄實際採用結果。溫度校準按網站留一驗證，以已選答案是否正確作二元損失，包含候選未涵蓋的錯誤。
