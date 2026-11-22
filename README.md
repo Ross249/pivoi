@@ -4,14 +4,15 @@ peek 是網站冷啟動的視覺注意力審計 CLI。它用 Chromium 拍下首�
 
 ## Install a release tarball
 
-Version tags matching `package.json` publish the verified tarball and its SHA-256 checksum to [GitHub Releases](https://github.com/Ross249/lighthouse/releases). The public npm package named `peek` belongs to a different project. Run these commands in an empty directory with Node.js 24 or later (`ONNXRUNTIME_NODE_INSTALL=skip` skips the unused Linux CUDA download; the CPU provider is already bundled):
+Version tags matching `package.json` publish the verified tarball and its SHA-256 checksum to [GitHub Releases](https://github.com/Ross249/lighthouse/releases). The public npm package named `peek` belongs to a different project. Run these commands in an empty directory with Bun 1.4.4 or later:
 
 ```sh
 gh release download v0.2.1 --repo Ross249/lighthouse --pattern 'peek-0.2.1.tgz*'
 shasum -a 256 -c peek-0.2.1.tgz.sha256 # Linux: sha256sum -c peek-0.2.1.tgz.sha256
-ONNXRUNTIME_NODE_INSTALL=skip npm install ./peek-0.2.1.tgz
-npx playwright-core install chromium
-npx peek run https://example.org/
+echo '{"private":true}' > package.json
+ONNXRUNTIME_NODE_INSTALL=skip bun add ./peek-0.2.1.tgz
+bun --bun run playwright-core install chromium
+bun --bun run peek run https://example.org/
 ```
 
 ## 在原始碼目錄執行
@@ -66,7 +67,7 @@ SUM 模型位於 `.cache/peek-models/sum-ui.onnx`。已安裝的 CLI 可用 `--m
 
 UMSI++ 使用自備 ONNX 模型：`--saliency umsi --model /path/to/umsi.onnx`，或設定 `PEEK_UMSI_ONNX` 後使用 `--saliency umsi`。模型可只接受一個 `float32 [1,3,H,W]` 影像輸入（固定尺寸、RGB、ImageNet 均值與標準差正規化），並輸出單張 `float32` 顯著圖，最後兩維為高與寬。`setup:sum` 與 `verify:sum` 的權重匯出及數值比對只適用於 SUM。
 
-若模型無法載入或推論，報告會記錄 `SALIENCY_MODEL_UNAVAILABLE`，並使用像素對比、動態差圖及位移通道。也可明確指定 `--saliency heuristic`。
+若模型無法載入或推論，報告會記錄 `SALIENCY_MODEL_UNAVAILABLE`，並使用像素對比、動態差圖及位移通道。也可明確指定 `--saliency heuristic`。本版 ONNX Runtime 的 macOS CPU 套件僅提供 arm64；Intel Mac 可使用 heuristic。
 
 每次審計最多保留 15 個關鍵幀。對齊 DOM 的容許誤差為 50 毫秒。SUM 與 UMSI++ 於多核心機器上以工作執行緒並行推論不重複的靜態關鍵幀。靜態畫面相對上次模型幀的平均像素差不超過 1.2%、最高區塊差不超過 35%，且區間內沒有 layout shift 時，可以沿用上一張靜態圖。`frames[].staticReferenceFrame` 指向實際推論幀，動態差圖與幾何歸因逐幀重算。SUM 的原始模型、權重來源與授權可見上游專案。[SUM](https://github.com/Arhosseini77/SUM) · [模型權重](https://huggingface.co/safe-models/SUM)
 
