@@ -2,7 +2,6 @@ node_modules/
 dist/
 .cache/
 artifacts/
-.pnpm-store/
 .lake/
 *.tsbuildinfo
 *.tgz

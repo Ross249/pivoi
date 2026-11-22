@@ -16,13 +16,13 @@ npx peek run https://example.org/
 
 ## 在原始碼目錄執行
 
-需要 Node.js 24、pnpm 10.13.1 與 Chromium。
+需要 Bun 1.4.4、Node.js 24 與 Chromium。
 
 ```sh
-pnpm install --frozen-lockfile
-pnpm exec playwright-core install chromium
-pnpm setup:hooks
-pnpm build
+bun install --frozen-lockfile
+bun run playwright-core install chromium
+bun run setup:hooks
+bun run build
 node peek.mjs run https://example.org/
 ```
 
@@ -57,8 +57,8 @@ CLI 在 stderr 顯示目前等待原因、場景下載數、經過秒數／上�
 本機預設尋找 SUM 的 ONNX 圖，以 256 × 256 RGB 影像及 UI condition 3 推論。從原始碼可用 Python 3.11 匯出固定版本的上游權重，並比對 PyTorch 與 ONNX 的數值輸出。macOS 可透過 `PEEK_PYTHON` 選擇原生架構的 Python。
 
 ```sh
-pnpm setup:sum
-pnpm verify:sum
+bun run setup:sum
+bun run verify:sum
 node peek.mjs run https://example.org/ --saliency sum
 ```
 
@@ -107,8 +107,8 @@ node peek.mjs run https://example.org/ --jev-mode replay --cassettes ./recording
 完整原始碼驗證需要 Java 17+。首次設定會取得固定版本的 TLC、Lean 與 Mathlib。完成依賴安裝後，日常驗證使用回放與本機伺服器。
 
 ```sh
-pnpm setup:formal
-pnpm verify:full
+bun run setup:formal
+bun run verify:full
 ```
 
 總驗證涵蓋靜態約束、schema 往返、TLA+、Lean、fast-check、Jev 回放、本機 Chromium 情境、待審樣本完整性，以及報告的 50 步離線互動。每次產物位於 `artifacts/verify/<id>/`，認證檔為 `verification-manifest.json`。各門禁與 fixture 的對照列在專案功能圖。[功能圖](docs/feature-map.json)
@@ -120,7 +120,7 @@ pnpm verify:full
 題庫以 40 組真實首頁轉場為目標，至少 30 個網站、12 種類型與 5 個語系，每站最多 2 題。桌面與手機均納入；近乎相同的畫面、破圖、未渲染主內容、攔截頁與不同步 DOM 會隔離。每筆正式樣本的後幀保留同次採集、誤差不超過 50 ms 的可見 DOM 快照。至少 30 題有效人工答案才能正式校準，備用題容許部分圖片被標記為無法判讀。
 
 ```bash
-pnpm build
+bun run build
 node peek.mjs review --no-open
 node peek.mjs review --bundle --out ~/Downloads/peek-review.html
 ```
@@ -132,10 +132,10 @@ node peek.mjs review --bundle --out ~/Downloads/peek-review.html
 `peek-review/4` 保存正規化輪廓、截圖雜湊、視線起終點、是否看過差異圖、用時及備註，不包含模型候選或預測。幾何採 even-odd 填色規則，允許自交筆畫。完成後補寫備註保留完成狀態；幾何變更會退回草稿。進度按題目與審核者保存；受限瀏覽器仍可留在本頁匯出。使用 `--annotations FILE` 可續標，同一題已完成的較新答案優先於舊草稿。舊版「沒有明顯變化」語義不明確，因此不自動轉換舊版匯出；先前檔案保留作歷史資料。
 
 ```bash
-pnpm review:synthesize --annotations verification/golden-eval/annotations.jsonl --out ./painted-ground-truth
-pnpm verify:jev-eval --mode offline
-pnpm verify:jev-eval --mode live --concurrency 1
-pnpm verify:jev-eval --mode replay
+bun run review:synthesize --annotations verification/golden-eval/annotations.jsonl --out ./painted-ground-truth
+bun run verify:jev-eval --mode offline
+bun run verify:jev-eval --mode live --concurrency 1
+bun run verify:jev-eval --mode replay
 ```
 
 預設評估讀取 repo 內的 `verification/golden-eval/annotations.jsonl`，與待審題目分開保存。重播預設使用同目錄的 `cassettes/`，任一門檻不過即非零退出。用 `--dataset FILE` 換人工答案；若換 `--corpus DIRECTORY`，重播時也要指定 `--cassettes DIRECTORY`。線上評估一律重新呼叫 API，錄到新的目錄，不覆寫舊錄製。
@@ -159,7 +159,7 @@ JSON 清單指定連續兩幀、網站、裝置及採樣分類。建置器保留
 ```
 
 ```bash
-pnpm corpus:build manifest.json ./review-corpus
+bun run corpus:build manifest.json ./review-corpus
 node peek.mjs review --corpus ./review-corpus
 ```
 
