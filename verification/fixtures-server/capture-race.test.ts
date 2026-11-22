@@ -515,19 +515,24 @@ test("CDP-14 HARD_TIMEOUT still seals an aligned final frame when every screenca
       pending.push(() => res.end());
       return;
     }
-    res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
-    res.end(`<!doctype html><body style="margin:0;background:#123456;color:#fff"><h1 id="late-hero">Busy frame 0</h1><img src="/hang.png"><script>
-      let n = 0;
-      function block() {
-        const start = performance.now();
-        while (performance.now() - start < 90) {}
-        if (performance.now() < 600) {
-          document.getElementById("late-hero").textContent = "Busy frame " + (++n);
-          setTimeout(block, 0);
+    setTimeout(() => {
+      res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+      res.end(`<!doctype html><head><script>
+        const ch = new MessageChannel();
+        let n = 0;
+        function block() {
+          const start = performance.now();
+          while (performance.now() - start < 100) {}
+          if (performance.now() < 640) {
+            const h1 = document.getElementById("late-hero");
+            if (h1) h1.textContent = "Busy frame " + (++n);
+            ch.port2.postMessage(null);
+          }
         }
-      }
-      setTimeout(block, 0);
-    </script></body>`);
+        ch.port1.onmessage = block;
+        block();
+      </script></head><body style="margin:0;background:#123456;color:#fff"><h1 id="late-hero">Busy frame 0</h1><img src="/hang.png"></body>`);
+    }, 80);
   });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const address = server.address();
@@ -539,7 +544,7 @@ test("CDP-14 HARD_TIMEOUT still seals an aligned final frame when every screenca
       viewport: { width: 800, height: 600 },
       throttle: "none",
       quietMs: 250,
-      timeoutMs: 550,
+      timeoutMs: 650,
     });
     const captured = await driver.capture(options, new AbortController().signal, () => {});
     assert.equal(captured.ok, true, captured.ok ? "" : captured.error.message);
