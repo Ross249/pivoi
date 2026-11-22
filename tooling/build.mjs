@@ -1,4 +1,3 @@
-import { build } from "esbuild";
 import { copyFile, mkdir, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -24,12 +23,14 @@ async function stageReviewCorpus() {
 
 await mkdir("dist", { recursive: true });
 await Promise.all([
-  build({
-    entryPoints: ["tooling/entry.ts"], outfile: "dist/peek.mjs", platform: "node",
-    target: "node24", format: "esm", bundle: true, sourcemap: false,
+  Bun.build({
+    entrypoints: ["tooling/entry.ts"], outdir: "dist", naming: "peek.mjs", target: "bun",
     external: ["playwright-core", "sharp", "onnxruntime-node"],
   }),
-  build({entryPoints:["verification/golden-eval/review-client.ts"],outfile:"dist/review-client.js",platform:"browser",target:"es2022",format:"iife",bundle:true}),
+  Bun.build({
+    entrypoints: ["verification/golden-eval/review-client.ts"], outdir: "dist",
+    naming: "review-client.js", target: "browser", format: "iife",
+  }),
   copyFile("verification/fixtures-server/fixture.ttf", "dist/fixture.ttf"),
   stageReviewCorpus(),
 ]);

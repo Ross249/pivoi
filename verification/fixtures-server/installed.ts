@@ -26,7 +26,7 @@ export async function verifyInstalled(destination: string, suite: "fast" | "full
   } finally {
     try {
       const manifest = { schemaVersion: 1, project: "peek", suite, scope: "installed-cli", startedAt, passed, diagnostic,
-        durationMs: Math.round(performance.now() - started), node: process.version, platform: process.platform, arch: process.arch,
+        durationMs: Math.round(performance.now() - started), bun: process.versions.bun, platform: process.platform, arch: process.arch,
         gates: { fixtures: { exitCode: passed ? 0 : 1, results: "fixtures.json" } }, evidence };
       const temp = join(destination, ".manifest.tmp");
       await writeFile(temp, JSON.stringify(manifest, null, 2) + "\n");

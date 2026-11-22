@@ -41,19 +41,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
       - run: bun install --frozen-lockfile
       - run: bun pm pack --destination "$RUNNER_TEMP/packed"
       - name: Install and verify the tarball as a CLI consumer
         working-directory: ${{ runner.temp }}
-        env:
-          ONNXRUNTIME_NODE_INSTALL: skip # The CPU provider is bundled; no CUDA download.
         run: |
           mkdir consumer
           cd consumer
-          npm install --prefix . --omit=dev --no-audit --no-fund ../packed/*.tgz
+          echo '{"private":true}' > package.json
+          bun add --production ../packed/*.tgz
           test "$(./node_modules/.bin/peek --version)" = "$(jq -r .version "$GITHUB_WORKSPACE/package.json")"
           cmp "$GITHUB_WORKSPACE/verification/fixtures-server/fixture.ttf" node_modules/peek/dist/fixture.ttf
           test -s node_modules/peek/dist/review-client.js
@@ -64,7 +60,7 @@ jobs:
             cmp "$file" "node_modules/peek/verification/cassettes/captures/${file##*/}"
           done
           ./node_modules/.bin/peek review --bundle --no-open --out "$RUNNER_TEMP/review.html"
-          node -e '
+          bun -e '
             const html = require("node:fs").readFileSync(process.argv[1], "utf8");
             const match = html.match(/<script type="application\/json" id="corpus">([\s\S]*?)<\/script>/u);
             if (!match) throw Error("Missing corpus payload in review bundle.");
@@ -73,11 +69,11 @@ jobs:
               throw Error("Incomplete bundled review corpus.");
             }
           ' "$RUNNER_TEMP/review.html"
-          ./node_modules/.bin/playwright-core install --with-deps chromium
+          bun --bun run playwright-core install --with-deps chromium
           ./node_modules/.bin/peek self-verify --suite fast --out "$RUNNER_TEMP/installed-cli"
-          jq -e '.passed == true and .scope == "installed-cli" and .suite == "fast"' \
+          jq -e --arg bun "$(bun --version)" '.passed == true and .scope == "installed-cli" and .suite == "fast" and .bun == $bun' \
             "$RUNNER_TEMP/installed-cli/verification-manifest.json"
-          node --input-type=module -e '
+          bun -e '
             import { spawn } from "node:child_process";
             import { readFileSync } from "node:fs";
             import { createServer } from "node:http";
