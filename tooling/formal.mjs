@@ -39,6 +39,6 @@ try {
     default: throw Error("Expected tla or lean.");
   }
 } catch (error) {
-  process.stderr.write(`${error.message}\nFormal toolchains can be prepared with pnpm setup:formal.\n`);
+  process.stderr.write(`${error.message}\nFormal toolchains can be prepared with bun run setup:formal.\n`);
   process.exitCode = 1;
 }

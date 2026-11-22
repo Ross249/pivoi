@@ -13,25 +13,24 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
+      - uses: oven-sh/setup-bun@v2
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-          cache: pnpm
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm exec playwright-core install --with-deps chromium
+      - run: bun install --frozen-lockfile
+      - run: bun run playwright-core install --with-deps chromium
       - uses: actions/cache@v4
         with:
           path: |
             .cache/peek-tools
             verification/specs/lean/.lake
           key: formal-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('verification/specs/lean/lean-toolchain', 'verification/specs/lean/lake-manifest.json', 'tooling/setup-formal.sh') }}
-      - run: pnpm setup:formal
-      - run: pnpm verify:full
+      - run: bun run setup:formal
+      - run: bun run verify:full
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -44,13 +43,12 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
+      - uses: oven-sh/setup-bun@v2
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm pack --out "$RUNNER_TEMP/packed/%s-%v.tgz"
+      - run: bun install --frozen-lockfile
+      - run: bun pm pack --destination "$RUNNER_TEMP/packed"
       - name: Install and verify the tarball as a CLI consumer
         working-directory: ${{ runner.temp }}
         env:

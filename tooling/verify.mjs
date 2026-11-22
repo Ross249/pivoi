@@ -31,7 +31,7 @@ async function sourceDigest() {
     }
   }
   for (const directory of ["packages", "tooling", "verification", "docs", ".github/workflows", ".githooks"]) await walk(directory);
-  for (const file of ["package.json", "pnpm-lock.yaml", "tsconfig.json", "eslint.config.mjs", "peek.mjs", "pnpm-workspace.yaml", "README.md", "AGENTS.md"]) {
+  for (const file of ["package.json", "bun.lock", "tsconfig.json", "eslint.config.mjs", "peek.mjs", "README.md", "AGENTS.md"]) {
     hash.update(file).update(await readFile(join(project, file)));
   }
   return hash.digest("hex");
@@ -56,7 +56,7 @@ const snapshot = {
   environment: {
     node: process.version, platform: platform(), architecture: arch(), osRelease: release(),
     packageManager: JSON.parse(await readFile(join(project, "package.json"), "utf8")).packageManager,
-    lockSha256: sha(await readFile(join(project, "pnpm-lock.yaml"))),
+    lockSha256: sha(await readFile(join(project, "bun.lock"))),
     leanToolchain: (await readFile(join(project, "verification/specs/lean/lean-toolchain"), "utf8")).trim(),
     tlcVersion: "1.7.4",
   },
