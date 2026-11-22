@@ -91,9 +91,9 @@ function run(command, args) {
 }
 
 const results = await Promise.allSettled([
-  run("tsc", ["--noEmit"]),
-  run("depcruise", ["packages", "--config", "tooling/dependency-cruiser.cjs"]),
-  run(process.execPath, ["--import", "tsx", "--test", "packages/00-contracts/roundtrip.test.ts"]),
+  run(process.execPath, ["--bun", "run", "tsc", "--noEmit"]),
+  run(process.execPath, ["--bun", "run", "depcruise", "packages", "--config", "tooling/dependency-cruiser.cjs"]),
+  run(process.execPath, ["test", "./packages/00-contracts/roundtrip.test.ts"]),
   run(process.execPath, ["tooling/verify-boundaries.mjs"]),
   verifyLint(),
 ]);

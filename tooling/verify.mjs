@@ -41,20 +41,20 @@ const scripts = [
   ["static", ["tooling/static.mjs"]],
   ["build", ["tooling/build.mjs"]],
   ...(suite === "full" ? [["tla", ["tooling/formal.mjs", "tla"]], ["lean", ["tooling/formal.mjs", "lean"]]] : []),
-  ["pbt", ["--import", "tsx", "--test", "packages/01-core-math/metrics.test.ts"]],
-  ["replay-protocol", ["--import", "tsx", "--test", "packages/04-arbiter-jev/arbiter.test.ts",
+  ["pbt", ["test", "./packages/01-core-math/metrics.test.ts"]],
+  ["replay-protocol", ["test", "packages/04-arbiter-jev/arbiter.test.ts",
     "packages/05-orchestrator/protocol.test.ts", "verification/fixtures-server/capture-race.test.ts", "verification/fixtures-server/loading-window.test.ts", "verification/fixtures-server/grounding.test.ts", "verification/fixtures-server/visual-evidence.test.ts", "verification/fixtures-server/replay.test.ts"]],
-  ["engine-cli", ["--import", "tsx", "--test", "packages/03-engine-saliency/saliency.test.ts",
+  ["engine-cli", ["test", "packages/03-engine-saliency/saliency.test.ts",
     "packages/06-reporter/reporter.test.ts", "packages/07-cli/cli.test.ts"]],
-  ["golden-corpus", ["--import", "tsx", "--test", "verification/golden-eval/score.test.ts", "verification/golden-eval/review.test.ts", "verification/fixtures-server/review-progress.test.ts", "verification/fixtures-server/paint-annotation.test.ts", "verification/fixtures-server/annotation-audit.test.ts", "verification/fixtures-server/annotation-ui.test.ts", "verification/fixtures-server/annotation-eval.test.ts", "verification/fixtures-server/optimization.test.ts"]],
-  ["fixtures", ["--import", "tsx", "verification/fixtures-server/verify.ts", root, suite]],
-  ["report-fuzz", ["--import", "tsx", "--test", "verification/report-ui-fuzz/report.spec.ts"]],
+  ["golden-corpus", ["test", "verification/golden-eval/score.test.ts", "verification/golden-eval/review.test.ts", "verification/fixtures-server/review-progress.test.ts", "verification/fixtures-server/paint-annotation.test.ts", "verification/fixtures-server/annotation-audit.test.ts", "verification/fixtures-server/annotation-ui.test.ts", "verification/fixtures-server/annotation-eval.test.ts", "verification/fixtures-server/optimization.test.ts"]],
+  ["fixtures", ["verification/fixtures-server/verify.ts", root, suite]],
+  ["report-fuzz", ["test", "./verification/report-ui-fuzz/report.spec.ts"]],
 ];
 
 const snapshot = {
   schemaVersion: 1, project: "peek", suite, startedAt: new Date().toISOString(), passed: false, seed,
   environment: {
-    node: process.version, platform: platform(), architecture: arch(), osRelease: release(),
+    bun: process.versions.bun, platform: platform(), architecture: arch(), osRelease: release(),
     packageManager: JSON.parse(await readFile(join(project, "package.json"), "utf8")).packageManager,
     lockSha256: sha(await readFile(join(project, "bun.lock"))),
     leanToolchain: (await readFile(join(project, "verification/specs/lean/lean-toolchain"), "utf8")).trim(),

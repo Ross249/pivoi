@@ -9,7 +9,7 @@ if [ ! -f "$jar" ]; then
   curl -fsSL --retry 3 https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar -o "$jar.part"
   mv "$jar.part" "$jar"
 fi
-actual=$(node -e 'const fs=require("node:fs"),crypto=require("node:crypto");console.log(crypto.createHash("sha256").update(fs.readFileSync(process.argv[1])).digest("hex"))' "$jar")
+actual=$(bun -p 'new Bun.CryptoHasher("sha256").update(await Bun.file(process.argv[1]).arrayBuffer()).digest("hex")' "$jar")
 [ "$actual" = "$digest" ] || { echo "Invalid TLC checksum for $jar" >&2; exit 1; }
 
 if [ -x "$tools/elan/bin/lake" ] || ! command -v lake >/dev/null 2>&1; then
