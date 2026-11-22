@@ -171,3 +171,45 @@ test("LOAD-8 manual --wait-hidden and --wait-for extend the implicit 8s deadline
   bounded.advance(8000);
   assert.equal(await bounded.window.settled, "HARD_TIMEOUT");
 });
+
+test("LOAD-9 classless full-viewport fixed loading overlays are detected without matching prose, headers or non-loading modals", async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    const source = loadingProbeSource(undefined);
+    await page.addInitScript(`window.peekCaptureRecord = payload => { window.observation = JSON.parse(payload); }; ${source}`);
+    const prose = "Loading performance matters when building responsive interfaces. ".repeat(4);
+    const html = `
+      <header style="position:fixed;inset:0 0 auto 0;height:64px">Loading ...</header>
+      <main style="min-height:100vh">Loading ...</main>
+      <div id="prose" style="position:fixed;inset:0;z-index:10">${prose}</div>
+      <div id="modal" style="position:fixed;inset:0;z-index:20">Welcome to the studio</div>
+    `;
+    await page.goto(`data:text/html,${encodeURIComponent(html)}`);
+    async function expectOverlay(expected: boolean) {
+      await page.waitForFunction(value => {
+        const obs = (window as Window & { observation?: { overlay: boolean } }).observation;
+        return obs?.overlay === value;
+      }, expected, { timeout: 1500 });
+    }
+    await expectOverlay(false);
+
+    await page.evaluate(() => {
+      const veil = document.createElement("div");
+      veil.id = "veil";
+      veil.style.cssText = "position:fixed;inset:0;z-index:9999;display:grid;place-items:center";
+      veil.innerHTML = "<div><div>TypeSafeAI 1.1</div><div>Loading ...</div><div>Image Assets, Copy 0%</div></div>";
+      document.body.append(veil);
+    });
+    await expectOverlay(true);
+
+    await page.locator("#veil").evaluate(el => { el.textContent = "Hero headline ready"; });
+    await expectOverlay(false);
+
+    await page.locator("#veil").evaluate(el => { el.textContent = "載入中 45%"; });
+    await expectOverlay(true);
+
+    await page.locator("#veil").evaluate(el => { el.remove(); });
+    await expectOverlay(false);
+  } finally { await browser.close(); }
+});
