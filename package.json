@@ -1,5 +1,5 @@
 {
-  "name": "pivoi",
+  "name": "@jimluo/pivoi",
   "version": "0.3.0",
   "description": "Cold-start visual attention auditing for websites",
   "license": "MIT",

@@ -9,9 +9,10 @@ import { promisify } from "node:util";
 const exec = promisify(execFile);
 const [consumer, output] = process.argv.slice(2);
 assert.ok(consumer && output, "Supply an installed npm consumer directory and an audit evidence directory.");
-const root = resolve(consumer, "node_modules/pivoi");
+const root = resolve(consumer, "node_modules/@jimluo/pivoi");
 const bin = resolve(consumer, "node_modules/.bin/pivoi");
 const manifest = JSON.parse(await readFile(join(root, "package.json"), "utf8"));
+assert.equal(manifest.name, "@jimluo/pivoi");
 const env = { ...process.env, JEV_API_KEY: "", PEEK_SUM_ONNX: "", PEEK_UMSI_ONNX: "" };
 const cli = args => exec(process.execPath, [bin, ...args], { env, cwd: consumer, timeout: 45000 });
 

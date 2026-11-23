@@ -9,19 +9,19 @@ Requires Node.js >= 20.12.
 Check dependencies and install Chromium.
 
 ```sh
-npx pivoi check --setup
+npx @jimluo/pivoi check --setup
 ```
 
 Audit a website.
 
 ```sh
-npx pivoi example.com
+npx @jimluo/pivoi example.com
 ```
 
 For a global installation, run these commands.
 
 ```sh
-npm install -g pivoi
+npm install -g @jimluo/pivoi
 pivoi check --setup
 pivoi example.com
 ```
@@ -34,7 +34,7 @@ To enable live [TypeSafe System One (Jev)](https://docs.typesafe.ai/api/system-o
 
 ```sh
 export JEV_API_KEY="your-api-key"
-npx pivoi example.com --jev-mode=ON
+npx @jimluo/pivoi example.com --jev-mode=ON
 ```
 
 ## Commands

@@ -22,7 +22,7 @@ test("CLI-8 bare hosts acquire a canonical root path and retain paths and querie
 test("CLI-9 a consumer without working native dependencies gets a checklist and can set up hoisted Chromium", async () => {
   const cwd = await mkdtemp(join(tmpdir(), "pivoi-check-"));
   const modules = join(cwd, "node_modules");
-  const pkg = join(modules, "pivoi");
+  const pkg = join(modules, "@jimluo", "pivoi");
   const env: NodeJS.ProcessEnv = { ...process.env, PEEK_SUM_ONNX: join(cwd, "model.onnx") };
   delete env.JEV_API_KEY;
   delete env.PEEK_JEV_MOCK_ENDPOINT;
@@ -61,11 +61,15 @@ test("CLI-9 a consumer without working native dependencies gets a checklist and 
       assert.deepEqual(process.argv.slice(2), ["install", "chromium"]);
       writeFileSync(${JSON.stringify(browser)}, "", { mode: 0o755 });
     `);
+    const needsBrowser = run("check", "--plain");
+    assert.equal(needsBrowser.status, 1);
+    assert.ok(needsBrowser.stdout.includes("npx @jimluo/pivoi check --setup"));
     const setup = run("check", "--setup", "--plain");
     assert.equal(setup.status, 0, setup.stdout + setup.stderr);
     assert.match(setup.stdout, /chromium[^\n]*installed/u);
     assert.match(setup.stdout, /saliency[^\n]*heuristic/u);
     assert.match(setup.stdout, /READY/u);
+    assert.ok(setup.stdout.includes("npx @jimluo/pivoi example.com"));
     assert.doesNotMatch(run("check", "--setup").stderr, /Installing Chromium/u);
     const live = run("localhost:1234", "--jev-mode=ON");
     assert.equal(live.status, 1);

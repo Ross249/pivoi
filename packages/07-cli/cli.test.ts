@@ -342,12 +342,12 @@ test("CLI-7 check command and monochrome nospeaker-style process UI render and c
 
   const missing = {
     ready: false,
-    setupHint: "npx pivoi check --setup",
     items: [{ label: "chromium", detail: "not installed", status: "missing" as const, required: true }],
   };
   const light = renderCheckReport(missing, { plain: false, tty: true, dark: false });
   const dark = renderCheckReport(missing, { plain: false, tty: true, dark: true });
   assert.match(dark, /SETUP NEEDED/u);
+  assert.ok(dark.includes("npx @jimluo/pivoi check --setup"));
   assert.ok(dark.includes("48;2;0;0;0m"));
   assert.ok(light.includes("48;2;255;255;255m"));
   assert.ok(!renderCheckReport(missing, { plain: true, tty: true, dark: true }).includes("\x1b"));

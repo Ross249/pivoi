@@ -1,5 +1,6 @@
 {
   "cli": {
+    "package": "@jimluo/pivoi",
     "bin": "pivoi",
     "launcher": "pivoi.mjs",
     "bundle": "dist/pivoi.mjs",

@@ -471,9 +471,9 @@ export function renderCheckReport(report: CheckReport, options: { plain: boolean
 
   lines.push("");
   if (report.ready) {
-    lines.push(`  ${invert} READY ${invertEnd}  ${dim}run:${reset} ${bold}npx pivoi example.com${reset}`);
+    lines.push(`  ${invert} READY ${invertEnd}  ${dim}run:${reset} ${bold}npx @jimluo/pivoi example.com${reset}`);
   } else {
-    const hint = report.setupHint ?? "npx pivoi check --setup";
+    const hint = report.setupHint ?? "npx @jimluo/pivoi check --setup";
     lines.push(`  ${invert} SETUP NEEDED ${invertEnd}  ${dim}run:${reset} ${bold}${hint}${reset}`);
   }
   lines.push("");

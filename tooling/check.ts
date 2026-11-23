@@ -47,7 +47,7 @@ async function chromiumCheck(): Promise<{ playwrightItem: CheckItem; browserItem
     } catch {
       return { playwrightItem, browserItem: {
         label: "chromium", detail: "not installed or not executable", status: "missing", required: true,
-        hint: "npx pivoi check --setup",
+        hint: "npx @jimluo/pivoi check --setup",
       } };
     }
   } catch (error) {
