@@ -1,14 +1,37 @@
 import type { Browser, CDPSession, Page } from "playwright-core";
 import {
-  captureBundleSchema, captureEventSchema, captureLimitMs, errorMessage, failure, success, timestampMs,
+  captureBundleSchema, captureEventSchema, captureLimitMs, errorMessage, failure, isLoopbackHost, success, timestampMs,
   type AuditError, type CaptureBundle, type CaptureEvent, type CaptureNotification, type CaptureOptions,
   type CapturePort, type CaptureProgress, type Clock, type FrameDelta, type Result, type TimestampMs,
-} from "@peek/contracts";
-import { classifyRequest } from "./barriers.ts";
+} from "@pivoi/contracts";
+import { classifyRequest, isDevServerBackgroundRequest } from "./barriers.ts";
 import { captureWindow } from "./capture-window.ts";
 import { loadingProbeSource } from "./loading-probe.ts";
 import { interactionSource, nonWhiteFrameSource, probeBinding, probeSource, probeWorld } from "./probe.ts";
 import { Screencast } from "./screencast.ts";
+
+const loopbackProxyBypass = "localhost;127.0.0.1;[::1];*.localhost;0.0.0.0";
+
+function isLoopbackUrl(raw: string): boolean {
+  return URL.canParse(raw) && isLoopbackHost(new URL(raw).hostname);
+}
+
+function formatNavigationError(url: string, error: unknown): string {
+  const message = errorMessage(error);
+  if (!isLoopbackUrl(url)) return message;
+  if (/ERR_CONNECTION_REFUSED/iu.test(message)) {
+    return `Could not connect to local dev server at ${url} (ERR_CONNECTION_REFUSED). Start the dev server and check the host and port.`;
+  }
+  const protocolError = /(ERR_EMPTY_RESPONSE|ERR_INVALID_HTTP_RESPONSE|ERR_SSL_PROTOCOL_ERROR)/iu.exec(message);
+  if (protocolError) {
+    return `Local dev server at ${url} rejected the request (${protocolError[1]}). Check whether it serves http:// or https://.`;
+  }
+  const closedError = /(ERR_CONNECTION_RESET|ERR_CONNECTION_CLOSED)/iu.exec(message);
+  if (closedError) {
+    return `Local dev server at ${url} closed the connection (${closedError[1]}). Verify the server is ready to serve requests.`;
+  }
+  return message;
+}
 
 async function install(session: CDPSession, options: CaptureOptions, signal: AbortSignal): Promise<string> {
   const cdp = { signal, timeout: 2000 };
@@ -52,7 +75,7 @@ async function observe(
   const barrier = captureWindow(clock, started, options, signal, progress, async (ms, checkSignal) => {
     if (probeContext === undefined) return false;
     const { result, exceptionDetails } = await session.send("Runtime.evaluate", {
-      contextId: probeContext, expression: "peekCpuQuietFor()", awaitPromise: true, returnByValue: true,
+      contextId: probeContext, expression: "pivoiCpuQuietFor()", awaitPromise: true, returnByValue: true,
     }, { signal: checkSignal, timeout: 1000 });
     if (exceptionDetails) degrade("CAPTURE_FAILED", "Could not verify CPU quiet in the browser probe.");
     return typeof result.value === "number" && result.value >= ms;
@@ -161,19 +184,26 @@ async function observe(
       degrade("CAPTURE_FAILED", `Invalid browser observation. ${errorMessage(error)}`);
     }
   });
+  const ignoredDevRequests = new Set<string>();
   session.on("Network.requestWillBeSent", event => {
+    if (isDevServerBackgroundRequest(event.type, event.request.url)) ignoredDevRequests.add(event.requestId);
     if (!event.loaderId) return;
     barrier.request(event.requestId, classifyRequest(event.type, event.request.url), event.loaderId);
   });
-  const requestFinished = ({ requestId }: { requestId: string }) => barrier.request(requestId, "ignore");
+  const requestFinished = ({ requestId }: { requestId: string }) => {
+    ignoredDevRequests.delete(requestId);
+    barrier.request(requestId, "ignore");
+  };
   session.on("Network.loadingFinished", requestFinished);
   session.on("Network.loadingFailed", event => {
+    const ignoredDev = ignoredDevRequests.has(event.requestId);
     requestFinished(event);
-    if (!event.canceled) degrade("CAPTURE_RESOURCE_ERROR", `A resource failed. ${event.errorText}`);
+    if (!event.canceled && !ignoredDev) degrade("CAPTURE_RESOURCE_ERROR", `A resource failed. ${event.errorText}`);
   });
   session.on("Network.responseReceived", event => {
-    if (event.response.status >= 400) degrade("CAPTURE_RESOURCE_ERROR",
-      `A ${event.type.toLowerCase()} resource returned HTTP ${event.response.status}.`);
+    if (!ignoredDevRequests.has(event.requestId) && event.response.status >= 400) {
+      degrade("CAPTURE_RESOURCE_ERROR", `A ${event.type.toLowerCase()} resource returned HTTP ${event.response.status}.`);
+    }
   });
   session.on("Page.screencastFrame", event => frames.receive(event, documentGeneration > 0));
 
@@ -191,7 +221,7 @@ async function observe(
         else reachedPage = true;
       })
       .catch(error => {
-        badNavigation.abort(errorMessage(error));
+        badNavigation.abort(formatNavigationError(options.url, error));
       });
     const endedBy = await barrier.settled;
     cancelPaintTimer?.();
@@ -267,7 +297,7 @@ export function createCaptureDriver(clock: Clock, frameDelta?: FrameDelta): Capt
       let closing: Promise<Result<true>> | undefined;
       const close = (): Promise<Result<true>> => {
         if (!browser) return Promise.resolve(success(true));
-        return closing ??= browser.close({ reason: "peek finished the audit" }).then(
+        return closing ??= browser.close({ reason: "Pivoi finished the audit" }).then(
           () => success(true),
           error => failure("CAPTURE_FAILED", `Could not close Chromium. ${errorMessage(error)}`),
         );
@@ -276,16 +306,24 @@ export function createCaptureDriver(clock: Clock, frameDelta?: FrameDelta): Capt
       try {
         const { chromium, devices } = await import("playwright-core");
         signal.throwIfAborted();
+        const loopback = isLoopbackUrl(options.url);
         browser = await chromium.launch({
           headless: true,
           timeout: 5000,
-          args: ["--disable-background-networking", "--disable-background-timer-throttling", "--disable-renderer-backgrounding"],
+          args: [
+            "--disable-background-networking",
+            "--disable-background-timer-throttling",
+            "--disable-renderer-backgrounding",
+            ...(loopback ? [`--proxy-bypass-list=${loopbackProxyBypass}`] : []),
+          ],
         });
         signal.throwIfAborted();
         signal.addEventListener("abort", abort, { once: true });
         const context = await browser.newContext({
           ...(options.device === "mobile" ? devices["Pixel 7"] : { deviceScaleFactor: 1 }),
-          viewport: options.viewport, serviceWorkers: "block",
+          viewport: options.viewport,
+          serviceWorkers: "block",
+          ...(loopback ? { ignoreHTTPSErrors: true } : {}),
         });
         const page = await context.newPage();
         const session = await context.newCDPSession(page);

@@ -1,4 +1,4 @@
-import { normalizedRatio, pixelCoord, pixelSize, type DomNode, type NormalizedRatio, type Point, type Rect, type Viewport } from "@peek/contracts";
+import { normalizedRatio, pixelCoord, pixelSize, type DomNode, type NormalizedRatio, type Point, type Rect, type Viewport } from "@pivoi/contracts";
 
 function rect(x: number, y: number, width: number, height: number): Rect {
   return { x: pixelCoord(x), y: pixelCoord(y), width: pixelSize(width), height: pixelSize(height) };

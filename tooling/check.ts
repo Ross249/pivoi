@@ -2,8 +2,8 @@ import { spawn } from "node:child_process";
 import { accessSync, constants, statSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { errorMessage } from "@peek/contracts";
-import type { CheckItem, CheckReport } from "@peek/cli";
+import { errorMessage } from "@pivoi/contracts";
+import type { CheckItem, CheckReport } from "@pivoi/cli";
 
 function runtimeCheck(): CheckItem {
   if (process.versions.bun) {
@@ -70,7 +70,7 @@ async function chromiumCheck(): Promise<{ playwrightItem: CheckItem; browserItem
 }
 
 export function resolveSumModelPath(root: string): string | undefined {
-  const path = process.env.PEEK_SUM_ONNX || resolve(root, ".cache/peek-models/sum-ui.onnx");
+  const path = process.env.PIVOI_SUM_ONNX || resolve(root, ".cache/pivoi-models/sum-ui.onnx");
   return statSync(path, { throwIfNoEntry: false })?.isFile() ? path : undefined;
 }
 

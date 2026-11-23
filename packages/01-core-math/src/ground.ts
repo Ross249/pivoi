@@ -8,7 +8,7 @@ import {
   type DomNode,
   type NormalizedRatio,
   type SaliencyFrame,
-} from "@peek/contracts";
+} from "@pivoi/contracts";
 import { center, clipRect, contains, hitTest } from "./geometry.ts";
 import { peakPoint, saliencyInRect } from "./grids.ts";
 

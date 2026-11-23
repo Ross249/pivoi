@@ -7,7 +7,7 @@ import {
   type Count,
   type NormalizedRatio,
   type TimestampMs,
-} from "@peek/contracts";
+} from "@pivoi/contracts";
 
 export const officialEndpoint = "https://api.typesafe.ai/v1/systemone";
 export const jevModel = "jev-1.14.0";

@@ -1,7 +1,7 @@
 import type { CDPSession } from "playwright-core";
 
 type Snapshot = Extract<Awaited<ReturnType<CDPSession["send"]>>, { documents: unknown[]; strings: string[] }>;
-import { cssSelector, pageScale, pixelCoord, pixelSize, type DomNode, type PageScale, type Rect, type Viewport } from "@peek/contracts";
+import { cssSelector, pageScale, pixelCoord, pixelSize, type DomNode, type PageScale, type Rect, type Viewport } from "@pivoi/contracts";
 
 export const computedStyles = ["display", "visibility", "opacity", "font-size", "color", "background-color"];
 const visualMedia = new Set(["canvas", "svg", "video", "img"]);
@@ -226,7 +226,7 @@ export function decodeDom(snapshot: Snapshot, frame: string, viewport: Viewport,
         mediaNames.get(index),
         imageName,
         embeddedMedia ? "Embedded frame" : "",
-        role === "image" ? "Image on " + new URL(pageUrl).hostname : "",
+        role === "image" && URL.canParse(pageUrl) ? "Image on " + new URL(pageUrl).hostname : "",
         opaque
           ? "Embedded frame"
           : ["image", "skeleton", "button"].includes(role)
@@ -264,7 +264,7 @@ export function decodeDom(snapshot: Snapshot, frame: string, viewport: Viewport,
       ...(fullLabel !== label ? { fullLabel } : {}),
       ...(unitSelector && unitSelector.length <= 1024 ? { semanticOwner: cssSelector(unitSelector) } : {}),
       ...(opaque ? { isOpaqueOverlay: true } : {}),
-      pendingHydration: interactive && attr.has("data-peek-unhydrated"),
+      pendingHydration: interactive && attr.has("data-pivoi-unhydrated"),
       fontSize: pixelSize((Number.parseFloat(text(style[3])) || 0) * scale),
       color: text(style[4]),
       background: text(style[5]),

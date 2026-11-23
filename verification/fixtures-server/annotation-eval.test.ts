@@ -5,7 +5,7 @@ import { promisify } from "node:util";
 import { mkdtemp, readFile, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { arbiterChoiceSchema } from "@peek/contracts";
+import { arbiterChoiceSchema } from "@pivoi/contracts";
 import { emptyRecord, type Annotation } from "../golden-eval/annotation.ts";
 import { loadCorpus, readCorpus, publicSheet } from "../golden-eval/corpus.ts";
 import { scorePredictions } from "../golden-eval/score.ts";
@@ -41,7 +41,7 @@ async function answers() {
   return { rows, annotations };
 }
 test("AUDIT-EVAL1 painted JSONL loads end-to-end and separates geometry coverage, ranking and false alarms", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "peek-eval-"));
+  const dir = await mkdtemp(join(tmpdir(), "pivoi-eval-"));
   try {
     const { annotations } = await answers();
     const file = join(dir, "painted.jsonl");
@@ -76,7 +76,7 @@ test("AUDIT-EVAL1 painted JSONL loads end-to-end and separates geometry coverage
   }
 });
 test("AUDIT-EVAL2 CLI offline output distinguishes pending, insufficient and complete without API access", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "peek-eval-cli-"));
+  const dir = await mkdtemp(join(tmpdir(), "pivoi-eval-cli-"));
   try {
     const { annotations } = await answers(),
       file = join(dir, "answers.jsonl");
@@ -126,7 +126,7 @@ test("AUDIT-EVAL2 CLI offline output distinguishes pending, insufficient and com
   }
 });
 test("AUDIT-EVAL3 live orchestration respects its concurrency limit and records responses for offline replay", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "peek-eval-request-"));
+  const dir = await mkdtemp(join(tmpdir(), "pivoi-eval-request-"));
   const previous = process.env.JEV_API_KEY;
   try {
     process.env.JEV_API_KEY = "automated-test-only";
@@ -200,7 +200,7 @@ test("AUDIT-EVAL3 live orchestration respects its concurrency limit and records 
 });
 
 test("AUDIT-EVAL4 bundled replay checks all seven gates without contacting the provider", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "peek-golden-replay-"));
+  const dir = await mkdtemp(join(tmpdir(), "pivoi-golden-replay-"));
   try {
     for (const [status, tokenLimit, exitCode] of [
       ["replay-complete", undefined, 0],
@@ -210,7 +210,7 @@ test("AUDIT-EVAL4 bundled replay checks all seven gates without contacting the p
       const child = await promisify(execFile)(
         process.execPath,
         ["verification/golden-eval/eval.ts", "--mode", "replay", "--out", destination],
-        { env: { ...process.env, JEV_API_KEY: "", PEEK_JEV_MAX_PAGE_TOKENS: tokenLimit, PEEK_JEV_P95_MS: undefined } },
+        { env: { ...process.env, JEV_API_KEY: "", PIVOI_JEV_MAX_PAGE_TOKENS: tokenLimit, PIVOI_JEV_P95_MS: undefined } },
       ).then(() => 0, (error: { code: number }) => error.code);
       const record = JSON.parse(await readFile(join(destination, "calibration.json"), "utf8"));
       assert.equal(record.status, status);

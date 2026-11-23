@@ -3,14 +3,14 @@ import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
   captureBundleSchema, captureFcpLimitMs, captureLimitMs, errorMessage, failure, success, type CaptureOptions, type CapturePort,
-} from "@peek/contracts";
+} from "@pivoi/contracts";
 
 function location(directory: string, options: CaptureOptions, legacy = false, filterTailNoise = false) {
   const limits = legacy
     ? [options.timeoutMs ?? (options.throttle === "4g" ? 12000 : 8000), ...(options.timeoutMs === undefined ? ["adaptive-60s"] : [])]
     : [captureLimitMs(options), captureFcpLimitMs(options)];
   const key = createHash("sha256").update(JSON.stringify([
-    legacy ? "peek-capture/1" : "peek-capture/2", new URL(options.url).href, options.viewport.width, options.viewport.height,
+    legacy ? "pivoi-capture/1" : "pivoi-capture/2", new URL(options.url).href, options.viewport.width, options.viewport.height,
     options.throttle, options.quietMs, ...limits,
     ...(options.wait ? [options.wait.state, options.wait.selector] : []),
     ...(options.device === "mobile" ? ["pixel-7"] : []),

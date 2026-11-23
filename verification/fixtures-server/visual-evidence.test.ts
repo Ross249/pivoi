@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import sharp from "sharp";
-import { captureBundleSchema, viewportSchema } from "@peek/contracts";
-import { createFrameComparator, createSaliencyEngine } from "@peek/engine-saliency";
-import { coreMath } from "@peek/core-math";
+import { captureBundleSchema, viewportSchema } from "@pivoi/contracts";
+import { createFrameComparator, createSaliencyEngine } from "@pivoi/engine-saliency";
+import { coreMath } from "@pivoi/core-math";
 import { channels } from "../../packages/03-engine-saliency/src/raster.ts";
 
 const viewport = viewportSchema.parse({ width: 360, height: 240 });

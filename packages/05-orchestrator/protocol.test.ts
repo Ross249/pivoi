@@ -4,7 +4,7 @@ import {
   arbiterChoiceSchema, captureBundleSchema, captureOptionsSchema, count, failure, frameSchema,
   saliencyFrameSchema, success, timestampMs, type ArbiterPort, type CaptureBundle, type CapturePort,
   type Clock, type MathPort, type SaliencyPort, type TraceEntry,
-} from "@peek/contracts";
+} from "@pivoi/contracts";
 import { CaptureProtocol, runAudit } from "./src/index.ts";
 
 const frame = frameSchema.parse({ id: 1, timestampMs: 1, png: "iVBORw0KGgo=", dom: null, staleDom: true });

@@ -1,4 +1,4 @@
-import { readyWindowMs, type AuditProgress, type CaptureOptions, type TimestampMs } from "@peek/contracts";
+import { readyWindowMs, type AuditProgress, type CaptureOptions, type TimestampMs } from "@pivoi/contracts";
 
 const seconds = (ms: TimestampMs) => `${Number((ms / 1000).toFixed(1))}s`;
 

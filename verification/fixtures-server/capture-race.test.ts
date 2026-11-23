@@ -1,11 +1,16 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { createServer } from "node:http";
+import { createServer as createHttpsServer } from "node:https";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import fc from "fast-check";
 import type { CDPSession } from "playwright-core";
-import { captureOptionsSchema, timestampMs, viewportSchema, type CaptureNotification, type Clock } from "@peek/contracts";
-import { CaptureProtocol } from "@peek/orchestrator";
-import { classifyRequest, networkQuiet, type RequestKind } from "../../packages/02-driver-cdp/src/barriers.ts";
+import { captureOptionsSchema, timestampMs, viewportSchema, type CaptureNotification, type Clock } from "@pivoi/contracts";
+import { CaptureProtocol } from "@pivoi/orchestrator";
+import { classifyRequest, isDevServerBackgroundRequest, networkQuiet, type RequestKind } from "../../packages/02-driver-cdp/src/barriers.ts";
 import { createCaptureDriver, createClock } from "../../packages/02-driver-cdp/src/index.ts";
 import { Screencast } from "../../packages/02-driver-cdp/src/screencast.ts";
 
@@ -696,4 +701,120 @@ test("CDP-19 ready-tail micro-noise frames are dropped without resetting visual 
   assert.equal(screen.frames.length, 3, "Both localized peak changes and mean wave motion must be retained.");
   assert.equal(domCalls, 3);
   assert.equal(visualChanges, 2);
+});
+
+test("CDP-20 loopback dev-server HMR and SSE streams do not stall network quiet or emit false resource errors", async () => {
+  for (const [type, url] of [
+    ["EventSource", "http://localhost:3000/_next/webpack-hmr"],
+    ["EventSource", "http://127.0.0.1:5173/events"],
+    ["EventSource", "https://app.localhost:3000/sse"],
+    ["Fetch", "http://localhost:5173/__vite_ping"],
+    ["Fetch", "http://127.0.0.1:3000/__webpack_hmr"],
+    ["XHR", "http://localhost:3000/sockjs-node/info?t=1"],
+    ["Fetch", "http://localhost:8000/esbuild"],
+  ] as const) {
+    assert.equal(isDevServerBackgroundRequest(type, url), true, `${type} ${url}`);
+    assert.equal(classifyRequest(type, url), "ignore", `${type} ${url}`);
+  }
+  assert.equal(classifyRequest("Document", "http://localhost:8000/esbuild"), "load");
+  assert.equal(classifyRequest("Script", "http://localhost:5173/src/main.tsx"), "load");
+  assert.equal(classifyRequest("Fetch", "http://localhost:5173/api/items"), "request");
+  assert.equal(classifyRequest("EventSource", "https://cdn.example.net/stream"), "request");
+
+  const openStreams: Array<() => void> = [];
+  const server = createServer((req, res) => {
+    if (req.url?.startsWith("/_next/webpack-hmr") || req.url?.startsWith("/esbuild") || req.url?.startsWith("/sse")) {
+      res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
+      res.write(": connected\n\n");
+      openStreams.push(() => res.end());
+      return;
+    }
+    if (req.url === "/__vite_ping") {
+      res.writeHead(404).end();
+      return;
+    }
+    if (req.url === "/src/main.js") {
+      res.writeHead(200, { "content-type": "application/javascript", connection: "close" })
+        .end('document.querySelector("#app").innerHTML = "<h1>Local Dev Ready</h1><button>Launch</button>";');
+      return;
+    }
+    res.writeHead(200, { "content-type": "text/html; charset=utf-8", connection: "close" }).end(
+      `<!doctype html><link rel="icon" href="data:,"><main id="app"></main>
+      <script type="module" src="/src/main.js"></script>
+      <script>
+        new EventSource("/_next/webpack-hmr");
+        new EventSource("/esbuild");
+        new EventSource("/sse");
+        fetch("/__vite_ping").catch(() => {});
+      </script>`,
+    );
+  });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  assert.ok(address && typeof address === "object");
+  try {
+    const options = captureOptionsSchema.parse({
+      url: `http://localhost:${address.port}/`, viewport: { width: 800, height: 600 },
+      throttle: "none", quietMs: 250, timeoutMs: 3500,
+    });
+    const result = await createCaptureDriver(createClock()).capture(options, new AbortController().signal, () => {});
+    assert.ok(result.ok, result.ok ? "" : result.error.message);
+    assert.equal(result.value.endedBy, "QUIET", "Persistent loopback HMR/SSE streams must not stall quiet detection.");
+    assert.ok(result.value.frames.some(frame => frame.dom?.nodes.some(node => node.label === "Local Dev Ready")));
+    assert.equal(
+      result.value.degradations.some(error => error.code === "CAPTURE_RESOURCE_ERROR"),
+      false,
+      "Ignored HMR pings/streams must not emit CAPTURE_RESOURCE_ERROR.",
+    );
+  } finally {
+    for (const end of openStreams) end();
+    server.closeAllConnections();
+    await new Promise<void>(resolve => server.close(() => resolve()));
+  }
+});
+
+test("CDP-21 self-signed https://localhost dev servers capture cleanly and unreachable localhost ports give actionable diagnostics", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "pivoi-local-https-"));
+  const keyPath = join(dir, "key.pem");
+  const certPath = join(dir, "cert.pem");
+  execFileSync("openssl", [
+    "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
+    "-subj", "/CN=localhost",
+    "-addext", "subjectAltName=DNS:localhost,IP:127.0.0.1",
+    "-keyout", keyPath, "-out", certPath,
+  ], { stdio: "ignore" });
+  const [key, cert] = await Promise.all([readFile(keyPath), readFile(certPath)]);
+  const httpsServer = createHttpsServer({ key, cert }, (_req, res) => {
+    res.writeHead(200, { "content-type": "text/html; charset=utf-8", connection: "close" })
+      .end('<!doctype html><link rel="icon" href="data:,"><main><h1>HTTPS Local Dev</h1></main>');
+  });
+  await new Promise<void>(resolve => httpsServer.listen(0, "127.0.0.1", resolve));
+  const address = httpsServer.address();
+  assert.ok(address && typeof address === "object");
+  const closedPort = address.port;
+  try {
+    const options = captureOptionsSchema.parse({
+      url: `https://localhost:${address.port}/`, viewport: { width: 800, height: 600 },
+      throttle: "none", quietMs: 250, timeoutMs: 4000,
+    });
+    const result = await createCaptureDriver(createClock()).capture(options, new AbortController().signal, () => {});
+    assert.ok(result.ok, result.ok ? "" : result.error.message);
+    assert.equal(result.value.endedBy, "QUIET");
+    assert.ok(result.value.frames.some(frame => frame.dom?.nodes.some(node => node.label === "HTTPS Local Dev")));
+  } finally {
+    httpsServer.closeAllConnections();
+    await new Promise<void>(resolve => httpsServer.close(() => resolve()));
+    await rm(dir, { recursive: true, force: true });
+  }
+
+  const refusedOptions = captureOptionsSchema.parse({
+    url: `http://localhost:${closedPort}/`, viewport: { width: 800, height: 600 },
+    throttle: "none", quietMs: 250, timeoutMs: 3000,
+  });
+  const refused = await createCaptureDriver(createClock()).capture(refusedOptions, new AbortController().signal, () => {});
+  assert.equal(refused.ok, false);
+  if (!refused.ok) {
+    assert.equal(refused.error.code, "CAPTURE_FAILED");
+    assert.match(refused.error.message, /Could not connect to local dev server.*ERR_CONNECTION_REFUSED/u);
+  }
 });

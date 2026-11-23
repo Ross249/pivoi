@@ -7,7 +7,7 @@ import sharp from "sharp";
 import {
   arbiterChoiceSchema, captureBundleSchema, captureFcpLimitMs, captureLimitMs, count, failure, frameSchema, saliencyFrameSchema, score,
   success, timestampMs, type ArbiterPort, type CapturePort, type Clock, type MathPort, type SaliencyPort,
-} from "@peek/contracts";
+} from "@pivoi/contracts";
 import { normalizeTargetUrl, parseArguments } from "./src/args.ts";
 import { main } from "./src/index.ts";
 import { progressPrinter } from "./src/progress.ts";
@@ -91,7 +91,7 @@ test("CLI-1 parseArguments handles valid commands and rejects conflicting or mal
 });
 
 test("CLI-4 a mobile-only budget miss or runtime error is attributed to mobile and preserves desktop evidence", async () => {
-  const root = await mkdtemp(join(tmpdir(), "peek-device-budgets-"));
+  const root = await mkdtemp(join(tmpdir(), "pivoi-device-budgets-"));
   try {
     const desktop = await makeMockPorts();
     const over = await makeMockPorts({ pCLS: 0.2 });
@@ -186,7 +186,7 @@ async function makeMockPorts(metricsOverrides: Partial<{
 }
 
 test("CLI-2 main enforces metric budgets with exit code 2 while still writing full report artifacts", async () => {
-  const root = await mkdtemp(join(tmpdir(), "peek-cli-"));
+  const root = await mkdtemp(join(tmpdir(), "pivoi-cli-"));
   try {
     const run = async (args: string[], overrides?: Parameters<typeof makeMockPorts>[0]) => {
       let stdout = "", stderr = "";
@@ -239,7 +239,7 @@ test("CLI-2 main enforces metric budgets with exit code 2 while still writing fu
 });
 
 test("CLI-3 main returns exit code 1 and writes failure diagnostics when runAudit aborts", async () => {
-  const root = await mkdtemp(join(tmpdir(), "peek-cli-fail-"));
+  const root = await mkdtemp(join(tmpdir(), "pivoi-cli-fail-"));
   try {
     const out = join(root, "failed");
     let stderr = "";
@@ -287,8 +287,18 @@ test("CLI-6 bare domains, --jev-mode=ON/OFF, -h, and check command parse cleanly
   assert.equal(normalizeTargetUrl("example.com"), "https://example.com/");
   assert.equal(normalizeTargetUrl("example.com/pricing?a=1"), "https://example.com/pricing?a=1");
   assert.equal(normalizeTargetUrl("localhost:3000"), "http://localhost:3000/");
+  assert.equal(normalizeTargetUrl("app.localhost:3000/home"), "http://app.localhost:3000/home");
   assert.equal(normalizeTargetUrl("127.0.0.1:8080/test"), "http://127.0.0.1:8080/test");
+  assert.equal(normalizeTargetUrl("0.0.0.0:3000"), "http://0.0.0.0:3000/");
+  assert.equal(normalizeTargetUrl("[::1]:3000/app"), "http://[::1]:3000/app");
+  assert.equal(normalizeTargetUrl(":5173"), "http://localhost:5173/");
+  assert.equal(normalizeTargetUrl(":5173/dashboard?tab=1"), "http://localhost:5173/dashboard?tab=1");
+  assert.equal(normalizeTargetUrl("https://localhost:3000/"), "https://localhost:3000/");
   assert.equal(normalizeTargetUrl("unknown"), undefined);
+  assert.equal(normalizeTargetUrl("0"), undefined);
+  assert.equal(normalizeTargetUrl("localhost:99999"), undefined);
+  assert.equal(normalizeTargetUrl(":99999"), undefined);
+  assert.equal(normalizeTargetUrl("127.0.0.999"), undefined);
 
   const bare = parseArguments(["example.com"]);
   assert.equal(bare.kind, "run");

@@ -21,7 +21,7 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: |
-            .cache/peek-tools
+            .cache/pivoi-tools
             verification/specs/lean/.lake
           key: formal-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('verification/specs/lean/lean-toolchain', 'verification/specs/lean/lake-manifest.json', 'tooling/setup-formal.sh') }}
       - run: bun run setup:formal

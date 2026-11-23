@@ -26,6 +26,7 @@ import {
   frameIdSchema,
   frameSchema,
   hijackSchema,
+  isLoopbackHost,
   metricsSchema,
   nodeRoleSchema,
   normalizedRatioSchema,
@@ -194,7 +195,7 @@ const samples = [
   [frameSchema, frame],
   [shiftSourceSchema, source],
   [captureEventSchema, event],
-  [captureEventSchema, { kind: "FONT_SWAP", timestampMs, families: ["Peek"] }],
+  [captureEventSchema, { kind: "FONT_SWAP", timestampMs, families: ["Pivoi"] }],
   [captureEventSchema, { kind: "HYDRATED", timestampMs, selector: "#hero", evidence: "mark" }],
   [captureEventSchema, { kind: "FIRST_PAINT", timestampMs }],
   [captureEventSchema, { kind: "LONG_TASK", timestampMs, durationMs: 900 }],
@@ -298,4 +299,13 @@ test("Brands reject invalid values and schemas reject fabricated evidence", () =
   assert.equal(candidateFocusSchema.safeParse({ ...candidate, invented: true }).success, false);
   assert.equal(changeMapSchema.safeParse({ columns: 2, rows: 2, values: [0, 0.5] }).success, false);
   assert.equal(visualChangeSchema.safeParse({ ...visualChange, peak: 1.5 }).success, false);
+});
+
+test("isLoopbackHost recognizes local dev hosts and rejects public or malformed hosts", () => {
+  for (const host of ["localhost", "LOCALHOST.", "app.localhost", "sub.app.localhost", "127.0.0.1", "127.255.0.1", "::1", "[::1]", "0.0.0.0"]) {
+    assert.equal(isLoopbackHost(host), true, host);
+  }
+  for (const host of ["example.com", "localhost.example.com", ".localhost", "..localhost", "127.0.0.256", "192.168.1.1", ""]) {
+    assert.equal(isLoopbackHost(host), false, host);
+  }
 });

@@ -9,14 +9,14 @@
         "sharp": "0.34.5",
       },
       "devDependencies": {
-        "@peek/arbiter-jev": "workspace:*",
-        "@peek/cli": "workspace:*",
-        "@peek/contracts": "workspace:*",
-        "@peek/core-math": "workspace:*",
-        "@peek/driver-cdp": "workspace:*",
-        "@peek/engine-saliency": "workspace:*",
-        "@peek/orchestrator": "workspace:*",
-        "@peek/reporter": "workspace:*",
+        "@pivoi/arbiter-jev": "workspace:*",
+        "@pivoi/cli": "workspace:*",
+        "@pivoi/contracts": "workspace:*",
+        "@pivoi/core-math": "workspace:*",
+        "@pivoi/driver-cdp": "workspace:*",
+        "@pivoi/engine-saliency": "workspace:*",
+        "@pivoi/orchestrator": "workspace:*",
+        "@pivoi/reporter": "workspace:*",
         "@types/node": "^24.12.0",
         "@typescript-eslint/parser": "8.57.0",
         "dependency-cruiser": "^17.3.8",
@@ -29,33 +29,33 @@
       },
     },
     "packages/00-contracts": {
-      "name": "@peek/contracts",
+      "name": "@pivoi/contracts",
       "version": "0.1.0",
       "dependencies": {
         "zod": "4.6.7",
       },
     },
     "packages/01-core-math": {
-      "name": "@peek/core-math",
+      "name": "@pivoi/core-math",
       "version": "0.1.0",
       "dependencies": {
-        "@peek/contracts": "workspace:*",
+        "@pivoi/contracts": "workspace:*",
       },
     },
     "packages/02-driver-cdp": {
-      "name": "@peek/driver-cdp",
+      "name": "@pivoi/driver-cdp",
       "version": "0.1.0",
       "dependencies": {
-        "@peek/contracts": "workspace:*",
+        "@pivoi/contracts": "workspace:*",
         "playwright-core": "1.65.0",
       },
     },
     "packages/03-engine-saliency": {
-      "name": "@peek/engine-saliency",
+      "name": "@pivoi/engine-saliency",
       "version": "0.1.0",
       "dependencies": {
-        "@peek/contracts": "workspace:*",
-        "@peek/core-math": "workspace:*",
+        "@pivoi/contracts": "workspace:*",
+        "@pivoi/core-math": "workspace:*",
         "sharp": "0.34.5",
       },
       "optionalDependencies": {
@@ -63,35 +63,35 @@
       },
     },
     "packages/04-arbiter-jev": {
-      "name": "@peek/arbiter-jev",
+      "name": "@pivoi/arbiter-jev",
       "version": "0.1.0",
       "dependencies": {
-        "@peek/contracts": "workspace:*",
+        "@pivoi/contracts": "workspace:*",
       },
     },
     "packages/05-orchestrator": {
-      "name": "@peek/orchestrator",
+      "name": "@pivoi/orchestrator",
       "version": "0.1.0",
       "dependencies": {
-        "@peek/contracts": "workspace:*",
+        "@pivoi/contracts": "workspace:*",
       },
     },
     "packages/06-reporter": {
-      "name": "@peek/reporter",
+      "name": "@pivoi/reporter",
       "version": "0.1.0",
       "dependencies": {
-        "@peek/contracts": "workspace:*",
-        "@peek/core-math": "workspace:*",
+        "@pivoi/contracts": "workspace:*",
+        "@pivoi/core-math": "workspace:*",
         "sharp": "0.34.5",
       },
     },
     "packages/07-cli": {
-      "name": "@peek/cli",
+      "name": "@pivoi/cli",
       "version": "0.1.0",
       "dependencies": {
-        "@peek/contracts": "workspace:*",
-        "@peek/orchestrator": "workspace:*",
-        "@peek/reporter": "workspace:*",
+        "@pivoi/contracts": "workspace:*",
+        "@pivoi/orchestrator": "workspace:*",
+        "@pivoi/reporter": "workspace:*",
       },
     },
   },
@@ -179,21 +179,21 @@
 
     "@img/sharp-win32-x64": ["@img/sharp-win32-x64@0.34.5", "", { "os": "win32", "cpu": "x64" }, "sha512-+29YMsqY2/9eFEiW93eqWnuLcWcufowXewwSNIT6UwZdUUCrM3oFjMWH/Z6/TMmb4hlFenmfAVbpWeup2jryCw=="],
 
-    "@peek/arbiter-jev": ["@peek/arbiter-jev@workspace:packages/04-arbiter-jev"],
+    "@pivoi/arbiter-jev": ["@pivoi/arbiter-jev@workspace:packages/04-arbiter-jev"],
 
-    "@peek/cli": ["@peek/cli@workspace:packages/07-cli"],
+    "@pivoi/cli": ["@pivoi/cli@workspace:packages/07-cli"],
 
-    "@peek/contracts": ["@peek/contracts@workspace:packages/00-contracts"],
+    "@pivoi/contracts": ["@pivoi/contracts@workspace:packages/00-contracts"],
 
-    "@peek/core-math": ["@peek/core-math@workspace:packages/01-core-math"],
+    "@pivoi/core-math": ["@pivoi/core-math@workspace:packages/01-core-math"],
 
-    "@peek/driver-cdp": ["@peek/driver-cdp@workspace:packages/02-driver-cdp"],
+    "@pivoi/driver-cdp": ["@pivoi/driver-cdp@workspace:packages/02-driver-cdp"],
 
-    "@peek/engine-saliency": ["@peek/engine-saliency@workspace:packages/03-engine-saliency"],
+    "@pivoi/engine-saliency": ["@pivoi/engine-saliency@workspace:packages/03-engine-saliency"],
 
-    "@peek/orchestrator": ["@peek/orchestrator@workspace:packages/05-orchestrator"],
+    "@pivoi/orchestrator": ["@pivoi/orchestrator@workspace:packages/05-orchestrator"],
 
-    "@peek/reporter": ["@peek/reporter@workspace:packages/06-reporter"],
+    "@pivoi/reporter": ["@pivoi/reporter@workspace:packages/06-reporter"],
 
     "@types/estree": ["@types/estree@1.0.10", "", {}, "sha512-lTyOMnOcmRBzdCv6/4zUZCrEhV0xrqQiUZBZtVcbmLHBXKLnN8q89v/wKRF/Q0HbwVsqbIG3o5HDoFl9sduM+g=="],
 

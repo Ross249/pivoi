@@ -1,0 +1,148 @@
+{
+  "schemaVersion": "pivoi-jev/5",
+  "modelId": "jev-1.14.0",
+  "state": {
+    "priorFocus": {
+      "label": "Working with stakeholders of the web",
+      "role": "heading",
+      "currentIndex": 0,
+      "stationary": false
+    },
+    "candidates": [
+      {
+        "label": "Working with stakeholders of the web",
+        "role": "heading",
+        "position": "center",
+        "weight": "strong",
+        "motion": false,
+        "interactive": false,
+        "visualChange": {
+          "mean": 0.5,
+          "peak": 0.75,
+          "share": 0.5,
+          "changedArea": 1
+        },
+        "displacement": 0.5,
+        "overlay": false
+      },
+      {
+        "label": "Making the web work",
+        "role": "heading",
+        "position": "center",
+        "weight": "moderate",
+        "motion": false,
+        "interactive": false,
+        "visualChange": {
+          "mean": 0.5,
+          "peak": 0.75,
+          "share": 0.25,
+          "changedArea": 0.75
+        },
+        "displacement": 0.5,
+        "overlay": false
+      },
+      {
+        "label": "Visit the W3C homepage",
+        "role": "link",
+        "position": "edge",
+        "weight": "weak",
+        "motion": false,
+        "interactive": true,
+        "visualChange": {
+          "mean": 0.5,
+          "peak": 0.75,
+          "share": 0.25,
+          "changedArea": 1
+        },
+        "overlay": false
+      },
+      {
+        "label": "internationalization",
+        "role": "link",
+        "position": "center",
+        "weight": "weak",
+        "motion": false,
+        "interactive": true,
+        "visualChange": {
+          "mean": 0.5,
+          "peak": 0.75,
+          "share": 0.25,
+          "changedArea": 0.75
+        },
+        "displacement": 0.5,
+        "overlay": false
+      },
+      {
+        "label": "Support us",
+        "role": "link",
+        "position": "center",
+        "weight": "weak",
+        "motion": false,
+        "interactive": true,
+        "visualChange": {
+          "mean": 0.25,
+          "peak": 0.75,
+          "share": 0.25,
+          "changedArea": 0.75
+        },
+        "displacement": 0.5,
+        "overlay": false
+      },
+      {
+        "label": "Resources",
+        "role": "link",
+        "position": "center",
+        "weight": "weak",
+        "motion": false,
+        "interactive": true,
+        "visualChange": {
+          "mean": 0.5,
+          "peak": 0.75,
+          "share": 0.25,
+          "changedArea": 0.75
+        },
+        "displacement": 0.5,
+        "overlay": false
+      },
+      {
+        "label": "Read more about W3C",
+        "role": "link",
+        "position": "center",
+        "weight": "weak",
+        "motion": false,
+        "interactive": true,
+        "visualChange": {
+          "mean": 0.25,
+          "peak": 0.75,
+          "share": 0.25,
+          "changedArea": 1
+        },
+        "displacement": 0.5,
+        "overlay": false
+      }
+    ],
+    "transition": "layout",
+    "observation": {
+      "beforeBlank": false,
+      "change": 0.5,
+      "peak": 0.75
+    }
+  },
+  "choice": {
+    "index": 2,
+    "confidence": 0.58,
+    "probabilities": [
+      0.33,
+      0.01,
+      0.58,
+      0,
+      0,
+      0,
+      0.06,
+      0.02
+    ],
+    "attribution": "NORMAL",
+    "tokens": 810
+  },
+  "origin": "live"
+}

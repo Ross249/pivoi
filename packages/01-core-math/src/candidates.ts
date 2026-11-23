@@ -1,4 +1,4 @@
-import type { CandidateFocus, Count, DomNode, Rect, TimestampMs, Viewport } from "@peek/contracts";
+import type { CandidateFocus, Count, DomNode, Rect, TimestampMs, Viewport } from "@pivoi/contracts";
 import { intersection, iou } from "./geometry.ts";
 
 export function usableRect(rect: Rect): boolean {

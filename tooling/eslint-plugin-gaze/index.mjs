@@ -150,7 +150,7 @@ export default {
       }),
     ),
     "branded-domain-primitives": rule(
-      "Use a domain numeric brand from @peek/contracts and validate it at the boundary.",
+      "Use a domain numeric brand from @pivoi/contracts and validate it at the boundary.",
       (_context, report) => ({
         TSNumberKeyword(node) {
           for (let parent = node.parent; parent; parent = parent.parent) {

@@ -1,5 +1,5 @@
 import { polygonArea, type PaintPoint } from "./regions.ts";
-export const annotationVersion = "peek-review/4";
+export const annotationVersion = "pivoi-review/4";
 export type FocusType = "regions" | "no_clear_focus" | "invalid_sample";
 export type Hijacked = "yes" | "no" | "not_applicable";
 export interface Region {

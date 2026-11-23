@@ -1,4 +1,4 @@
-import { readyWindowMs, type ArbiterMode, type AuditProgress, type CaptureOptions, type Count, type TimestampMs } from "@peek/contracts";
+import { readyWindowMs, type ArbiterMode, type AuditProgress, type CaptureOptions, type Count, type TimestampMs } from "@pivoi/contracts";
 
 export interface CheckItem {
   label: string;

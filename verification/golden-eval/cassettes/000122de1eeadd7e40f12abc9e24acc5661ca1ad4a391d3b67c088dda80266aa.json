@@ -1,0 +1,47 @@
+{
+  "schemaVersion": "pivoi-jev/5",
+  "modelId": "jev-1.14.0",
+  "state": {
+    "priorFocus": {
+      "label": "SP Consent Message",
+      "role": "banner",
+      "currentIndex": 0,
+      "stationary": true
+    },
+    "candidates": [
+      {
+        "label": "SP Consent Message",
+        "role": "banner",
+        "position": "center",
+        "weight": "strong",
+        "motion": true,
+        "interactive": false,
+        "visualChange": {
+          "mean": 0.25,
+          "peak": 0.75,
+          "share": 1,
+          "changedArea": 0.75
+        },
+        "displacement": 0,
+        "overlay": true
+      }
+    ],
+    "transition": "steady",
+    "observation": {
+      "beforeBlank": false,
+      "change": 0.25,
+      "peak": 0.75
+    }
+  },
+  "choice": {
+    "index": null,
+    "confidence": 0.98,
+    "probabilities": [
+      0.02,
+      0.98
+    ],
+    "attribution": "NORMAL",
+    "tokens": 511
+  },
+  "origin": "live"
+}

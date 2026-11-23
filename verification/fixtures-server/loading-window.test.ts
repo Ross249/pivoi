@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { chromium } from "playwright-core";
-import { captureOptionsSchema, cssSelector, timestampMs, type Clock, type TimestampMs } from "@peek/contracts";
+import { captureOptionsSchema, cssSelector, timestampMs, type Clock, type TimestampMs } from "@pivoi/contracts";
 import { captureWindow } from "../../packages/02-driver-cdp/src/capture-window.ts";
 import { loadingProbeSource } from "../../packages/02-driver-cdp/src/loading-probe.ts";
 
@@ -211,7 +211,7 @@ test("LOAD-7 manual visibility follows all matches; inline progress and offscree
   try {
     const page = await browser.newPage();
     const source = loadingProbeSource({ state: "hidden", selector: cssSelector(".veil") });
-    await page.addInitScript(`window.peekCaptureRecord = payload => { window.observation = JSON.parse(payload); }; ${source}`);
+    await page.addInitScript(`window.pivoiCaptureRecord = payload => { window.observation = JSON.parse(payload); }; ${source}`);
     const html = '<span role="progressbar">HUD</span><div class="splash" style="position:fixed;inset:0;transform:translateX(101%)"></div><main></main>';
     await page.goto(`data:text/html,${encodeURIComponent(html)}`);
     async function state(overlay: boolean, match: boolean) {
@@ -267,7 +267,7 @@ test("LOAD-9 classless full-viewport fixed loading overlays are detected without
   try {
     const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
     const source = loadingProbeSource(undefined);
-    await page.addInitScript(`window.peekCaptureRecord = payload => { window.observation = JSON.parse(payload); }; ${source}`);
+    await page.addInitScript(`window.pivoiCaptureRecord = payload => { window.observation = JSON.parse(payload); }; ${source}`);
     const prose = "Loading performance matters when building responsive interfaces. ".repeat(4);
     const html = `
       <header style="position:fixed;inset:0 0 auto 0;height:64px">Loading ...</header>

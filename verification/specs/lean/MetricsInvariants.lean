@@ -5,7 +5,7 @@ import Mathlib.Topology.MetricSpace.Pseudo.Defs
 
 open scoped BigOperators
 
-namespace Peek
+namespace Pivoi
 
 section WeightedShift
 variable {ι : Type*} [Fintype ι]
@@ -96,4 +96,4 @@ theorem saliency_fusion_preserves_simplex (s motion shift : ι → ℝ) (a b c :
   exact ⟨normalize_nonnegative _ h, normalize_total _⟩
 end Fusion
 
-end Peek
+end Pivoi

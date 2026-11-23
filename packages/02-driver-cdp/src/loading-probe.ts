@@ -1,4 +1,4 @@
-import type { CaptureOptions } from "@peek/contracts";
+import type { CaptureOptions } from "@pivoi/contracts";
 import { probeBinding } from "./probe.ts";
 
 const overlaySelector = [

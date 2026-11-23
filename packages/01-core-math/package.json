@@ -1,10 +1,10 @@
 {
-  "name": "@peek/core-math",
+  "name": "@pivoi/core-math",
   "version": "0.1.0",
   "private": true,
   "type": "module",
   "exports": "./src/index.ts",
   "dependencies": {
-    "@peek/contracts": "workspace:*"
+    "@pivoi/contracts": "workspace:*"
   }
 }

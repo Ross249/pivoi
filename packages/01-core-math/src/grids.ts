@@ -1,7 +1,7 @@
 import {
   normalizedRatio, pixelCoord, score, type NormalizedRatio, type Point, type Rect,
   type SaliencyMap, type SaliencyWeight, type Score, type Viewport,
-} from "@peek/contracts";
+} from "@pivoi/contracts";
 
 interface Channel {
   values: readonly SaliencyWeight[];

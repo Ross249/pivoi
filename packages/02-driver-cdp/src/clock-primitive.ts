@@ -1,4 +1,4 @@
-import { timestampMs, type Clock } from "@peek/contracts";
+import { timestampMs, type Clock } from "@pivoi/contracts";
 
 export function createClock(): Clock {
   const start = performance.now();

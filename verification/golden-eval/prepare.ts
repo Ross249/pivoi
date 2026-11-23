@@ -1,6 +1,6 @@
 import sharp from "sharp";
-import { qualityFlags } from "@peek/core-math";
-import type { AuditReport, DomNode } from "@peek/contracts";
+import { qualityFlags } from "@pivoi/core-math";
+import type { AuditReport, DomNode } from "@pivoi/contracts";
 
 export async function blankImage(bytes: Buffer): Promise<boolean> {
   const { data } = await sharp(bytes)

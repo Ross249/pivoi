@@ -4,7 +4,7 @@ import {
   type ArbiterChoice,
   type ArbiterInput,
   type ArbiterState,
-} from "@peek/contracts";
+} from "@pivoi/contracts";
 
 function level(value: number) {
   return normalizedRatio(

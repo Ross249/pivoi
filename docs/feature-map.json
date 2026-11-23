@@ -8,7 +8,7 @@
       "run": {
         "usage": "pivoi <url> [--jev-mode=OFF|ON] [--device both|desktop|mobile] [--viewport 1440x900] [--throttle none|4g] [--timeout MS] [--out ./report-dir] [--no-open] [--plain]",
         "alias": "pivoi run <url>",
-        "targets": "Accept an HTTP(S) URL or a bare domain with an optional path. Bare domains use HTTPS. Loopback targets such as localhost:3000 and 127.0.0.1:8080 use HTTP.",
+        "targets": "Accept an HTTP(S) URL, bare domain with an optional path, or :port shorthand. Bare domains use HTTPS. Loopback targets (localhost, *.localhost, 127.x.x.x, [::1], 0.0.0.0, :port) use HTTP by default, accept self-signed local HTTPS certificates, bypass system proxies, and ignore persistent HMR/SSE background streams.",
         "exitCodes": {
           "0": "pass",
           "1": "runtime_error",
@@ -34,7 +34,7 @@
           "--filter-tail-noise": "optional (default off): drop post-ready micro-flicker frames (mean < 0.00025 and peak < 0.04)",
           "--attention-decay": "optional (default off): apply bounded temporal habituation (IOR) to prolonged static hotspots after 350 ms dwell",
           "--open / --no-open": "HTML viewer",
-          "--out": "report directory (default ./artifacts/audit/<timestamp>-<pid>)",
+          "--out": "report directory (default ~/Downloads/pivoi/<timestamp>-<pid>)",
           "--max-pcls": "score",
           "--max-ttfa": "milliseconds",
           "--max-hijacks": "integer",
@@ -143,9 +143,9 @@
     "defaultTokensPer15Frames": 14000,
     "defaultP95Ms": 1800,
     "quarantine": "verification/golden-eval/quarantine.jsonl",
-    "annotationSchema": "peek-review/4",
+    "annotationSchema": "pivoi-review/4",
     "humanGroundTruth": "AFTER-frame current focus, independent of whether it changed. Even-odd freehand polygons; focus-point hits or aligned innermost large semantic-unit containment. Raw human geometry is immutable.",
-    "arbiterSchema": "peek-jev/5",
+    "arbiterSchema": "pivoi-jev/5",
     "hijackPrecisionMin": 0.8,
     "hijackFalsePositiveRateMax": 0.1,
     "sampling": {

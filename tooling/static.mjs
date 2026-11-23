@@ -56,7 +56,7 @@ async function verifyLint() {
     const [example] = await eslint.lintText(code, { filePath: `packages/${layer}/src/negative-example.ts` });
     assert.ok(example?.messages.some(({ ruleId }) => ruleId === `gaze/${expected}`), `Missing negative gate ${expected}`);
   }
-  const weakDir = await mkdtemp(join(tmpdir(), "peek-weak-tsconfig-"));
+  const weakDir = await mkdtemp(join(tmpdir(), "pivoi-weak-tsconfig-"));
   try {
     await writeFile(join(weakDir, "tsconfig.json"), JSON.stringify({ compilerOptions: { strict: false } }));
     const isolated = new ESLint({

@@ -1,8 +1,8 @@
 #!/bin/sh
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
-tools="$root/.cache/peek-tools"
-models="$root/.cache/peek-models"
+tools="$root/.cache/pivoi-tools"
+models="$root/.cache/pivoi-models"
 upstream="$tools/SUM"
 revision=03b6eb88f35a71e9106e895014bdd8ff526d947e
 weights="$models/sum.safetensors"
@@ -19,7 +19,7 @@ if [ ! -f "$weights" ]; then
   curl -fL --retry 3 'https://huggingface.co/safe-models/SUM/resolve/a9497afbd7f3e650c11dfeb13d970dd5466b102c/model.safetensors' -o "$weights.part"
   mv "$weights.part" "$weights"
 fi
-python_bin=${PEEK_PYTHON:-python3.11}
+python_bin=${PIVOI_PYTHON:-python3.11}
 venv="$tools/sum-export"
 "$python_bin" -m venv "$venv"
 if [ "$(uname -s)" = Linux ]; then

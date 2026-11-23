@@ -18,8 +18,8 @@ import {
 } from "./primitives.ts";
 import { nodeRoleSchema } from "./capture.ts";
 
-export const schemaVersion = "peek-report/1";
-export const arbiterSchemaVersion = "peek-jev/5";
+export const schemaVersion = "pivoi-report/1";
+export const arbiterSchemaVersion = "pivoi-jev/5";
 export const visualChangeSchema = z.strictObject({
   mean: normalizedRatioSchema,
   peak: normalizedRatioSchema,

@@ -1,4 +1,4 @@
-import type { AuditReport } from "@peek/contracts";
+import type { AuditReport } from "@pivoi/contracts";
 import { heatPixels } from "./heat.ts";
 
 export function escapeHtml(value: string): string {

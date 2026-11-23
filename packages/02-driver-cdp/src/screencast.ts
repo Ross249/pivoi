@@ -3,7 +3,7 @@ import {
   count, errorMessage, frameId, maxDomSkewMs, maxKeyframes, pageScale, timestampMs,
   type AuditError, type CapturedFrame, type CaptureNotification, type Clock, type DomSnapshot, type FrameDelta,
   type PageScale, type TimestampMs, type Viewport,
-} from "@peek/contracts";
+} from "@pivoi/contracts";
 import { waitForFrameAck } from "./barriers.ts";
 import { computedStyles, decodeDom } from "./dom.ts";
 

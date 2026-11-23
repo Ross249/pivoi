@@ -7,7 +7,7 @@ import {
   type ArbiterPort,
   type ArbiterState,
   type Count,
-} from "@peek/contracts";
+} from "@pivoi/contracts";
 import { constrainAttribution, stateFor } from "./state.ts";
 import { sceneKind, type ArbiterSceneKind } from "./remote.ts";
 

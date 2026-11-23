@@ -1,6 +1,6 @@
 import { availableParallelism } from "node:os";
 import { Worker } from "node:worker_threads";
-import { saliencyWeight, type CapturedFrame, type SaliencyModel, type SaliencyWeight } from "@peek/contracts";
+import { saliencyWeight, type CapturedFrame, type SaliencyModel, type SaliencyWeight } from "@pivoi/contracts";
 
 type ModelKind = Exclude<SaliencyModel, "heuristic">;
 interface BatchItem {

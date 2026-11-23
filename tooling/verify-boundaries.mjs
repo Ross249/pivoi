@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 
-const temporary = await mkdtemp(join(tmpdir(), "peek-boundaries-"));
+const temporary = await mkdtemp(join(tmpdir(), "pivoi-boundaries-"));
 try {
   await mkdir(join(temporary, "packages/01-core-math/src"), { recursive: true });
   await mkdir(join(temporary, "packages/04-arbiter-jev/src"), { recursive: true });

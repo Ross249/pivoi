@@ -1,4 +1,4 @@
-import type { MathPort } from "@peek/contracts";
+import type { MathPort } from "@pivoi/contracts";
 import { ground } from "./ground.ts";
 import { measure } from "./metrics.ts";
 

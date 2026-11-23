@@ -4,8 +4,8 @@ import { copyFile, mkdir, readFile, readdir, writeFile } from "node:fs/promises"
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import sharp from "sharp";
-import { auditReportSchema, type AuditReport } from "@peek/contracts";
-import { CaptureProtocol } from "@peek/orchestrator";
+import { auditReportSchema, type AuditReport } from "@pivoi/contracts";
+import { CaptureProtocol } from "@pivoi/orchestrator";
 import { fixtures } from "./scenes.ts";
 import { startFixtures } from "./server.ts";
 
@@ -160,7 +160,7 @@ export function runCli(cli: readonly string[], args: readonly string[], env: Nod
     child.on("error", error => { clearTimeout(deadline); reject(error); });
     child.on("close", (code, signal) => {
       clearTimeout(deadline);
-      if (signal) reject(Error(`peek exceeded the fixture deadline or was terminated by ${signal}. ${stderr}`));
+      if (signal) reject(Error(`Pivoi exceeded the fixture deadline or was terminated by ${signal}. ${stderr}`));
       else resolve({ code: code ?? 1, stdout, stderr });
     });
   });
@@ -175,7 +175,7 @@ export async function verifyOfflineReplay(destination: string, cli: readonly str
     "--cassettes", cassettes, "--no-open"];
   try {
     const live = await runCli(cli, [...args, "--viewport", "412x839", "--jev-mode", "live", "--record", "--out", liveDir],
-      { ...env, PEEK_JEV_MOCK_ENDPOINT: `${server.origin}/jev?ok=1` }, 10_000);
+      { ...env, PIVOI_JEV_MOCK_ENDPOINT: `${server.origin}/jev?ok=1` }, 10_000);
     assert.equal(live.code, 0, live.stderr);
   } finally {
     await server.close();
@@ -226,7 +226,7 @@ export async function verifyFixtures(destination: string, options: Options): Pro
   const selected = Object.keys(fixtures).filter(name => name !== offlineReplay).slice(0, options.fast ? 3 : undefined);
   selected.push("01-cassette-replay");
   if (!options.fast) selected.push("08-chaos-timeout", offlineReplay);
-  const env: NodeJS.ProcessEnv = { ...process.env, JEV_API_KEY: "", PEEK_JEV_MOCK_ENDPOINT: "" };
+  const env: NodeJS.ProcessEnv = { ...process.env, JEV_API_KEY: "", PIVOI_JEV_MOCK_ENDPOINT: "" };
   try {
     for (const name of selected) {
       const start = performance.now();
@@ -244,13 +244,13 @@ export async function verifyFixtures(destination: string, options: Options): Pro
           continue;
         }
         const child = await runCli(options.cli, [
-          "run", `${replay ? "https://peek-fixtures.test" : server.origin}/fixtures/${fixture}`,
+          "run", `${replay ? "https://pivoi-fixtures.test" : server.origin}/fixtures/${fixture}`,
           ...(fixture === "14-device-cold-starts" ? [] : ["--viewport", fixture === "12-portrait-filmstrip" ? "412x839" : "1440x900"]),
           "--saliency", "heuristic",
           "--jev-mode", mock ? "ON" : replay ? "replay" : "OFF", "--out", directory,
           ...(replay ? ["--cassettes", options.cassettes, "--timeout", "8000"] : []),
         ], replay ? { ...env, PLAYWRIGHT_BROWSERS_PATH: join(destination, "no-browsers") }
-          : mock ? { ...env, PEEK_JEV_MOCK_ENDPOINT: `${server.origin}/jev?hang=${Number(timeout)}` } : env,
+          : mock ? { ...env, PIVOI_JEV_MOCK_ENDPOINT: `${server.origin}/jev?hang=${Number(timeout)}` } : env,
            ["13-loading-overlay", "17-delayed-stylesheet"].includes(fixture) ? 20_000 : 10_000);
         code = child.code;
         assert.equal(code, 0, child.stderr || "CLI failed");

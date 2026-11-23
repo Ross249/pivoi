@@ -9,8 +9,8 @@ import {
   candidateFocusSchema,
   viewportSchema,
   normalizedRatio,
-} from "@peek/contracts";
-import { stateFor } from "@peek/arbiter-jev";
+} from "@pivoi/contracts";
+import { stateFor } from "@pivoi/arbiter-jev";
 import { scorePredictions } from "../golden-eval/score.ts";
 
 test("AUDIT-1 self-crossing strokes use even-odd area and bounded overlap", () => {
@@ -255,7 +255,7 @@ test("AUDIT-8 stroke simplification preserves endpoints and sharp corners", asyn
 });
 
 test("AUDIT-9 the v2 state contract rejects non-quantized observations", async () => {
-  const { arbiterStateSchema } = await import("@peek/contracts");
+  const { arbiterStateSchema } = await import("@pivoi/contracts");
   assert.equal(
     arbiterStateSchema.safeParse({
       transition: "steady",
@@ -267,7 +267,7 @@ test("AUDIT-9 the v2 state contract rejects non-quantized observations", async (
 });
 
 test("AUDIT-10 CAPTCHA wording is quarantined even without a verify-you-are-human phrase", async () => {
-  const { qualityFlags } = await import("@peek/core-math");
+  const { qualityFlags } = await import("@pivoi/core-math");
   assert.ok(
     qualityFlags(
       ["Enter the characters seen in the image below", "Answer", "Submit"],

@@ -1,11 +1,11 @@
 {
-  "name": "@peek/driver-cdp",
+  "name": "@pivoi/driver-cdp",
   "version": "0.1.0",
   "private": true,
   "type": "module",
   "exports": "./src/index.ts",
   "dependencies": {
-    "@peek/contracts": "workspace:*",
+    "@pivoi/contracts": "workspace:*",
     "playwright-core": "1.65.0"
   }
 }

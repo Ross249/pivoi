@@ -10,6 +10,22 @@ export const cssSelectorSchema = z.string().min(1).max(1024).brand<"CssSelector"
 export const scoreSchema = z.number().nonnegative().brand<"Score">();
 export const countSchema = z.int().nonnegative().brand<"Count">();
 export const frameIdSchema = z.int().positive().brand<"FrameId">();
+const ipv4LoopbackPattern =
+  /^127\.(?:25[0-5]|2[0-4]\d|1?\d?\d)\.(?:25[0-5]|2[0-4]\d|1?\d?\d)\.(?:25[0-5]|2[0-4]\d|1?\d?\d)$/u;
+const localhostSubdomainPattern = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*\.localhost$/u;
+
+export function isLoopbackHost(hostname: string): boolean {
+  const normalized = hostname.trim().toLowerCase().replace(/\.$/u, "");
+  return (
+    normalized === "localhost" ||
+    localhostSubdomainPattern.test(normalized) ||
+    normalized === "::1" ||
+    normalized === "[::1]" ||
+    normalized === "0.0.0.0" ||
+    ipv4LoopbackPattern.test(normalized)
+  );
+}
+
 export const urlSchema = z.url({ protocol: /^https?$/ }).refine((value) => {
   const url = new URL(value);
   return url.username === "" && url.password === "";

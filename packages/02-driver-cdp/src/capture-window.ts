@@ -1,7 +1,7 @@
 import {
   captureFcpLimitMs, captureLimitMs, count, readyWindowMs, timestampMs,
   type CaptureBundle, type CaptureOptions, type CaptureProgress, type Clock, type TimestampMs,
-} from "@peek/contracts";
+} from "@pivoi/contracts";
 import { networkQuiet, type RequestKind } from "./barriers.ts";
 
 const loadFallbackMs = 3000;

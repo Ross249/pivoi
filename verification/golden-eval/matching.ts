@@ -1,4 +1,4 @@
-import type { DomNode } from "@peek/contracts";
+import type { DomNode } from "@pivoi/contracts";
 import type { Region } from "./annotation.ts";
 import type { Sample } from "./corpus.ts";
 import { inRegion, regionOverlap, type PaintRect } from "./regions.ts";

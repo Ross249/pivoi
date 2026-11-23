@@ -1,7 +1,7 @@
-import { hitTest } from "@peek/core-math";
+import { hitTest } from "@pivoi/core-math";
 import {
   score, type Anomaly, type CaptureBundle, type CapturedFrame, type DomNode, type SaliencyFrame, type Score,
-} from "@peek/contracts";
+} from "@pivoi/contracts";
 
 function lab(color: string): [number, number, number] | undefined {
   const parts = color.match(/[\d.]+/gu)?.map(Number);

@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { scorePredictions, type Prediction } from "../golden-eval/score.ts";
-import { localChoice } from "@peek/arbiter-jev";
-import { arbiterStateSchema } from "@peek/contracts";
+import { localChoice } from "@pivoi/arbiter-jev";
+import { arbiterStateSchema } from "@pivoi/contracts";
 
 test("local arbitration attributes peripheral distraction only to a selected edge candidate", () => {
     const choice = localChoice(arbiterStateSchema.parse({
@@ -36,7 +36,7 @@ test("OPT-2 calibration includes uncovered focus failures and targets selected-c
 });
 test("OPT-3 candidate budget preserves a changed headline outside a crowded control panel", async () => {
     const { distinctUnits, fillSpatialSlot } = await import("../../packages/01-core-math/src/candidates.ts");
-    const { candidateFocusSchema, viewportSchema, count } = await import("@peek/contracts");
+    const { candidateFocusSchema, viewportSchema, count } = await import("@pivoi/contracts");
     const controls = Array.from({ length: 8 }, (_, i) => candidateFocusSchema.parse({ frameId: 1, selector: `#control-${i}`, label: `Control ${i}`, role: "button", rect: { x: 20 + i * 100, y: 650, width: 80, height: 40 }, point: { x: 60 + i * 100, y: 670 }, saliency: 0.9 - i * 0.01, motion: 0, interactive: true, pendingHydration: false, visualChange: { mean: 0.5, peak: 0.9, share: 0.05, changedArea: 0.8 } }));
     const hero = candidateFocusSchema.parse({ frameId: 1, selector: "#hero", label: "A new story", role: "heading", rect: { x: 100, y: 160, width: 600, height: 80 }, point: { x: 400, y: 200 }, saliency: 0.5, motion: 0.3, interactive: false, pendingHydration: false, visualChange: { mean: 0.5, peak: 0.9, share: 0.4, changedArea: 0.8 } });
     const viewport = viewportSchema.parse({ width: 1000, height: 900 });
@@ -48,8 +48,8 @@ test("OPT-3 candidate budget preserves a changed headline outside a crowded cont
     assert.equal(result[0]?.selector, "#control-0");
 });
 test("OPT-4 state retains previous visible focus to distinguish reflow from attention relocation", async () => {
-    const { stateFor } = await import("@peek/arbiter-jev");
-    const { candidateFocusSchema, viewportSchema } = await import("@peek/contracts");
+    const { stateFor } = await import("@pivoi/arbiter-jev");
+    const { candidateFocusSchema, viewportSchema } = await import("@pivoi/contracts");
     const before = candidateFocusSchema.parse({ frameId: 1, selector: "#title", label: "Original title", role: "heading", rect: { x: 100, y: 100, width: 400, height: 80 }, point: { x: 300, y: 140 }, saliency: 0.8, motion: 0, interactive: false, pendingHydration: false });
     const after = candidateFocusSchema.parse({ ...before, frameId: 2, prevRect: before.rect, rect: { ...before.rect, y: 200 }, point: { ...before.point, y: 240 } });
     const result = stateFor({ candidates: [after], previousFocus: before, viewport: viewportSchema.parse({ width: 1000, height: 900 }), mode: "offline", transition: "layout" });
@@ -58,8 +58,8 @@ test("OPT-4 state retains previous visible focus to distinguish reflow from atte
     }).priorFocus, { label: "Original title", role: "heading", currentIndex: 0, stationary: false });
 });
 test("OPT-5 an unchanged selected focus cannot be an attention jump", async () => {
-    const { constrainAttribution } = await import("@peek/arbiter-jev");
-    const { arbiterStateSchema, arbiterChoiceSchema } = await import("@peek/contracts");
+    const { constrainAttribution } = await import("@pivoi/arbiter-jev");
+    const { arbiterStateSchema, arbiterChoiceSchema } = await import("@pivoi/contracts");
     const state = arbiterStateSchema.parse({ transition: "motion", priorFocus: { label: "Privacy panel", role: "banner", currentIndex: 0, stationary: true }, candidates: [{ label: "Privacy panel", role: "banner", position: "center", weight: "strong", motion: true, interactive: false, overlay: true, displacement: 0 }] });
     const choice = arbiterChoiceSchema.parse({ index: 0, probabilities: [0.9, 0.1], confidence: 0.9, attribution: "PERIPHERAL_MOTION_DISTRACTION", tokens: 100 });
     const constrained = constrainAttribution(state, choice);
@@ -69,8 +69,8 @@ test("OPT-5 an unchanged selected focus cannot be an attention jump", async () =
     assert.equal(constrainAttribution({ ...state, candidates: [{ ...state.candidates[0]!, displacement: 0.5 as never }] }, choice).attribution, choice.attribution);
 });
 test("OPT-6 a growing box with unchanged origin can still move the focus point", async () => {
-    const { stateFor, constrainAttribution } = await import("@peek/arbiter-jev");
-    const { candidateFocusSchema, viewportSchema, arbiterChoiceSchema } = await import("@peek/contracts");
+    const { stateFor, constrainAttribution } = await import("@pivoi/arbiter-jev");
+    const { candidateFocusSchema, viewportSchema, arbiterChoiceSchema } = await import("@pivoi/contracts");
     const before = candidateFocusSchema.parse({ frameId: 1, selector: "#panel", label: "Panel", role: "banner", rect: { x: 100, y: 100, width: 400, height: 80 }, point: { x: 300, y: 140 }, saliency: 0.8, motion: 0, interactive: false, pendingHydration: false });
     const after = candidateFocusSchema.parse({ ...before, frameId: 2, prevRect: before.rect, rect: { ...before.rect, height: 400 }, point: { x: 300, y: 300 } });
     const state = stateFor({ candidates: [after], previousFocus: before, viewport: viewportSchema.parse({ width: 1000, height: 900 }), mode: "offline", transition: "layout" });
@@ -80,15 +80,15 @@ test("OPT-6 a growing box with unchanged origin can still move the focus point",
 
 test("OPT-7 filling a spare slot never duplicates a semantic unit localized by motion", async () => {
     const { fillSpatialSlot } = await import("../../packages/01-core-math/src/candidates.ts");
-    const { candidateFocusSchema, viewportSchema, count } = await import("@peek/contracts");
+    const { candidateFocusSchema, viewportSchema, count } = await import("@pivoi/contracts");
     const candidate = candidateFocusSchema.parse({frameId:1,selector:"#media",label:"Media",role:"image",rect:{x:0,y:0,width:1000,height:900},point:{x:500,y:100},saliency:0.8,motion:0.8,interactive:false,pendingHydration:false,visualChange:{mean:0.5,peak:1,share:1,changedArea:1}});
     const localized = candidateFocusSchema.parse({...candidate,point:{x:500,y:800}});
     assert.equal(fillSpatialSlot([localized],[candidate],viewportSchema.parse({width:1000,height:900}),count(8)).length,1);
 });
 
 test("OPT-8 sceneKind separates static/reflow frames from active changes, new overlays, and peripheral motion", async () => {
-    const { sceneKind } = await import("@peek/arbiter-jev");
-    const { arbiterStateSchema } = await import("@peek/contracts");
+    const { sceneKind } = await import("@pivoi/arbiter-jev");
+    const { arbiterStateSchema } = await import("@pivoi/contracts");
     assert.equal(sceneKind(arbiterStateSchema.parse({
         transition: "initial",
         observation: { beforeBlank: true, change: 0.5, peak: 1 },
@@ -154,8 +154,8 @@ test("OPT-8 sceneKind separates static/reflow frames from active changes, new ov
 });
 
 test("OPT-9 classifyAttribution and constrainAttribution enforce physical diversion causality", async () => {
-    const { classifyAttribution, constrainAttribution } = await import("@peek/arbiter-jev");
-    const { arbiterChoiceSchema, arbiterStateSchema, count, normalizedRatio } = await import("@peek/contracts");
+    const { classifyAttribution, constrainAttribution } = await import("@pivoi/arbiter-jev");
+    const { arbiterChoiceSchema, arbiterStateSchema, count, normalizedRatio } = await import("@pivoi/contracts");
     const initial = arbiterStateSchema.parse({
         transition: "initial",
         observation: { beforeBlank: true, change: 0.5, peak: 1 },
@@ -203,8 +203,8 @@ test("OPT-9 classifyAttribution and constrainAttribution enforce physical divers
 });
 
 test("OPT-10 formatArbiterPrompt omits priorFocus and caps long labels cleanly", async () => {
-    const { formatArbiterPrompt } = await import("@peek/arbiter-jev");
-    const { arbiterStateSchema } = await import("@peek/contracts");
+    const { formatArbiterPrompt } = await import("@pivoi/arbiter-jev");
+    const { arbiterStateSchema } = await import("@pivoi/contracts");
     const prompt = formatArbiterPrompt(arbiterStateSchema.parse({
         transition: "layout",
         priorFocus: { label: "SECRET_PRIOR_SENTINEL", role: "heading", currentIndex: null, stationary: false },
@@ -217,8 +217,8 @@ test("OPT-10 formatArbiterPrompt omits priorFocus and caps long labels cleanly",
 });
 
 test("OPT-12 eight dense CJK labels stay within the UTF-8 allowance without losing candidate signals", async () => {
-    const { formatArbiterPrompt } = await import("@peek/arbiter-jev");
-    const { arbiterStateSchema } = await import("@peek/contracts");
+    const { formatArbiterPrompt } = await import("@pivoi/arbiter-jev");
+    const { arbiterStateSchema } = await import("@pivoi/contracts");
     const state = arbiterStateSchema.parse({
         transition: "motion",
         observation: { beforeBlank: false, change: 0.5, peak: 1 },
@@ -240,8 +240,8 @@ test("OPT-12 eight dense CJK labels stay within the UTF-8 allowance without losi
 });
 
 test("OPT-14 late dominant media injection into an already-fixed layout classifies as abrupt-reveal", async () => {
-    const { sceneKind } = await import("@peek/arbiter-jev");
-    const { arbiterStateSchema } = await import("@peek/contracts");
+    const { sceneKind } = await import("@pivoi/arbiter-jev");
+    const { arbiterStateSchema } = await import("@pivoi/contracts");
     const fixedItem = (label: string) => ({
         label, role: "link" as const, position: "center" as const, weight: "moderate" as const,
         motion: false, interactive: true, overlay: false, displacement: 0,
@@ -271,8 +271,8 @@ test("OPT-14 late dominant media injection into an already-fixed layout classifi
 
 test("OPT-13 the cassette key commits to the exact outbound Jev request as well as the local state", async (context) => {
     const { createHash } = await import("node:crypto");
-    const { arbiterSchemaVersion, arbiterStateSchema, timestampMs } = await import("@peek/contracts");
-    const { canonicalJson, cassetteKey, jevModel, officialEndpoint, requestChoice } = await import("@peek/arbiter-jev");
+    const { arbiterSchemaVersion, arbiterStateSchema, timestampMs } = await import("@pivoi/contracts");
+    const { canonicalJson, cassetteKey, jevModel, officialEndpoint, requestChoice } = await import("@pivoi/arbiter-jev");
     const state = arbiterStateSchema.parse({
         transition: "initial",
         candidates: [{ label: "Headline", role: "heading", position: "center", weight: "strong", motion: false, interactive: false }],
@@ -292,8 +292,8 @@ test("OPT-13 the cassette key commits to the exact outbound Jev request as well 
 });
 
 test("OPT-11 settled steady frames classify as settled-view while localized motion stays active and static layout stays static-or-reflow", async () => {
-    const { sceneKind } = await import("@peek/arbiter-jev");
-    const { arbiterStateSchema } = await import("@peek/contracts");
+    const { sceneKind } = await import("@pivoi/arbiter-jev");
+    const { arbiterStateSchema } = await import("@pivoi/contracts");
     assert.equal(sceneKind(arbiterStateSchema.parse({
         transition: "steady",
         priorFocus: { label: "Python 3.15.2 documentation", role: "heading", currentIndex: 0, stationary: true },

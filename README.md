@@ -12,11 +12,16 @@ Check dependencies and install Chromium.
 npx @jimluo/pivoi check --setup
 ```
 
-Audit a website.
+Audit a website or local dev server.
 
 ```sh
 npx @jimluo/pivoi example.com
+npx @jimluo/pivoi localhost:3000
+npx @jimluo/pivoi :5173
+npx @jimluo/pivoi https://localhost:3000
 ```
+
+Loopback targets (`localhost`, `*.localhost`, `127.x.x.x`, `[::1]`, `0.0.0.0`, and `:port` shorthand) bypass system proxies, accept self-signed local HTTPS certificates, and ignore persistent dev-server HMR/SSE connections during network quiet detection.
 
 For a global installation, run these commands.
 
@@ -55,7 +60,7 @@ pivoi --help                              Show help
 | `--viewport <WxH>` | Custom viewport size, e.g. `1440x900` |
 | `--throttle <mode>` | Network/CPU profile: `none` (default) or `4g` |
 | `--timeout <ms>` | Hard capture timeout in ms (default: `60000`) |
-| `--out <dir>` | Report output directory |
+| `--out <dir>` | Report output directory (default: `~/Downloads/pivoi/<run>`) |
 | `--no-open` | Do not open `report.html` automatically |
 | `--plain` | Plain text progress output (no interactive terminal UI) |
 | `-h, --help` | Show help |
@@ -63,7 +68,7 @@ pivoi --help                              Show help
 
 ## Output
 
-Each audit saves these files under `./artifacts/audit/<timestamp>-<pid>/` by default.
+Each audit saves these files under `~/Downloads/pivoi/<timestamp>-<pid>/` by default.
 
 - `report.html` — interactive timeline, heatmap, DOM boxes, and gaze path
 - `report.json` — machine-readable metrics (`TTFA`, `pCLS`, `hijacks`, `churn`, `AHI`, `H(t)`)

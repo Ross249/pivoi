@@ -10,7 +10,7 @@ import {
   type Point,
   type SaliencyWeight,
   type Viewport,
-} from "@peek/contracts";
+} from "@pivoi/contracts";
 
 interface Grid {
   columns: number;
