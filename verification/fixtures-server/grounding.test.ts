@@ -235,3 +235,12 @@ test("GROUND-11 inline image data never supplies a filename label; explicit name
   assert.equal(nodes.find(n => n.selector === "#inline")?.label, "Image on first.test");
   assert.equal(nodes.find(n => n.selector === "#named")?.label, "Product preview");
 });
+
+test("GROUND-12 opaque mixed-case CMS image IDs fall back to host labels while readable CamelCase filenames stay", async () => {
+  const { nodes } = await observe(`
+    <img id="framer" width="200" height="120" src="https://framerusercontent.com/images/wuRlyRYOF7073swU8lZMxYwTso.png?width=4000">
+    <img id="readable" width="200" height="120" src="https://first.test/assets/ProductPreview2026.png">
+  `);
+  assert.equal(nodes.find(n => n.selector === "#framer")?.label, "Image on first.test");
+  assert.equal(nodes.find(n => n.selector === "#readable")?.label, "ProductPreview2026");
+});

@@ -203,10 +203,12 @@ export function decodeDom(snapshot: Snapshot, frame: string, viewport: Viewport,
         .at(-1)
         ?.replace(/\.[a-z0-9]+$/iu, "")
         .replace(/[_-]+/gu, " ") ?? "";
-    const imageName =
-      imagePath && !(imagePath.length >= 20 && /^[a-f0-9 .]+$/iu.test(imagePath))
-        ? imagePath
-        : "";
+    const opaqueHash =
+      imagePath.length >= 20 && /^[a-f0-9 .]+$/iu.test(imagePath) ||
+      imagePath.length >= 16 && /^[a-z0-9]+$/iu.test(imagePath) && /[a-z]/u.test(imagePath)
+        && /[A-Z]/u.test(imagePath) && /\d/u.test(imagePath)
+        && (imagePath.match(/[a-z][A-Z]|[A-Z]\d|\d[A-Za-z]/gu)?.length ?? 0) >= 4;
+    const imageName = imagePath && !opaqueHash ? imagePath : "";
     const fullLabel =
       [
         namedBy,
