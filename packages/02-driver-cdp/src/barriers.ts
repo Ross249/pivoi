@@ -1,94 +1,62 @@
 import type { CDPSession } from "playwright-core";
-import { timestampMs, type Clock, type Count, type TimestampMs } from "@peek/contracts";
+import { timestampMs, type Count, type TimestampMs } from "@peek/contracts";
 
-const alwaysCriticalResourceTypes = new Set(["Document", "Stylesheet", "Font"]);
-const sameOriginCriticalResourceTypes = new Set(["Script", "Image", "Media"]);
-const backgroundResourceTypes = new Set(["XHR", "Fetch"]);
-const sceneAsset = /\.(?:glb|gltf|bin|wasm|ktx2|hdr|exr|drc|basis|f32|gz)$/iu;
+const sceneAsset = /\.(?:glb|gltf|bin|wasm|ktx2|hdr|exr|drc|basis|f32|gz|data)$/iu;
+const loadBlockers = new Set(["Document", "Stylesheet", "Script", "Font"]);
+const trackingHost = /(?:^|\.)(?:google-analytics\.com|googletagmanager\.com|doubleclick\.net)$/u;
 
-/** Classify whether a CDP network request blocks quiet settlement, gets a background grace window, or is ignored. */
-export function classifyRequestCriticality(
-  type: string | undefined,
-  requestUrl: string,
-  pageOrigin: string,
-): "critical" | "background" | "ignore" {
-  if (!type || alwaysCriticalResourceTypes.has(type)) return "critical";
-  if (sameOriginCriticalResourceTypes.has(type)) {
-    if (!pageOrigin || !URL.canParse(requestUrl)) return "critical";
-    return new URL(requestUrl).origin === pageOrigin ? "critical" : "background";
-  }
-  if (backgroundResourceTypes.has(type)) {
-    const url = URL.parse(requestUrl);
-    return url?.origin === pageOrigin && sceneAsset.test(url.pathname) ? "critical" : "background";
-  }
-  return "ignore";
+export type RequestKind = "request" | "load" | "scene" | "ignore";
+
+export function classifyRequest(type: string | undefined, requestUrl: string): RequestKind {
+  const url = URL.parse(requestUrl);
+  if (!url || !["http:", "https:"].includes(url.protocol) || type === "Ping" || type === "WebSocket") return "ignore";
+  if (sceneAsset.test(url.pathname)) return "scene";
+  if (type !== "Document" && trackingHost.test(url.hostname)) return "ignore";
+  return type && loadBlockers.has(type) ? "load" : "request";
 }
 
 export function waitForFrameAck(session: CDPSession, id: Count, signal: AbortSignal): Promise<unknown> {
   return session.send("Page.screencastFrameAck", { sessionId: id }, { signal, timeout: 250 });
 }
 
-export function waitForCdpQuietWindow(clock: Clock, quietMs: TimestampMs, signal: AbortSignal): {
-  settled: Promise<boolean>;
-  activity(): void;
-  hold(held: boolean): void;
-  resetRequests(): void;
-  navigationCommitted(): void;
-  requestStarted(id: string, critical?: boolean): void;
-  requestFinished(id: string): void;
-} {
-  const criticalInflight = new Set<string>();
-  const backgroundInflight = new Set<string>();
-  let committed = false;
-  let held = false;
-  let finished = false;
-  let lastActivityAt = clock.now();
-  let cancel: (() => void) | undefined;
-  const { promise: settled, resolve } = Promise.withResolvers<boolean>();
-  const abort = () => finish(false);
-  function finish(quiet: boolean): void {
-    finished = true;
-    cancel?.();
-    cancel = undefined;
-    signal.removeEventListener("abort", abort);
-    resolve(quiet);
+export function networkQuiet() {
+  const inflight = new Map<string, { kind: Exclude<RequestKind, "ignore">; loader: string }>();
+  let scenes = 0, blocksLoad = 0;
+  let quietSince: TimestampMs | undefined = timestampMs(0);
+  let fallbackSince: TimestampMs | undefined = quietSince;
+  let streamQuietSince: TimestampMs | undefined = quietSince;
+
+  function change(kind: RequestKind | undefined, delta: 1 | -1) {
+    if (kind === "scene") scenes += delta;
+    if (kind === "load") blocksLoad += delta;
   }
-  function schedule(): void {
-    cancel?.();
-    cancel = undefined;
-    if (finished || signal.aborted || held || !committed || criticalInflight.size > 0) return;
-    const windowMs = backgroundInflight.size > 0 ? quietMs * 2 : quietMs;
-    const remaining = Math.max(0, windowMs - (clock.now() - lastActivityAt));
-    cancel = clock.after(timestampMs(remaining), () => finish(true));
+  function update(at: TimestampMs) {
+    quietSince = inflight.size <= 2 && scenes === 0 ? quietSince ?? at : undefined;
+    fallbackSince = quietSince !== undefined && blocksLoad === 0 ? fallbackSince ?? at : undefined;
+    streamQuietSince = inflight.size <= 2 && blocksLoad === 0 ? streamQuietSince ?? at : undefined;
   }
-  function activity(): void {
-    lastActivityAt = clock.now();
-    schedule();
-  }
-  if (signal.aborted) abort();
-  else signal.addEventListener("abort", abort, { once: true });
   return {
-    settled,
-    activity,
-    hold(value) { if (value !== held) { held = value; schedule(); } },
-    resetRequests() { criticalInflight.clear(); backgroundInflight.clear(); activity(); },
-    navigationCommitted() { committed = true; activity(); },
-    requestStarted(id, critical = true) {
-      if (critical) {
-        backgroundInflight.delete(id);
-        criticalInflight.add(id);
-        activity();
-      } else {
-        criticalInflight.delete(id);
-        backgroundInflight.add(id);
-        schedule();
+    get scenes() { return scenes; },
+    get quietSince() { return quietSince; },
+    get fallbackSince() { return fallbackSince; },
+    get streamQuietSince() { return streamQuietSince; },
+    request(id: string, kind: RequestKind, loader: string, at: TimestampMs) {
+      change(inflight.get(id)?.kind, -1);
+      if (kind === "ignore") inflight.delete(id);
+      else {
+        inflight.set(id, { kind, loader });
+        change(kind, 1);
       }
+      update(at);
     },
-    requestFinished(id) {
-      const wasCritical = criticalInflight.delete(id);
-      const wasBackground = backgroundInflight.delete(id);
-      if (wasCritical) activity();
-      else if (wasBackground) schedule();
+    reset(loader: string, at: TimestampMs) {
+      for (const [id, entry] of inflight) {
+        if (entry.loader === loader) continue;
+        change(entry.kind, -1);
+        inflight.delete(id);
+      }
+      quietSince = fallbackSince = streamQuietSince = undefined;
+      update(at);
     },
   };
 }

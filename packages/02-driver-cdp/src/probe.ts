@@ -27,7 +27,9 @@ export const probeSource = `
    };
   function observe(type, accept) {
     if (PerformanceObserver.supportedEntryTypes.includes(type)) {
-      new PerformanceObserver(list => list.getEntries().forEach(accept)).observe({type, buffered:true});
+      const observer = new PerformanceObserver(list => list.getEntries().forEach(accept));
+      observer.observe({type, buffered:true});
+      return observer;
     }
   }
   observe("paint", entry => {
@@ -37,7 +39,20 @@ export const probeSource = `
     send("LAYOUT_SHIFT", entry.startTime, {score:entry.value,hadRecentInput:entry.hadRecentInput,
       sources:entry.sources.slice(0,8).map(s => ({selector:selector(s.node),previous:box(s.previousRect),current:box(s.currentRect)}))});
   });
-  observe("longtask", entry => send("LONG_TASK", entry.startTime, {durationMs:entry.duration}));
+  let lastLongTaskEnd = 0;
+  const recordTask = entry => {
+    if (entry.duration > 50) lastLongTaskEnd = Math.max(lastLongTaskEnd, entry.startTime + entry.duration);
+    send("LONG_TASK", entry.startTime, {durationMs:entry.duration});
+  };
+  const taskObserver = observe("longtask", recordTask);
+  const readLastTask = () => {
+    taskObserver?.takeRecords().forEach(recordTask);
+    return lastLongTaskEnd;
+  };
+  globalThis.peekCpuQuietFor = () => {
+    const end = readLastTask(), gap = performance.now() - end;
+    return new Promise(resolve => setTimeout(() => resolve(readLastTask() === end ? gap : 0), 150));
+  };
   observe("mark", entry => {
     const prefix = "peek:hydrated:";
     if (entry.name.startsWith(prefix)) {
@@ -63,6 +78,20 @@ export const probeSource = `
   }).observe(document, {subtree:true,attributes:true,attributeOldValue:true,attributeFilter:["data-peek-unhydrated"]});
 })();
 `;
+
+export function nonWhiteFrameSource(png: string): string {
+  return `(async () => {
+    const bytes = Uint8Array.fromBase64(${JSON.stringify(png)});
+    const bitmap = await createImageBitmap(new Blob([bytes], {type:"image/png"}));
+    const canvas = new OffscreenCanvas(32,32);
+    const ctx = canvas.getContext("2d", {alpha:false, willReadFrequently:true});
+    ctx.fillStyle = "white";
+    ctx.fillRect(0,0,32,32);
+    ctx.drawImage(bitmap,0,0,32,32);
+    bitmap.close();
+    return ctx.getImageData(0,0,32,32).data.some((value, index) => index % 4 !== 3 && value < 245);
+  })()`;
+}
 
 export const interactionSource = `
 (() => {

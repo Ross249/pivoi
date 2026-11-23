@@ -99,7 +99,7 @@ export default {
       }),
     ),
     "no-imperative-timers-in-capture": rule(
-      "Use waitForCdpQuietWindow, waitForFrameAck, or an injected Clock. Put the platform timeout in clock-primitive.ts.",
+      "Use waitForFrameAck or an injected Clock. Put the platform timeout in clock-primitive.ts.",
       (_context, report) => ({
         ...modules(node => { if (/^(?:node:)?timers(?:\/|$)/u.test(node?.value ?? "")) report(node); }),
         Identifier(node) {

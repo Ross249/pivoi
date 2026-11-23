@@ -1,19 +1,20 @@
 import { chromium, devices, type Browser, type CDPSession, type Page } from "playwright-core";
 import {
-  captureBundleSchema, captureEventSchema, errorMessage, failure, success, timestampMs,
+  captureBundleSchema, captureEventSchema, captureLimitMs, errorMessage, failure, success, timestampMs,
   type AuditError, type CaptureBundle, type CaptureEvent, type CaptureNotification, type CaptureOptions,
   type CapturePort, type CaptureProgress, type Clock, type Result, type TimestampMs,
 } from "@peek/contracts";
-import { classifyRequestCriticality } from "./barriers.ts";
+import { classifyRequest } from "./barriers.ts";
 import { captureWindow } from "./capture-window.ts";
 import { loadingProbeSource } from "./loading-probe.ts";
-import { interactionSource, probeBinding, probeSource, probeWorld } from "./probe.ts";
+import { interactionSource, nonWhiteFrameSource, probeBinding, probeSource, probeWorld } from "./probe.ts";
 import { Screencast } from "./screencast.ts";
 
 async function install(session: CDPSession, options: CaptureOptions, signal: AbortSignal): Promise<string> {
   const cdp = { signal, timeout: 2000 };
   await session.send("Page.enable", {}, cdp);
   const { frameTree } = await session.send("Page.getFrameTree", {}, cdp);
+  await session.send("Page.setLifecycleEventsEnabled", { enabled: true }, cdp);
   await session.send("Runtime.enable", {}, cdp);
   await session.send("Runtime.addBinding", { name: probeBinding, executionContextName: probeWorld }, cdp);
   await session.send("Page.addScriptToEvaluateOnNewDocument", { source: probeSource + loadingProbeSource(options.wait), worldName: probeWorld }, cdp);
@@ -41,82 +42,129 @@ async function observe(
   const targetGone = new AbortController();
   const badNavigation = new AbortController();
   const signal = AbortSignal.any([external, targetGone.signal, badNavigation.signal]);
-  const barrier = captureWindow(clock, started, options, signal, progress);
   const events: CaptureEvent[] = [];
   const degradations = new Map<AuditError["code"], AuditError>();
   const degrade = (code: AuditError["code"], message: string) => {
     if (!degradations.has(code)) degradations.set(code, { code, message: message.slice(0, 500) });
   };
-  const frames = new Screencast(session, mainFrame, options.viewport, clock, started, wall, signal, notify, degrade, barrier.activity,
-    barrier);
+  let probeContext: number | undefined;
+  const barrier = captureWindow(clock, started, options, signal, progress, async (ms, checkSignal) => {
+    if (probeContext === undefined) return false;
+    const { result, exceptionDetails } = await session.send("Runtime.evaluate", {
+      contextId: probeContext, expression: "peekCpuQuietFor()", awaitPromise: true, returnByValue: true,
+    }, { signal: checkSignal, timeout: 1000 });
+    if (exceptionDetails) degrade("CAPTURE_FAILED", "Could not verify CPU quiet in the browser probe.");
+    return typeof result.value === "number" && result.value >= ms;
+  });
   let accepting = true;
   let reachedPage = false;
-  let mainOrigin = URL.canParse(options.url) ? new URL(options.url).origin : "";
+  let mainLoader: string | undefined;
   let documentGeneration = 0;
-  const bindings = new Map<number, number>();
+  const paintCheck = new AbortController();
+  const paintSignal = AbortSignal.any([signal, paintCheck.signal]);
+  let cancelPaintTimer: (() => void) | undefined, checkingPaint = false, testedPng = "";
+  const frames = new Screencast(session, mainFrame, options.viewport, clock, started, wall, signal, notify, degrade, () => {
+    barrier.visualChange();
+    scheduleVisualPaint();
+  }, barrier);
+
+  function scheduleVisualPaint() {
+    if (paintSignal.aborted || cancelPaintTimer || checkingPaint || !barrier.needsVisualPaint
+      || !frames.latestPng || frames.latestPng === testedPng || probeContext === undefined) return;
+    cancelPaintTimer = clock.after(timestampMs(100), () => {
+      cancelPaintTimer = undefined;
+      const png = frames.latestPng;
+      if (paintSignal.aborted || !barrier.needsVisualPaint || !png || png === testedPng || probeContext === undefined) return;
+      const generation = documentGeneration;
+      testedPng = png;
+      checkingPaint = true;
+      void session.send("Runtime.evaluate", {
+        contextId: probeContext, expression: nonWhiteFrameSource(png), awaitPromise: true, returnByValue: true,
+      }, { signal: paintSignal, timeout: 750 })
+        .then(({ result, exceptionDetails }) => {
+          if (generation !== documentGeneration || !barrier.needsVisualPaint) return;
+          if (exceptionDetails) degrade("CAPTURE_FAILED", "Could not check the loaded frame for visible pixels.");
+          if (result.value === true) barrier.firstPaint();
+        })
+        .catch(error => {
+          if (!paintSignal.aborted && generation === documentGeneration && barrier.needsVisualPaint) {
+            testedPng = "";
+            degrade("CAPTURE_BACKPRESSURE", `Visual paint check failed. ${errorMessage(error)}`);
+          }
+        })
+        .finally(() => { checkingPaint = false; scheduleVisualPaint(); });
+    });
+  }
 
   page.on("crash", () => targetGone.abort("Chromium renderer crashed"));
   page.on("close", () => targetGone.abort("Chromium page closed"));
   session.on("close", () => targetGone.abort("CDP session closed"));
   session.on("Page.frameNavigated", ({ frame }) => {
     if (frame.id !== mainFrame) return;
-    if (URL.canParse(frame.url)) mainOrigin = new URL(frame.url).origin;
+    frames.navigate(documentGeneration > 0);
+    events.length = 0;
     documentGeneration++;
-    const resetCommitted = reachedPage;
-    if (reachedPage) {
-      events.length = 0;
-      barrier.resetDocument();
-    }
-    frames.navigate(resetCommitted);
-    barrier.activity();
+    probeContext = undefined;
+    testedPng = "";
+    mainLoader = frame.loaderId;
+    barrier.navigationCommitted(mainLoader);
+  });
+  session.on("Page.lifecycleEvent", ({ frameId, loaderId, name }) => {
+    if (frameId !== mainFrame || loaderId !== mainLoader) return;
+    if (name === "DOMContentLoaded") barrier.domContentLoaded();
+    else if (name === "load") { barrier.load(); scheduleVisualPaint(); }
   });
   session.on("Runtime.executionContextCreated", ({ context }) => {
     const aux = context.auxData as { frameId?: string } | undefined;
-    if (context.name === probeWorld && aux?.frameId === mainFrame) bindings.set(context.id, documentGeneration);
+    if (context.name === probeWorld && aux?.frameId === mainFrame && mainLoader !== undefined) {
+      probeContext = context.id;
+      scheduleVisualPaint();
+    }
   });
-  session.on("Runtime.executionContextDestroyed", ({ executionContextId }) => { bindings.delete(executionContextId); });
-  session.on("Runtime.executionContextsCleared", () => bindings.clear());
+  session.on("Runtime.executionContextDestroyed", ({ executionContextId }) => {
+    if (executionContextId === probeContext) probeContext = undefined;
+  });
+  session.on("Runtime.executionContextsCleared", () => { probeContext = undefined; });
   session.on("Runtime.bindingCalled", event => {
     if (!accepting || event.name !== probeBinding || event.payload.length > 16_384
-      || !bindings.has(event.executionContextId) || bindings.get(event.executionContextId) !== documentGeneration) return;
+      || event.executionContextId !== probeContext) return;
     try {
       const value: unknown = JSON.parse(event.payload);
       if (!value || typeof value !== "object" || !("epochMs" in value)) return;
       const { epochMs, ...fields } = value;
       if (typeof epochMs !== "number" || !Number.isFinite(epochMs)) return;
-      const delta = epochMs - wall, received = elapsed();
-      if (delta < -10 || delta > received + 100) return;
       if ("kind" in value && value.kind === "LOADING_STATE") {
         if ("overlay" in value && typeof value.overlay === "boolean" && "match" in value && typeof value.match === "boolean") {
-          barrier.domState(value.overlay, value.match, timestampMs(Math.max(0, Math.min(delta, received))));
+          barrier.domState(value.overlay, value.match);
         }
         return;
+      }
+      const delta = epochMs - wall, received = elapsed();
+      if (delta < -10 || delta > received + 100) return;
+      const result = captureEventSchema.safeParse({ ...fields, timestampMs: Math.max(0, delta) });
+      if (!result.success) { degrade("CAPTURE_FAILED", "Discarded invalid browser timing evidence."); return; }
+      const parsed = result.data;
+      if (parsed.kind === "FIRST_PAINT") {
+        frames.firstPaint(parsed.timestampMs);
+        barrier.firstPaint();
+      } else if (parsed.kind === "LONG_TASK" && parsed.durationMs > 50) {
+        barrier.longTask(timestampMs(parsed.timestampMs + parsed.durationMs), parsed.durationMs);
       }
       if (events.length >= 2048) {
         degrade("CAPTURE_PROBE_OVERFLOW", "The browser observation event limit was reached.");
         return;
       }
-      const result = captureEventSchema.safeParse({ ...fields, timestampMs: Math.max(0, delta) });
-      if (!result.success) { degrade("CAPTURE_FAILED", "Discarded invalid browser timing evidence."); return; }
-      const parsed = result.data;
-      if (parsed.kind === "FIRST_PAINT") frames.firstPaint(parsed.timestampMs);
       if (parsed.kind === "HYDRATED" && events.some(item => item.kind === "HYDRATED" && item.selector === parsed.selector)) return;
-      events.push(result.data);
-      barrier.activity();
+      events.push(parsed);
     } catch (error) {
       degrade("CAPTURE_FAILED", `Invalid browser observation. ${errorMessage(error)}`);
     }
   });
   session.on("Network.requestWillBeSent", event => {
-    const kind = classifyRequestCriticality(event.type, event.request.url, mainOrigin);
-    if (kind !== "ignore") barrier.requestStarted(event.requestId, kind === "critical");
-    else if (event.redirectResponse) barrier.requestFinished(event.requestId);
-    barrier.sceneRequest(event.requestId, kind === "critical" && (event.type === "Fetch" || event.type === "XHR"));
+    if (!event.loaderId) return;
+    barrier.request(event.requestId, classifyRequest(event.type, event.request.url), event.loaderId);
   });
-  const requestFinished = ({ requestId }: { requestId: string }) => {
-    barrier.requestFinished(requestId);
-    barrier.sceneRequest(requestId, false);
-  };
+  const requestFinished = ({ requestId }: { requestId: string }) => barrier.request(requestId, "ignore");
   session.on("Network.loadingFinished", requestFinished);
   session.on("Network.loadingFailed", event => {
     requestFinished(event);
@@ -136,29 +184,30 @@ async function observe(
     await frames.seal(timestampMs(0), false);
     await session.send("Page.startScreencast", { format: "png", everyNthFrame: 1,
       maxWidth: options.viewport.width, maxHeight: options.viewport.height }, { signal, timeout: 1000 });
-    const navigation = page.goto(options.url, { waitUntil: "commit", timeout: options.timeoutMs })
+    const navigation = page.goto(options.url, { waitUntil: "commit", timeout: captureLimitMs(options) })
       .then(response => {
         if (response && response.status() >= 400) badNavigation.abort(`Navigation returned HTTP ${response.status()}`);
-        else {
-          reachedPage = true;
-          barrier.navigationCommitted();
-        }
+        else reachedPage = true;
       })
       .catch(error => {
         badNavigation.abort(errorMessage(error));
       });
     const endedBy = await barrier.settled;
+    cancelPaintTimer?.();
+    paintCheck.abort();
     if (external.aborted) return failure("AUDIT_DEADLINE", "Audit was cancelled before capture completed.");
     if (targetGone.signal.aborted) return failure("TARGET_GONE", String(targetGone.signal.reason));
     if (badNavigation.signal.aborted) return failure("CAPTURE_FAILED", String(badNavigation.signal.reason));
     if (!reachedPage) {
       return failure("CAPTURE_FAILED", "The page did not commit navigation within the capture deadline.");
     }
-    if (endedBy === "HARD_TIMEOUT") degrade("CAPTURE_HARD_TIMEOUT", barrier.tracking && barrier.readyAtMs === undefined
-      ? "Loading did not complete before the capture deadline." : "The page remained active through the capture deadline.");
+    if (endedBy === "HARD_TIMEOUT") degrade("CAPTURE_HARD_TIMEOUT", !barrier.hasPaint
+      ? "No first contentful paint or non-white loaded frame before the capture deadline."
+      : barrier.readyAtMs === undefined ? "Loading did not complete before the capture deadline."
+        : "The capture deadline cut the ready window short.");
     notify({ action: "drain" });
     const sealedGeneration = documentGeneration;
-    const cutoff = timestampMs(Math.min(elapsed(), barrier.limitMs));
+    const cutoff = barrier.limitMs;
     await frames.stop(cutoff);
     try {
       await session.send("Page.stopScreencast", {}, { signal, timeout: 250 });
@@ -178,7 +227,8 @@ async function observe(
     const needsInterval = events.some(event => event.kind === "LAYOUT_SHIFT" && !event.hadRecentInput
       && event.timestampMs > lastTime && event.timestampMs <= cutoff);
     const missingAlignedDom = frames.frames.length >= 2 && frames.frames.slice(1).every(frame => frame.staleDom);
-    const missingReady = endedBy === "READY_WINDOW" && !frames.frames.some(frame => frame.phase === "ready");
+    const missingReady = (endedBy === "READY_WINDOW" || barrier.hadLoader && barrier.readyAtMs !== undefined)
+      && !frames.frames.some(frame => frame.phase === "ready");
     if (needsInterval || frames.frames.length < 2 || missingAlignedDom || missingReady) {
       try {
         await frames.seal(cutoff, needsInterval || missingAlignedDom || missingReady, true);
@@ -201,6 +251,8 @@ async function observe(
     return success(bundle.data);
   } finally {
     accepting = false;
+    paintCheck.abort();
+    cancelPaintTimer?.();
     barrier.dispose();
     await frames.stop();
   }

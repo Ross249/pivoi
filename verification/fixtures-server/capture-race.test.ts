@@ -1,12 +1,32 @@
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { test } from "node:test";
+import fc from "fast-check";
 import type { CDPSession } from "playwright-core";
 import { captureOptionsSchema, timestampMs, viewportSchema, type CaptureNotification, type Clock } from "@peek/contracts";
 import { CaptureProtocol } from "@peek/orchestrator";
-import { classifyRequestCriticality, waitForCdpQuietWindow } from "../../packages/02-driver-cdp/src/barriers.ts";
+import { classifyRequest, networkQuiet, type RequestKind } from "../../packages/02-driver-cdp/src/barriers.ts";
 import { createCaptureDriver, createClock } from "../../packages/02-driver-cdp/src/index.ts";
 import { Screencast } from "../../packages/02-driver-cdp/src/screencast.ts";
+
+async function captureHtml(html: string, limits: { quietMs: number; maxWaitForFcpMs?: number }) {
+  const server = createServer((_req, res) => {
+    res.writeHead(200, { "content-type": "text/html; charset=utf-8", connection: "close" }).end(html);
+  });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  assert.ok(address && typeof address === "object");
+  try {
+    const options = captureOptionsSchema.parse({
+      url: `http://127.0.0.1:${address.port}/`, viewport: { width: 800, height: 600 }, throttle: "none", timeoutMs: 3500, ...limits,
+    });
+    const result = await createCaptureDriver(createClock()).capture(options, new AbortController().signal, () => {});
+    assert.ok(result.ok, result.ok ? "" : result.error.message);
+    return result.value;
+  } finally {
+    await new Promise<void>(resolve => server.close(() => resolve()));
+  }
+}
 
 test("F09 an older screencast DOM response cannot commit after a newer screenshot", async () => {
   const late = Promise.withResolvers<{ strings: string[]; documents: never[] }>();
@@ -77,51 +97,17 @@ test("CDP-1 mid-capture redirect drops superseded document frames and resets pix
   assert.deepEqual(CaptureProtocol.validate(protocol.trace), { ok: true, value: "DONE" });
 });
 
-test("CDP-2 waitForCdpQuietWindow waits for commit, inflight requests, activity resets and aborts cleanly", async () => {
-  let now = 0;
-  const scheduled: { at: number; fn: () => void; cancelled: boolean }[] = [];
-  const clock: Clock = {
-    now: () => timestampMs(now),
-    after(duration, fn) {
-      const item = { at: now + duration, fn, cancelled: false };
-      scheduled.push(item);
-      return () => { item.cancelled = true; };
-    },
-  };
-  const advance = (ms: number) => {
-    now += ms;
-    for (const item of scheduled) {
-      if (!item.cancelled && item.at <= now) {
-        item.cancelled = true;
-        item.fn();
-      }
-    }
-  };
-  const controller = new AbortController();
-  const barrier = waitForCdpQuietWindow(clock, timestampMs(500), controller.signal);
-  let resolved: boolean | undefined;
-  void barrier.settled.then(value => { resolved = value; });
-  advance(1000);
-  await Promise.resolve();
-  assert.equal(resolved, undefined, "Quiet window must not start before navigation commits.");
-  barrier.requestStarted("req-1");
-  barrier.navigationCommitted();
-  advance(1000);
-  await Promise.resolve();
-  assert.equal(resolved, undefined, "Quiet window must not settle while requests remain inflight.");
-  barrier.requestFinished("req-1");
-  advance(400);
-  barrier.activity();
-  advance(400);
-  await Promise.resolve();
-  assert.equal(resolved, undefined, "Activity must reset the quiet window timer.");
-  advance(100);
-  assert.equal(await barrier.settled, true);
-
-  const aborting = new AbortController();
-  const aborted = waitForCdpQuietWindow(clock, timestampMs(500), aborting.signal);
-  aborting.abort("hard timeout");
-  assert.equal(await aborted.settled, false);
+test("CDP-2 a document replacement clears old requests but keeps requests already started by its loader", () => {
+  const gate = networkQuiet();
+  gate.request("old.glb", "scene", "old", timestampMs(10));
+  gate.request("new.wasm", "scene", "new", timestampMs(20));
+  gate.reset("new", timestampMs(30));
+  assert.equal(gate.scenes, 1);
+  assert.equal(gate.quietSince, undefined);
+  gate.request("old.glb", "ignore", "", timestampMs(40));
+  assert.equal(gate.scenes, 1);
+  gate.request("new.wasm", "ignore", "", timestampMs(50));
+  assert.equal(gate.quietSince, 50);
 });
 
 test("CDP-3 pre-navigation screencast frames are acknowledged without stalling first-paint DOM alignment", async () => {
@@ -231,47 +217,29 @@ test("CDP-4 seal anchors timestamp after PNG encode so slow screenshot encoding 
   assert.equal(screen.frames[0]?.domSkewMs, 15);
 });
 
-test("CDP-5 waitForCdpQuietWindow settles via visual-idle backstop when only background XHR/Fetch remain inflight", async () => {
-  let now = 0;
-  const scheduled: { at: number; fn: () => void; cancelled: boolean }[] = [];
-  const clock: Clock = {
-    now: () => timestampMs(now),
-    after(duration, fn) {
-      const item = { at: now + duration, fn, cancelled: false };
-      scheduled.push(item);
-      return () => { item.cancelled = true; };
-    },
-  };
-  const advance = (ms: number) => {
-    now += ms;
-    for (const item of scheduled) {
-      if (!item.cancelled && item.at <= now) {
-        item.cancelled = true;
-        item.fn();
-      }
+test("CDP-5 randomized request churn and redirect reuse preserve the current quiet windows", () => {
+  const action = fc.record({ id: fc.constantFrom("a", "b", "c", "d"),
+    kind: fc.constantFrom<RequestKind>("request", "load", "scene", "ignore") });
+  fc.assert(fc.property(fc.array(action, { maxLength: 50 }), actions => {
+    const gate = networkQuiet();
+    const active = new Map<string, RequestKind>();
+    let quietSince: number | undefined = 0, fallbackSince: number | undefined = 0, streamQuietSince: number | undefined = 0;
+    for (const [index, { id, kind }] of actions.entries()) {
+      const at = index + 1;
+      gate.request(id, kind, "main", timestampMs(at));
+      if (kind === "ignore") active.delete(id);
+      else active.set(id, kind);
+      const scenes = [...active.values()].filter(value => value === "scene").length;
+      const hasLoad = [...active.values()].includes("load");
+      quietSince = active.size <= 2 && !scenes ? quietSince ?? at : undefined;
+      fallbackSince = quietSince !== undefined && !hasLoad ? fallbackSince ?? at : undefined;
+      streamQuietSince = active.size <= 2 && !hasLoad ? streamQuietSince ?? at : undefined;
+      assert.equal(gate.scenes, scenes);
+      assert.equal(gate.quietSince, quietSince);
+      assert.equal(gate.fallbackSince, fallbackSince);
+      assert.equal(gate.streamQuietSince, streamQuietSince);
     }
-  };
-  const barrier = waitForCdpQuietWindow(clock, timestampMs(500), new AbortController().signal);
-  let resolved: boolean | undefined;
-  void barrier.settled.then(value => { resolved = value; });
-  barrier.navigationCommitted();
-  barrier.requestStarted("ad-1", false);
-  advance(500);
-  await Promise.resolve();
-  assert.equal(resolved, undefined, "Background fetch must get a grace window beyond quietMs.");
-  barrier.requestStarted("ad-2", false);
-  advance(500);
-  await Promise.resolve();
-  assert.equal(resolved, true, "Continuous background beacons must settle at 2x quietMs without visual activity.");
-
-  const blocking = waitForCdpQuietWindow(clock, timestampMs(500), new AbortController().signal);
-  let blocked: boolean | undefined;
-  void blocking.settled.then(value => { blocked = value; });
-  blocking.navigationCommitted();
-  blocking.requestStarted("script-1", true);
-  advance(2000);
-  await Promise.resolve();
-  assert.equal(blocked, undefined, "Critical render requests must still block quiet settlement.");
+  }), { numRuns: 1000, seed: 20261123 });
 });
 
 test("CDP-6 Screencast allows 250ms DOMSnapshot CDP timeout while preserving strict 50ms alignment bound", async () => {
@@ -365,32 +333,35 @@ test("CDP-7 final seal retries once on cold stale DOMSnapshot while preserving s
   assert.deepEqual(slowDegradations, ["DOM_SNAPSHOT_STALE"]);
 });
 
-test("CDP-8 classifyRequestCriticality keeps stylesheets, fonts and same-origin scripts critical while bounding third-party scripts", () => {
-  assert.equal(classifyRequestCriticality("Document", "https://docs.python.org/3/", "https://docs.python.org"), "critical");
-  assert.equal(classifyRequestCriticality("Stylesheet", "https://cdn.example.net/site.css", "https://docs.python.org"), "critical");
-  assert.equal(classifyRequestCriticality("Font", "https://cdn.example.net/font.woff2", "https://docs.python.org"), "critical");
-  assert.equal(classifyRequestCriticality("Script", "https://docs.python.org/3/_static/app.js", "https://docs.python.org"), "critical");
-  assert.equal(classifyRequestCriticality("Image", "https://docs.python.org/3/_static/logo.png", "https://docs.python.org"), "critical");
-  assert.equal(classifyRequestCriticality("Script", "https://analytics.python.org/js/script.js", "https://docs.python.org"), "background");
-  assert.equal(classifyRequestCriticality("Image", "https://tracker.example.net/pixel.gif", "https://docs.python.org"), "background");
-  assert.equal(classifyRequestCriticality("Fetch", "https://docs.python.org/api/status", "https://docs.python.org"), "background");
-  assert.equal(classifyRequestCriticality("Ping", "https://analytics.python.org/beacon", "https://docs.python.org"), "ignore");
-  assert.equal(classifyRequestCriticality("WebSocket", "wss://docs.python.org/ws", "https://docs.python.org"), "ignore");
+test("CDP-8 network quiet counts CDN resources but excludes known analytics and non-download transports", () => {
+  for (const type of ["Document", "Stylesheet", "Font", "Script"]) {
+    assert.equal(classifyRequest(type, "https://cdn.example.net/resource"), "load");
+  }
+  for (const type of ["Image", "Fetch", "XHR", "EventSource", "Other"]) {
+    assert.equal(classifyRequest(type, "https://cdn.example.net/resource"), "request");
+  }
+  assert.equal(classifyRequest("Script", "https://www.googletagmanager.com/gtag/js"), "ignore");
+  assert.equal(classifyRequest("Image", "https://stats.g.doubleclick.net/pixel.gif"), "ignore");
+  assert.equal(classifyRequest("Fetch", "https://api.example.org/google-analytics.com"), "request");
+  assert.equal(classifyRequest("Fetch", "https://google-analytics.com.example.net/a"), "request");
+  assert.equal(classifyRequest("Ping", "https://metrics.example.org/beacon"), "ignore");
+  assert.equal(classifyRequest("WebSocket", "wss://game.test/ws"), "ignore");
+  assert.equal(classifyRequest("Fetch", "blob:https://game.test/cache.data"), "ignore");
 });
 
-test("CDP-10 slow captures accept 120s and only same-origin binary Fetch/XHR blocks quiet", () => {
+test("CDP-10 scene binaries block quiet by pathname across origins and CDP resource types", () => {
   const url = "https://game.test";
   const profile = { url, viewport: { width: 800, height: 600 }, quietMs: 500, throttle: "none" };
   assert.ok(captureOptionsSchema.safeParse({ ...profile, timeoutMs: 120_000 }).success);
   assert.equal(captureOptionsSchema.safeParse({ ...profile, timeoutMs: 120_001 }).success, false);
-  for (const type of ["Fetch", "XHR"]) {
-    for (const ext of ["glb", "gltf", "BIN", "wasm", "ktx2", "hdr", "exr", "drc", "basis", "f32", "gz"]) {
-      assert.equal(classifyRequestCriticality(type, `${url}/scene.${ext}?v=2#part`, url), "critical");
-      assert.equal(classifyRequestCriticality(type, `https://cdn.game.test/scene.${ext}`, url), "background");
+  for (const type of ["Fetch", "XHR", "Script", "Other", undefined]) {
+    for (const ext of ["glb", "gltf", "BIN", "wasm", "ktx2", "hdr", "exr", "drc", "basis", "f32", "gz", "data"]) {
+      assert.equal(classifyRequest(type, `${url}/scene.${ext}?v=2#part`), "scene");
+      assert.equal(classifyRequest(type, `https://cdn.game.test/scene.${ext}`), "scene");
     }
-    for (const path of ["/api?file=scene.glb", "/a.bin/info", "/sprite.png", "/stats"]) {
-      assert.equal(classifyRequestCriticality(type, url + path, url), "background");
-    }
+  }
+  for (const path of ["/api?file=scene.glb", "/a.bin/info", "/sprite.png", "/stats"]) {
+    assert.equal(classifyRequest("Fetch", url + path), "request");
   }
 });
 
@@ -420,7 +391,7 @@ test("CDP-11 a long animated loader preserves blank, first paint, middle and las
   assert.equal(loading[0], 10);
   assert.ok(loading.includes(200) && loading.includes(9000));
   assert.ok(loading.some(ms => ms >= 3200 && ms <= 5800));
-  assert.ok(loading.length <= 5);
+  assert.ok(loading.length <= 4);
   const ready = screen.frames.filter(frame => frame.phase === "ready");
   assert.ok(ready.length >= 10 && ready[0]?.timestampMs === 9100 && ready.at(-1)?.timestampMs === 12_000);
   assert.deepEqual([...protocol.retained], screen.frames.map(frame => frame.id));
@@ -559,6 +530,118 @@ test("CDP-14 HARD_TIMEOUT still seals an aligned final frame when every screenca
       "Expected aligned DOM from the sealed final frame on HARD_TIMEOUT.");
   } finally {
     for (const end of pending) end();
+    await new Promise<void>(resolve => server.close(() => resolve()));
+  }
+});
+
+test("CDP-15 a long main-thread task already running at the quiet deadline cannot be missed", async () => {
+  const capture = await captureHtml(`<!doctype html><link rel="icon" href="data:,"><h1>Hero</h1><script>
+    requestAnimationFrame(() => setTimeout(() => {
+      const end = performance.now() + 650;
+      while (performance.now() < end) {}
+      document.querySelector("h1").textContent = "Hydrated hero";
+    }, 120));
+  </script>`, { quietMs: 300 });
+  const longTask = capture.events.find(event => event.kind === "LONG_TASK" && event.durationMs >= 600);
+  assert.ok(longTask?.kind === "LONG_TASK");
+  assert.ok(capture.readyAtMs !== undefined && capture.readyAtMs >= longTask.timestampMs + longTask.durationMs + 290);
+  assert.equal(capture.endedBy, "QUIET");
+  assert.ok(capture.frames.some(frame => frame.dom?.nodes.some(node => node.label === "Hydrated hero")));
+});
+
+test("CDP-16 only genuinely non-white loaded pixels can substitute for a missing FCP", async () => {
+  const limits = { quietMs: 200, maxWaitForFcpMs: 1200 };
+  const colorPage = (color: string) => `<!doctype html><link rel="icon" href="data:,"><body style="background:${color}"></body>`;
+  const colored = await captureHtml(colorPage("#291c5a"), limits);
+  assert.equal(colored.endedBy, "QUIET");
+  assert.ok(colored.readyAtMs !== undefined && colored.readyAtMs < limits.maxWaitForFcpMs);
+  assert.ok(!colored.events.some(event => event.kind === "FIRST_PAINT"), "The fallback must not invent a native FCP event.");
+  const blank = await captureHtml(colorPage("#fff"), limits);
+  assert.equal(blank.endedBy, "HARD_TIMEOUT");
+  assert.equal(blank.ttiMs, limits.maxWaitForFcpMs);
+  assert.equal(blank.readyAtMs, undefined);
+});
+
+test("CDP-17 normal QUIET and non-loader tail captures keep cold-start frames until ready frames need the budget", async () => {
+  const snapshot = { strings: [], documents: [] };
+  const makeSession = (now: () => number) => ({
+    async send(method: string) {
+      return method === "Page.captureScreenshot"
+        ? { data: Buffer.from(String(now())).toString("base64") }
+        : snapshot;
+    },
+  }) as unknown as CDPSession;
+
+  let quietNow = 10;
+  const quietTiming = { tracking: false, hadLoader: false, readyAtMs: undefined as ReturnType<typeof timestampMs> | undefined, limitMs: timestampMs(60_000) };
+  const quietScreen = new Screencast(makeSession(() => quietNow), "main", viewportSchema.parse({ width: 800, height: 600 }),
+    { now: () => timestampMs(quietNow), after: () => () => {} }, timestampMs(0), timestampMs(0),
+    new AbortController().signal, () => {}, () => {}, () => {}, quietTiming);
+  for (quietNow = 10; quietNow <= 1000; quietNow += 100) await quietScreen.seal(timestampMs(0), true);
+  quietTiming.readyAtMs = timestampMs(1500);
+  await quietScreen.stop(timestampMs(1500));
+  assert.equal(quietScreen.frames.length, 10, "A normal QUIET capture without a tail must not truncate its 10 cold-start frames to 4.");
+  assert.ok(quietScreen.frames.every(frame => frame.phase === undefined));
+
+  let noReadyNow = 10;
+  const noReadyTiming = { tracking: false, hadLoader: false, readyAtMs: undefined as ReturnType<typeof timestampMs> | undefined, limitMs: timestampMs(60_000) };
+  const noReadyScreen = new Screencast(makeSession(() => noReadyNow), "main", viewportSchema.parse({ width: 800, height: 600 }),
+    { now: () => timestampMs(noReadyNow), after: () => () => {} }, timestampMs(0), timestampMs(0),
+    new AbortController().signal, () => {}, () => {}, () => {}, noReadyTiming);
+  for (noReadyNow = 10; noReadyNow <= 500; noReadyNow += 100) await noReadyScreen.seal(timestampMs(0), true);
+  noReadyTiming.readyAtMs = timestampMs(700);
+  noReadyTiming.tracking = true;
+  await noReadyScreen.stop(timestampMs(1200));
+  assert.equal(noReadyScreen.frames.length, 5);
+  assert.ok(noReadyScreen.frames.every(frame => frame.phase === undefined),
+    "A non-loader tail with zero post-ready frames must not label all cold-start frames as loading.");
+
+  let tailNow = 10;
+  const tailTiming = { tracking: false, hadLoader: false, readyAtMs: undefined as ReturnType<typeof timestampMs> | undefined, limitMs: timestampMs(60_000) };
+  const tailScreen = new Screencast(makeSession(() => tailNow), "main", viewportSchema.parse({ width: 800, height: 600 }),
+    { now: () => timestampMs(tailNow), after: () => () => {} }, timestampMs(0), timestampMs(0),
+    new AbortController().signal, () => {}, () => {}, () => {}, tailTiming);
+  for (tailNow = 10; tailNow <= 1000; tailNow += 100) await tailScreen.seal(timestampMs(0), true);
+  tailTiming.readyAtMs = timestampMs(1050);
+  tailTiming.tracking = true;
+  tailNow = 1200;
+  await tailScreen.seal(timestampMs(0), true);
+  await tailScreen.stop(timestampMs(1700));
+  assert.equal(tailScreen.frames.length, 11, "A non-loader tail with 1 ready frame must keep all 10 pre-ready frames inside the 15-frame budget.");
+  assert.equal(tailScreen.frames.filter(frame => frame.phase === "loading").length, 10);
+  assert.equal(tailScreen.frames.filter(frame => frame.phase === "ready").length, 1);
+
+  for (tailNow = 1400; tailNow <= 4000; tailNow += 200) await tailScreen.seal(timestampMs(0), true);
+  assert.equal(tailScreen.frames.length, 15);
+  assert.equal(tailScreen.frames.filter(frame => frame.phase === "loading").length, 4);
+  assert.equal(tailScreen.frames.filter(frame => frame.phase === "ready").length, 11);
+});
+
+test("CDP-18 dedicated Web Workers do not leak into inflight network quiet tracking", async () => {
+  const server = createServer((req, res) => {
+    if (req.url?.startsWith("/worker")) {
+      res.writeHead(200, { "content-type": "application/javascript", connection: "close" }).end("postMessage('ok');");
+      return;
+    }
+    res.writeHead(200, { "content-type": "text/html; charset=utf-8", connection: "close" }).end(
+      `<!doctype html><link rel="icon" href="data:,"><h1>Workers ready</h1><script>
+        for (let i = 0; i < 4; i++) new Worker("/worker.js?i=" + i);
+      </script>`,
+    );
+  });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  assert.ok(address && typeof address === "object");
+  try {
+    const options = captureOptionsSchema.parse({
+      url: `http://127.0.0.1:${address.port}/`, viewport: { width: 800, height: 600 },
+      throttle: "none", quietMs: 250, timeoutMs: 2500,
+    });
+    const result = await createCaptureDriver(createClock()).capture(options, new AbortController().signal, () => {});
+    assert.ok(result.ok, result.ok ? "" : result.error.message);
+    assert.equal(result.value.endedBy, "QUIET", "Dedicated Web Workers must not stall networkQuiet until HARD_TIMEOUT.");
+    assert.ok(result.value.readyAtMs !== undefined && result.value.ttiMs < 2000);
+  } finally {
     await new Promise<void>(resolve => server.close(() => resolve()));
   }
 });

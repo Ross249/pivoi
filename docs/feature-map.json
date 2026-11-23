@@ -3,7 +3,7 @@
     "bin": "peek",
     "commands": {
       "run": {
-        "usage": "peek run <url> [--device both|desktop|mobile] [--wait-hidden SELECTOR | --wait-for SELECTOR] [--viewport 1440x900] [--throttle 4g|none] [--jev-mode live|replay|offline] [--out ./report-dir]",
+        "usage": "peek run <url> [--device both|desktop|mobile] [--max-wait-for-fcp MS] [--max-wait-for-load MS] [--timeout MS] [--wait-hidden SELECTOR | --wait-for SELECTOR] [--viewport 1440x900] [--throttle 4g|none] [--jev-mode live|replay|offline] [--out ./report-dir]",
         "exitCodes": {
           "0": "pass",
           "1": "runtime_error",
@@ -20,10 +20,12 @@
           "--record": "capture and validated live Jev cassettes",
           "--cassettes": "recording directory",
           "--recapture": "fetch the site in replay mode; still replay Jev",
-          "--quiet-window": "100–5000 ms",
-          "--timeout": "500–120000 ms hard per capture. Without it: 8000 ms (4g: 12000); active loaders/scene assets may extend to 60000 ms from cold start.",
-          "--wait-hidden": "CSS selector: observe a visible match disappear, then capture 3 s",
-          "--wait-for": "CSS selector: observe a visible match, then capture 3 s",
+          "--quiet-window": "100–5000 ms for network/CPU quiet and visual quiet in the tail (default 1150)",
+          "--max-wait-for-fcp": "100–120000 ms, default 15000 (4g without --timeout: 20000), capped by total limit",
+          "--max-wait-for-load": "500–120000 ms total from cold start, including the up-to-3s tail (default 60000)",
+          "--timeout": "500–120000 ms hard per capture; overrides --max-wait-for-load",
+          "--wait-hidden": "CSS selector: require a visible match to disappear instead of automatic loader detection",
+          "--wait-for": "CSS selector: require a visible match instead of automatic loader detection",
           "--open / --no-open": "HTML viewer",
           "--out": "report directory",
           "--max-pcls": "score",
@@ -60,7 +62,7 @@
     "verify:pbt": "fast-check metric invariant suite with 1,000 runs per property",
     "verify:tla": "TLC checks CapturePipeline.tla",
     "verify:lean": "Lake builds MetricsInvariants.lean",
-    "verify:fixtures": "Chromium F01–F14 (including portrait geometry, a slow overlay followed by an animated HUD, and separate desktop/mobile cold starts), strict Jev and full audit replay, timeout fault, CLI exit-2 budget gate and CLI diff through the built CLI",
+    "verify:fixtures": "Chromium F01–F17 (including a slow overlay, separate desktop/mobile cold starts, continuous animation, a stalled image and a late render-blocking stylesheet), strict Jev and full audit replay, timeout fault, CLI exit-2 budget gate and CLI diff through the built CLI",
     "verify:report-ui": "Playwright property fuzzing of the generated report",
     "verify:jev-eval": "Evaluate bundled human geometry: --mode offline for rule diagnostics, live for provider acceptance, replay for a network-free seven-gate check of recorded provider responses; --concurrency 1..3.",
     "verify:full": "Run the offline gates, including CPU ONNX inference, RGB preprocessing and static frame reuse with synthetic SUM (UI condition 3) and UMSI (image-only) graphs, and write artifacts/verify/<id>/verification-manifest.json",
@@ -96,7 +98,10 @@
     "F11": "11-offline-audit-replay",
     "F12": "12-portrait-filmstrip",
     "F13": "13-loading-overlay",
-    "F14": "14-device-cold-starts"
+    "F14": "14-device-cold-starts",
+    "F15": "15-always-animating",
+    "F16": "16-stalled-image",
+    "F17": "17-delayed-stylesheet"
   },
   "fixtureAssertions": "verification/fixtures-server/verify.ts",
   "evidence": [

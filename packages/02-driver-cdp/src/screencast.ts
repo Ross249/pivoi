@@ -21,6 +21,7 @@ interface Sample {
 
 interface CaptureTiming {
   readonly tracking: boolean;
+  readonly hadLoader?: boolean;
   readonly readyAtMs: TimestampMs | undefined;
   readonly limitMs: TimestampMs;
 }
@@ -53,7 +54,7 @@ export class Screencast {
     private readonly signal: AbortSignal,
     private readonly notify: (notification: CaptureNotification) => void,
     private readonly degrade: (code: AuditError["code"], message: string) => void,
-    private readonly activity: () => void,
+    private readonly visualChange: () => void,
     private readonly timing?: CaptureTiming,
   ) {}
 
@@ -75,6 +76,8 @@ export class Screencast {
 
   firstPaint(time: TimestampMs): void { this.#firstPaintMs ??= time; }
 
+  get latestPng(): string { return this.#lastImage; }
+
   receive(event: ScreencastPayload, accept = true): void {
     void waitForFrameAck(this.session, count(event.sessionId), this.signal).catch(error => {
       if (this.#accepting && !this.signal.aborted) this.degrade("CAPTURE_BACKPRESSURE", `Screencast acknowledgement failed. ${errorMessage(error)}`);
@@ -89,7 +92,7 @@ export class Screencast {
     const previous = this.#lastReceived;
     this.#lastReceived = timestamp;
     this.#lastImage = event.data;
-    this.activity();
+    this.visualChange();
     const last = this.frames.at(-1);
     if (this.frames.length >= 3 && last && timestamp - last.timestampMs < 44 && timestamp - previous < 44) return;
     this.#scale = pageScale(event.metadata.pageScaleFactor ?? 1);
@@ -105,6 +108,9 @@ export class Screencast {
     await this.#active;
     if (this.#fault) throw this.#fault;
     if (pending && cutoff !== undefined && pending.timestamp <= cutoff && !this.signal.aborted) await this.#record(pending);
+    if (cutoff !== undefined) {
+      for (const frame of this.frames.filter(frame => frame.timestampMs > cutoff)) this.#drop(frame);
+    }
     this.#markPhases();
   }
 
@@ -201,11 +207,15 @@ export class Screencast {
   }
 
   #markPhases(): void {
-    if (!this.timing?.tracking) return;
+    if (!this.timing || !this.timing.tracking) return;
     const { readyAtMs } = this.timing;
-    for (const frame of this.frames) frame.phase = readyAtMs !== undefined && frame.timestampMs >= readyAtMs ? "ready" : "loading";
-    if (readyAtMs === undefined) return;
-    const loading = this.frames.filter(frame => frame.phase === "loading");
+    const hadLoader = this.timing.hadLoader ?? true;
+    if (!hadLoader && readyAtMs !== undefined && !this.frames.some(frame => frame.timestampMs >= readyAtMs)) return;
+    for (const frame of this.frames) {
+      frame.phase = readyAtMs !== undefined && frame.timestampMs >= readyAtMs ? "ready" : "loading";
+    }
+    if (readyAtMs === undefined || !hadLoader) return;
+    const loading = this.frames.filter(frame => frame.timestampMs < readyAtMs);
     if (loading.length <= 4) return;
     const first = loading[0]!, last = loading.at(-1)!;
     const painted = this.#firstPaintMs === undefined ? loading[1]! : nearest(loading.slice(1), this.#firstPaintMs);
@@ -215,15 +225,19 @@ export class Screencast {
   }
 
   #retire(): void {
-    const tracking = this.timing?.tracking;
-    const ready = this.timing?.readyAtMs !== undefined;
-    const protect = ready ? this.frames.find(frame => frame.phase === "ready")
-      : tracking && this.#firstPaintMs !== undefined ? nearest(this.frames.slice(1), this.#firstPaintMs) : this.frames[1];
+    const ready = this.timing?.readyAtMs !== undefined && this.timing.tracking;
+    const loading = ready ? this.frames.filter(frame => frame.phase === "loading") : [];
+    const trimLoading = loading.length > 4;
+    const protect = new Set<CapturedFrame | undefined>(trimLoading
+      ? [loading[0], this.#firstPaintMs !== undefined ? nearest(loading.slice(1), this.#firstPaintMs) : loading[1], loading.at(-1)]
+      : [ready ? this.frames.find(frame => frame.phase === "ready")
+        : this.#firstPaintMs !== undefined ? nearest(this.frames.slice(1), this.#firstPaintMs) : this.frames[1]]);
     let index = 1;
     let min = Infinity;
     for (let i = 1; i < this.frames.length - 1; i++) {
       const current = this.frames[i], before = this.frames[i - 1], after = this.frames[i + 1];
-      if (!current || !before || !after || tracking && (current === protect || ready && current.phase === "loading")) continue;
+      if (!current || !before || !after || protect.has(current)) continue;
+      if (ready && (trimLoading ? current.phase !== "loading" : current.phase === "loading")) continue;
       const age = after.timestampMs - before.timestampMs;
       const cost = age * (current.dom ? 2 : 1);
       if (cost < min) { min = cost; index = i; }

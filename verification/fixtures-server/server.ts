@@ -21,6 +21,12 @@ async function serve(request: IncomingMessage, response: ServerResponse): Promis
       .end('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 260 130"><rect width="260" height="130" fill="#edf0f7"/></svg>');
     return;
   }
+  if (url.pathname === "/asset/stalled.png") return;
+  if (url.pathname === "/asset/delayed.css") {
+    await delay(8500);
+    response.writeHead(200, { "Content-Type": "text/css" }).end("#slow-hero{color:#2a418a}");
+    return;
+  }
   if (url.pathname === "/asset/fixture.ttf") {
     const font = await readFile(new URL("./fixture.ttf", import.meta.url));
     response.writeHead(200, { "Content-Type": "font/ttf" }).end(font);

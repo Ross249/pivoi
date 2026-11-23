@@ -3,7 +3,6 @@ import { readyWindowMs, type AuditProgress, type CaptureOptions, type TimestampM
 const seconds = (ms: TimestampMs) => `${Number((ms / 1000).toFixed(1))}s`;
 
 export function progressPrinter(capture: CaptureOptions, write: (message: string) => void) {
-  let limit = capture.timeoutMs;
   return (event: AuditProgress) => {
     if (event.phase === "scoring") {
       write(`Scoring ${event.frames} frames · ${event.endedBy}`);
@@ -16,8 +15,6 @@ export function progressPrinter(capture: CaptureOptions, write: (message: string
     ];
     const status = event.phase === "ready" ? `Ready · observing up to ${seconds(readyWindowMs)}`
       : event.phase === "loading" ? (reasons.length ? `Loading · ${reasons.join(" + ")}` : "Loading") : "Capturing";
-    const change = event.limitMs > limit ? ` · extended to ${seconds(event.limitMs)}` : "";
-    limit = event.limitMs;
-    write(`${status} · ${seconds(event.elapsedMs)} / ${seconds(limit)}${change}`);
+    write(`${status} · ${seconds(event.elapsedMs)} / ${seconds(event.limitMs)}`);
   };
 }
