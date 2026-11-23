@@ -5,10 +5,11 @@ import {
   cassetteKey,
   constrainAttribution,
   jevModel,
+  localChoice,
+  localModelId,
   officialEndpoint,
   requestChoice,
   readCassette,
-  ruleChoice,
   writeCassette,
 } from "@peek/arbiter-jev";
 import { corpusRoot, loadCorpus, type Sample } from "./corpus.ts";
@@ -72,7 +73,7 @@ export async function evaluate(options: Options, request = requestChoice) {
   if (!Number.isInteger(options.concurrency) || options.concurrency < 1 || options.concurrency > 3)
     throw Error("Concurrency must be 1–3.");
   const info = {
-    model: jevModel,
+    model: options.mode === "offline" ? localModelId : jevModel,
     samples: rows.length,
     reviewed: ready.reviewed.length,
     valid: ready.valid.length,
@@ -115,11 +116,11 @@ export async function evaluate(options: Options, request = requestChoice) {
       for (;;) {
         const row = ready.valid[cursor++];
         if (!row) return;
-        const key = cassetteKey(row.state, jevModel),
+        const key = cassetteKey(row.state, info.model),
           started = performance.now();
         let choice: ArbiterChoice,
           latencyMs = 0;
-        if (options.mode === "offline") choice = ruleChoice(row.state);
+        if (options.mode === "offline") choice = localChoice(row.state);
         else if (options.mode === "replay") {
           const cached = await readCassette(recordDirectory, row.state, jevModel);
           if (!cached.ok) throw Error(cached.error.message);

@@ -107,6 +107,8 @@ const sampleTrace: TraceEntry[] = [
 test("REP-1 renderHtml exposes degradation codes, deduplicates same-frame hijack anomalies, and escapes untrusted text", async () => {
   const report = await sampleReport();
   const html = renderHtml(report);
+  assert.ok(html.includes('<span class="brand">Pivoi</span>'));
+  assert.ok(html.includes('heuristic saliency · local (no Jev)'));
   assert.ok(html.includes("default-src 'none'"));
   assert.ok(!html.includes("<script>alert(1)</script>"));
   assert.ok(!html.includes("<img src=x onerror=alert(1)>"));

@@ -1,6 +1,33 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { scorePredictions, type Prediction } from "../golden-eval/score.ts";
+import { localChoice } from "@peek/arbiter-jev";
+import { arbiterStateSchema } from "@peek/contracts";
+
+test("local arbitration attributes peripheral distraction only to a selected edge candidate", () => {
+    const choice = localChoice(arbiterStateSchema.parse({
+        transition: "motion",
+        observation: { beforeBlank: false, change: 1, peak: 1 },
+        candidates: [
+            { label: "Hero", role: "image", position: "center", weight: "strong", motion: true, interactive: false,
+              visualChange: { mean: 1, share: 1, peak: 1, changedArea: 1 } },
+            { label: "Corner", role: "link", position: "edge", weight: "weak", motion: true, interactive: true, displacement: 0,
+              visualChange: { mean: 0.25, share: 0.75, peak: 0.5, changedArea: 0.25 } },
+        ],
+    }));
+    assert.equal(choice.index, 0);
+    assert.equal(choice.attribution, "NORMAL");
+});
+
+test("local arbitration favors a large shift over an otherwise identical stationary candidate", () => {
+    const candidate = { label: "Card", role: "section", position: "center", weight: "strong", motion: false, interactive: false };
+    const choice = localChoice(arbiterStateSchema.parse({
+        transition: "layout",
+        observation: { beforeBlank: false, change: 0.75, peak: 1 },
+        candidates: [{ ...candidate, displacement: 0 }, { ...candidate, displacement: 1 }],
+    }));
+    assert.equal(choice.index, 1);
+});
 test("OPT-2 calibration includes uncovered focus failures and targets selected-choice correctness", () => {
     const rows: Prediction[] = Array.from({ length: 4 }, (_, i) => ({ id: String(i), site: String(i), page: String(i), review: { reviewer: "test", focus: ["outside"], hijack: false }, latencyMs: 1, choice: { index: 0, confidence: 0.8 as never, probabilities: [0.8, 0.2] as never, attribution: "NORMAL", tokens: null } }));
     const result = scorePredictions(rows);

@@ -184,7 +184,8 @@ function view(report: AuditReport): string {
       .filter(event => !hijackKeys.has(`${event.frameId}:${event.code}`))
       .map(event => ({ title: anomalies[event.code], ...event })),
   ].sort((a, b) => a.timestampMs - b.timestampMs);
-  return `<header class="top"><span class="brand">peek</span><span class="method">${escapeHtml(report.saliencyModel)} saliency · ${escapeHtml(report.mode)} arbitration</span></header>
+  const modeLabel = report.mode === "offline" ? "local (no Jev)" : `${report.mode} Jev`;
+  return `<header class="top"><span class="brand">Pivoi</span><span class="method">${escapeHtml(report.saliencyModel)} saliency · ${escapeHtml(modeLabel)}</span></header>
 <h1>Cold-start audit</h1><p class="target">${escapeHtml(report.url)}</p>
 <dl class="stats">${scalar.map(([key, value]) => `<div class="stat"><dt>${key}</dt><dd>${value}</dd></div>`).join("")}</dl>
 <div class="layout"><section class="player" aria-label="Capture playback">
@@ -221,6 +222,6 @@ export function renderHtml(report: AuditReport, mobile?: AuditReport, notice?: s
     <script type="application/json" id="mobile-data">${data(mobile)}</script>` : view(report);
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none';img-src data:;style-src 'unsafe-inline';script-src 'unsafe-inline';base-uri 'none';form-action 'none'">
-<title>peek · Cold-start audit</title><style>${styles}</style></head><body><main class="wrap">
+<title>Pivoi · Cold-start audit</title><style>${styles}</style></head><body><main class="wrap">
 ${notice ? `<p class="panel">${escapeHtml(notice)}</p>` : ""}${views}</main><script type="application/json" id="data">${data(report)}</script><script>${script}</script></body></html>`;
 }

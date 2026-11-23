@@ -115,6 +115,7 @@ test("AUDIT-EVAL2 CLI offline output distinguishes pending, insufficient and com
       ).catch((e: { code: number }) => ({ code: e.code }));
       const record = JSON.parse(await readFile(join(destination, "calibration.json"), "utf8"));
       assert.equal(record.status, kind);
+      assert.equal(record.model, "local-saliency");
       assert.equal(record.onlineRequests, 0);
       assert.equal(record.acceptanceEligible, false);
       if (kind === "offline-complete") assert.ok(!("code" in result));
