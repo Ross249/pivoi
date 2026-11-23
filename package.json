@@ -23,7 +23,7 @@
     "node": ">=20.12.0"
   },
   "bin": {
-    "pivoi": "./pivoi.mjs"
+    "pivoi": "pivoi.mjs"
   },
   "files": [
     "pivoi.mjs",
