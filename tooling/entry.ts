@@ -6,7 +6,7 @@ import { failure, success, timestampMs } from "@peek/contracts";
 import { main, type ExitCode } from "@peek/cli";
 import { coreMath } from "@peek/core-math";
 import { createCaptureDriver, createClock } from "@peek/driver-cdp";
-import { createSaliencyEngine } from "@peek/engine-saliency";
+import { createFrameComparator, createSaliencyEngine } from "@peek/engine-saliency";
 import { createArbiter, defaultArbiterTemperature } from "@peek/arbiter-jev";
 import { serveReview, writeBundle } from "../verification/golden-eval/review-app.ts";
 import { verifyInstalled } from "../verification/fixtures-server/installed.ts";
@@ -48,7 +48,8 @@ process.exitCode = await main(process.argv.slice(2), {
     const directory = options.cassettes ?? process.env.PEEK_CASSETTE_DIR
       ?? (options.recapture ? resolve(root, "verification/cassettes") : resolve("artifacts/cassettes"));
     const capture = options.mode === "replay" && !options.recapture ? replayCapture(directory)
-      : options.record ? recordCapture(directory, createCaptureDriver(clock)) : createCaptureDriver(clock);
+      : options.record ? recordCapture(directory, createCaptureDriver(clock, createFrameComparator()))
+        : createCaptureDriver(clock, createFrameComparator());
     return {
       clock,
       capture,

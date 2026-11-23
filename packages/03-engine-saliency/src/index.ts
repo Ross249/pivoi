@@ -15,8 +15,10 @@ import {
   type Score,
 } from "@peek/contracts";
 import { loadStaticModel } from "./onnx.ts";
-import { channels, decodeRaster } from "./raster.ts";
+import { channels, createFrameComparator, decodeRaster } from "./raster.ts";
 import { detectAnomalies } from "./styles.ts";
+
+export { createFrameComparator };
 
 async function analyze(
   bundle: CaptureBundle,
