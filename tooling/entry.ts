@@ -7,7 +7,7 @@ import { main, type ExitCode } from "@peek/cli";
 import { coreMath } from "@peek/core-math";
 import { createCaptureDriver, createClock } from "@peek/driver-cdp";
 import { createFrameComparator, createSaliencyEngine } from "@peek/engine-saliency";
-import { createArbiter, defaultArbiterTemperature } from "@peek/arbiter-jev";
+import { createArbiter, createLocalArbiter, defaultArbiterTemperature } from "@peek/arbiter-jev";
 import { serveReview, writeBundle } from "../verification/golden-eval/review-app.ts";
 import { verifyInstalled } from "../verification/fixtures-server/installed.ts";
 import { recordCapture, replayCapture } from "./capture-cassette.ts";
@@ -59,7 +59,7 @@ process.exitCode = await main(process.argv.slice(2), {
         path: options.model ?? (options.saliency === "sum" ? sum : process.env.PEEK_UMSI_ONNX),
         attentionDecay: options.attentionDecay,
       }),
-      arbiter: createArbiter({
+      arbiter: options.mode === "offline" ? createLocalArbiter() : createArbiter({
         directory, record: options.record, temperature,
         timeoutMs: timestampMs(mockEndpoint ? 180 : jevTimeoutMs),
         ...(apiKey ? { apiKey } : {}),

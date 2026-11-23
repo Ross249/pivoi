@@ -16,9 +16,12 @@ import {
   canonicalJson,
   cassetteKey,
   createArbiter,
+  createLocalArbiter,
   constrainAttribution,
   defaultArbiterTemperature,
   jevModel,
+  localChoice,
+  localModelId,
   readCassette,
   ruleChoice,
   stateFor,
@@ -390,4 +393,118 @@ test("JEV-7 settled-view with >=2 candidates omits none from criteria and append
   assert.equal(single.ok, true);
   const secondQuestions = capturedBodies[1]?.questions as Record<string, { criteria?: Record<string, string> }>;
   assert.equal("none" in (secondQuestions.focus?.criteria ?? {}), true, "Single-candidate settled view must keep none so choice has >=2 options.");
+});
+
+test("JEV-8 local no-Jev arbiter scores frames deterministically without network, handles overlays and static reflows", async (context) => {
+  const http = context.mock.method(globalThis, "fetch", () => {
+    throw Error("Local no-Jev arbiter must never call fetch.");
+  });
+  const local = createLocalArbiter();
+  assert.equal(local.modelId, localModelId);
+
+  const staticReflow = localChoice(arbiterStateSchema.parse({
+    transition: "layout",
+    observation: { beforeBlank: false, change: 0, peak: 0 },
+    candidates: [
+      {
+        label: "Hero",
+        role: "heading",
+        position: "center",
+        weight: "strong",
+        motion: false,
+        interactive: false,
+        displacement: 0,
+        visualChange: { mean: 0, peak: 0, share: 0, changedArea: 0 },
+      },
+    ],
+  }));
+  assert.equal(staticReflow.index, null);
+  assert.equal(staticReflow.attribution, "NORMAL");
+
+  const overlay = localChoice(arbiterStateSchema.parse({
+    transition: "steady",
+    observation: { beforeBlank: false, change: 0.75, peak: 1 },
+    candidates: [
+      {
+        label: "Hero",
+        role: "heading",
+        position: "center",
+        weight: "strong",
+        motion: false,
+        interactive: false,
+        displacement: 0,
+        visualChange: { mean: 0, peak: 0, share: 0, changedArea: 0 },
+      },
+      {
+        label: "Cookie consent modal",
+        role: "section",
+        position: "center",
+        weight: "moderate",
+        motion: false,
+        interactive: true,
+        overlay: true,
+        visualChange: { mean: 1, peak: 1, share: 1, changedArea: 1 },
+      },
+    ],
+  }));
+  assert.equal(overlay.index, 1);
+  assert.equal(overlay.attribution, "CLS_HIJACK");
+
+  const fullScreenMotion = localChoice(arbiterStateSchema.parse({
+    transition: "motion",
+    observation: { beforeBlank: false, change: 0.75, peak: 1 },
+    candidates: [
+      {
+        label: "Hero video",
+        role: "image",
+        position: "center",
+        weight: "strong",
+        motion: true,
+        interactive: false,
+        visualChange: { mean: 0.75, peak: 1, share: 0.75, changedArea: 1 },
+      },
+      {
+        label: "Corner link",
+        role: "link",
+        position: "edge",
+        weight: "weak",
+        motion: true,
+        interactive: true,
+        displacement: 0,
+        visualChange: { mean: 0.25, peak: 0.25, share: 0.25, changedArea: 0.25 },
+      },
+    ],
+  }));
+  assert.equal(fullScreenMotion.index, 0);
+  assert.equal(fullScreenMotion.attribution, "NORMAL");
+
+  const saliencyState = arbiterStateSchema.parse({
+    transition: "initial",
+    candidates: [
+      { label: "Title", role: "heading", position: "center", weight: "strong", motion: false, interactive: false },
+      { label: "Article", role: "heading", position: "center", weight: "moderate", motion: false, interactive: false },
+    ],
+  });
+  const distinct = localChoice(saliencyState);
+  const ambiguous = localChoice({
+    ...saliencyState,
+    candidates: saliencyState.candidates.map(candidate => ({ ...candidate, weight: "strong" })),
+  });
+  assert.equal(distinct.index, 0);
+  assert.equal(ambiguous.index, 0);
+  assert.ok(distinct.confidence > ambiguous.confidence);
+  for (const choice of [distinct, ambiguous, staticReflow, overlay, fullScreenMotion]) {
+    assert.ok(Math.abs(choice.probabilities.reduce((sum, value) => sum + value, 0) - 1) < 1e-12);
+    assert.equal(choice.confidence, choice.probabilities[choice.index ?? choice.probabilities.length - 1]);
+  }
+  assert.deepEqual(localChoice(saliencyState), distinct);
+  const cancelled = await local.choose(sample.input, AbortSignal.abort());
+  assert.equal(cancelled.ok ? null : cancelled.error.code, "AUDIT_DEADLINE");
+  const res = await local.choose({ ...sample.input, mode: "offline" }, signal);
+  assert.equal(res.ok, true);
+  if (res.ok) {
+    assert.equal(res.value.source, "rule");
+    assert.deepEqual(res.value.degradations, []);
+  }
+  assert.equal(http.mock.callCount(), 0);
 });
