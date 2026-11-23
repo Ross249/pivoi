@@ -31,7 +31,7 @@ async function analyze(
   bundle: CaptureBundle,
   signal: AbortSignal,
   model?: Awaited<ReturnType<typeof loadStaticModel>>,
-  attentionDecay = true,
+  attentionDecay = false,
 ): Promise<SaliencyFrame[]> {
   type Decoded = Awaited<ReturnType<typeof decodeRaster>>;
   const prepared: {
@@ -152,7 +152,7 @@ interface Options {
 }
 
 export function createSaliencyEngine(options: Options): SaliencyPort {
-  const attentionDecay = options.attentionDecay ?? true;
+  const attentionDecay = options.attentionDecay ?? false;
   return {
     async analyze(bundle, signal) {
       const degradations: AuditError[] = [];

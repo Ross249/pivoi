@@ -47,15 +47,17 @@ process.exitCode = await main(process.argv.slice(2), {
     const clock = createClock();
     const directory = options.cassettes ?? process.env.PEEK_CASSETTE_DIR
       ?? (options.recapture ? resolve(root, "verification/cassettes") : resolve("artifacts/cassettes"));
-    const capture = options.mode === "replay" && !options.recapture ? replayCapture(directory)
-      : options.record ? recordCapture(directory, createCaptureDriver(clock, createFrameComparator()))
-        : createCaptureDriver(clock, createFrameComparator());
+    const captureDriver = () => createCaptureDriver(clock, options.filterTailNoise ? createFrameComparator() : undefined);
+    const capture = options.mode === "replay" && !options.recapture ? replayCapture(directory, options.filterTailNoise)
+      : options.record ? recordCapture(directory, captureDriver(), options.filterTailNoise)
+        : captureDriver();
     return {
       clock,
       capture,
       saliency: createSaliencyEngine({
         kind: options.saliency,
         path: options.model ?? (options.saliency === "sum" ? sum : process.env.PEEK_UMSI_ONNX),
+        attentionDecay: options.attentionDecay,
       }),
       arbiter: createArbiter({
         directory, record: options.record, temperature,

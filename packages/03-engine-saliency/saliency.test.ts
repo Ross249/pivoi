@@ -280,8 +280,8 @@ test("SAL-6 temporal attention decay attenuates prolonged static hotspots, eleva
     endedBy: "QUIET",
     degradations: [],
   });
-  const decayed = await createSaliencyEngine({ kind: "heuristic", path: undefined }).analyze(bundle, new AbortController().signal);
-  const flat = await createSaliencyEngine({ kind: "heuristic", path: undefined, attentionDecay: false }).analyze(bundle, new AbortController().signal);
+  const decayed = await createSaliencyEngine({ kind: "heuristic", path: undefined, attentionDecay: true }).analyze(bundle, new AbortController().signal);
+  const flat = await createSaliencyEngine({ kind: "heuristic", path: undefined }).analyze(bundle, new AbortController().signal);
   assert.ok(decayed.ok && flat.ok);
 
   const massIn = (map: typeof decayed.value.frames[0]["map"], rx: number, ry: number, rw: number, rh: number) => {
@@ -306,7 +306,7 @@ test("SAL-6 temporal attention decay attenuates prolonged static hotspots, eleva
   assert.ok(primary(f4) < primary(f3), `Primary hotspot should keep decaying by 3.2s (${primary(f4)} vs ${primary(f3)}).`);
   assert.ok(secondary(f4) > secondary(f1), `Secondary region should gain relative attention share (${secondary(f4)} vs ${secondary(f1)}).`);
   assert.ok(primary(f5) > primary(f4), "Visual novelty on the primary region must reset habituation and rebound attention.");
-  assert.deepEqual(flat.value.frames[3]?.map, flat.value.frames[0]?.map, "Disabling attentionDecay must keep static maps flat.");
+  assert.deepEqual(flat.value.frames[3]?.map, flat.value.frames[0]?.map, "Default saliency without attentionDecay must keep static maps flat.");
   const largeGapBundle = captureBundleSchema.parse({
     url: "https://example.test/",
     viewport,
@@ -320,7 +320,7 @@ test("SAL-6 temporal attention decay attenuates prolonged static hotspots, eleva
     endedBy: "QUIET",
     degradations: [],
   });
-  const largeGap = await createSaliencyEngine({ kind: "heuristic", path: undefined }).analyze(largeGapBundle, new AbortController().signal);
+  const largeGap = await createSaliencyEngine({ kind: "heuristic", path: undefined, attentionDecay: true }).analyze(largeGapBundle, new AbortController().signal);
   assert.ok(largeGap.ok);
   assert.ok(
     primary(largeGap.value.frames[1]!) > primary(f4),

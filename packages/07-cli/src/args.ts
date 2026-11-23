@@ -15,6 +15,8 @@ export interface RunOptions {
   cassettes: string | undefined;
   record: boolean;
   recapture: boolean;
+  filterTailNoise: boolean;
+  attentionDecay: boolean;
   open: boolean;
   budgets: { pCLS: Score | undefined; TTFA: TimestampMs | undefined; hijackCount: Score | undefined; churn: Score | undefined };
 }
@@ -29,7 +31,7 @@ export type Command =
 const values = new Set(["viewport", "device", "throttle", "jev-mode", "out", "cassettes", "saliency", "model", "timeout",
   "max-wait-for-fcp", "max-wait-for-load", "quiet-window", "wait-hidden", "wait-for", "max-pcls", "max-ttfa", "max-hijacks", "max-churn",
   "suite", "port", "corpus", "annotations"]);
-const booleans = new Set(["offline-jev", "record", "recapture", "open", "no-open", "bundle"]);
+const booleans = new Set(["offline-jev", "record", "recapture", "filter-tail-noise", "attention-decay", "open", "no-open", "bundle"]);
 
 function number(value: string | undefined, fallback?: number): number | undefined {
   if (value === undefined) return fallback;
@@ -120,6 +122,7 @@ export function parseArguments(argv: readonly string[]): Command {
       }),
       mode, saliency, model: flags.get("model"), directory: flags.get("out"), cassettes: flags.get("cassettes"),
       record: flags.has("record"), recapture: flags.has("recapture"),
+      filterTailNoise: flags.has("filter-tail-noise"), attentionDecay: flags.has("attention-decay"),
       open: flags.has("open") || !flags.has("no-open") && process.stdout.isTTY === true,
       budgets: { pCLS: optionalBudget(flags.get("max-pcls"), score), TTFA: optionalBudget(flags.get("max-ttfa"), timestampMs),
         hijackCount: maxHijacks === undefined ? undefined : score(maxHijacks), churn: optionalBudget(flags.get("max-churn"), score) },

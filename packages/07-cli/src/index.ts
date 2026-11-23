@@ -47,6 +47,8 @@ Run options
   --wait-hidden SELECTOR     Observe a visible loader until it disappears
   --wait-for SELECTOR        Observe until a matching element becomes visible
                              After readiness, observe up to 3s within the total limit
+  --filter-tail-noise        Drop sub-threshold micro-flicker frames after readiness (off by default)
+  --attention-decay          Apply bounded temporal habituation to prolonged static hotspots (off by default)
   --out DIRECTORY            Report output directory
   --open | --no-open         Open the HTML report (default on interactive terminals)
   --max-pcls N --max-ttfa MS --max-hijacks N --max-churn N
