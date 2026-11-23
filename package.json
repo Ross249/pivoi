@@ -1,0 +1,23 @@
+{
+  "name": "@jimluo/pivoi",
+  "version": "0.0.1",
+  "description": "Cold-start visual attention auditing for websites",
+  "license": "MIT",
+  "keywords": [
+    "cli",
+    "visual-attention",
+    "saliency",
+    "layout-shift",
+    "web-performance"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "bin": {
+    "pivoi": "check.mjs"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Ross249/lighthouse.git"
+  }
+}
