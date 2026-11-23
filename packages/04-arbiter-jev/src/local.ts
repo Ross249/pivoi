@@ -14,7 +14,7 @@ import { sceneKind, type ArbiterSceneKind } from "./remote.ts";
 /** Identifier reported when focus arbitration runs purely locally without Jev. */
 export const localModelId = "local-saliency";
 
-const localTemperature = 0.4;
+const localTemperature = 0.65;
 
 type Candidate = ArbiterState["candidates"][number];
 
@@ -37,12 +37,12 @@ function activeRoleBonus(role: Candidate["role"]): number {
 }
 
 function isIsolatedEdgeMotion(state: ArbiterState, candidate: Candidate): boolean {
-  return (
-    state.transition === "motion" &&
-    candidate.motion &&
-    candidate.position === "edge" &&
-    ((candidate.visualChange?.share ?? 0) >= 0.75 || (state.observation?.change ?? 0) <= 0.25)
-  );
+  if (state.transition !== "motion" || !candidate.motion || candidate.position !== "edge") return false;
+  const share = candidate.visualChange?.share ?? 0;
+  const mean = candidate.visualChange?.mean ?? 0;
+  const frameChange = state.observation?.change ?? 0.5;
+  if (candidate.interactive && (share >= 0.75 || frameChange <= 0.25)) return true;
+  return candidate.displacement === undefined && mean >= 0.75 && share >= 0.5;
 }
 
 function scoreCandidate(
@@ -50,7 +50,7 @@ function scoreCandidate(
   scene: ArbiterSceneKind,
   candidate: Candidate,
   index: number,
-  hasChangedCandidate: boolean,
+  hasMacroChange: boolean,
 ): number {
   const rankPrior = 0.55 / (1 + 0.55 * index);
   const base = weightScore(candidate.weight) + rankPrior;
@@ -61,19 +61,29 @@ function scoreCandidate(
       : 0;
     return base + settledRoleBonus(candidate.role) + positionBonus + changeBoost;
   }
+  const frameChange = state.observation?.change ?? 0.5;
   const isNew = candidate.displacement === undefined;
   const meanChange = candidate.visualChange?.mean ?? 0;
   const shareChange = candidate.visualChange?.share ?? 0;
   const isStatic =
     candidate.visualChange !== undefined && meanChange === 0 && candidate.visualChange.peak === 0 &&
     candidate.displacement === 0;
-  let score = base + activeRoleBonus(candidate.role);
+  const shareScale = frameChange === 0 ? Math.min(0.25, meanChange) : Math.min(1, meanChange * 2);
+  let score = base + (frameChange === 0 ? settledRoleBonus(candidate.role) : activeRoleBonus(candidate.role));
   if (candidate.overlay && isNew) score += 2.6;
   else if (isNew) score += 0.48;
-  score += meanChange * 0.95 + shareChange * 1.25 + (candidate.displacement ?? 0) * 0.5;
-  if (hasChangedCandidate && isStatic) score -= 0.7;
+  score += meanChange * 0.95 + shareChange * shareScale * 1.25 + (candidate.displacement ?? 0) * 0.5;
+  if (hasMacroChange && isStatic) score -= 0.7;
   if (candidate.motion) score += 0.35;
-  if (state.transition === "layout" && candidate.role === "banner") score += 1.9;
+  if (
+    state.priorFocus?.currentIndex === index &&
+    state.priorFocus.stationary &&
+    candidate.displacement === 0 &&
+    frameChange <= 0.25
+  ) {
+    score += 0.25;
+  }
+  if (state.transition === "layout" && candidate.role === "banner" && isNew) score += 1.9;
   if (isIsolatedEdgeMotion(state, candidate)) score += 2.35;
   return score;
 }
@@ -96,9 +106,15 @@ function localAttribution(
   if (!chosen) return "NORMAL";
   if (scene === "new-overlay" && chosen.overlay && chosen.displacement === undefined) return "CLS_HIJACK";
   if (scene === "layout-expansion" || scene === "abrupt-reveal") return "CLS_HIJACK";
+  const frameChange = state.observation?.change ?? 0.5;
   if (
     state.transition === "layout" &&
-    (chosen.role === "banner" || (chosen.overlay && chosen.displacement === undefined))
+    chosen.displacement === undefined &&
+    (chosen.role === "banner" ||
+      chosen.overlay ||
+      (frameChange >= 0.5 &&
+        state.candidates.some((candidate) => (candidate.displacement ?? 0) >= 0.5) &&
+        state.priorFocus?.currentIndex === null))
   ) {
     return "CLS_HIJACK";
   }
@@ -108,7 +124,7 @@ function localAttribution(
   return "NORMAL";
 }
 
-/** Estimate focus and hijacks locally using a softmax temperature of 0.4 fitted on 40 reviewed frame pairs. */
+/** Estimate focus and hijacks locally using a softmax temperature of 0.65 fitted on 40 reviewed frame pairs. */
 export function localChoice(state: ArbiterState): ArbiterChoice {
   const { candidates } = state;
   if (!candidates.length) {
@@ -121,11 +137,12 @@ export function localChoice(state: ArbiterState): ArbiterChoice {
     });
   }
   const scene = sceneKind(state);
-  const hasChangedCandidate = candidates.some(
-    (candidate) => (candidate.visualChange?.mean ?? 0) > 0 || candidate.displacement === undefined,
-  );
+  const frameChange = state.observation?.change ?? 0.5;
+  const hasMacroChange =
+    frameChange >= 0.25 &&
+    candidates.some((candidate) => (candidate.visualChange?.mean ?? 0) >= 0.5 || candidate.displacement === undefined);
   const candidateScores = candidates.map((candidate, index) =>
-    scoreCandidate(state, scene, candidate, index, hasChangedCandidate),
+    scoreCandidate(state, scene, candidate, index, hasMacroChange),
   );
   const bestCandidate = Math.max(...candidateScores);
   let noneScore = bestCandidate - 1.5;
@@ -153,7 +170,7 @@ export function createLocalArbiter(): ArbiterPort {
       const state = stateFor(input);
       return success({
         choice: constrainAttribution(state, localChoice(state)),
-        source: "rule",
+        source: "local",
         degradations: [],
       });
     },

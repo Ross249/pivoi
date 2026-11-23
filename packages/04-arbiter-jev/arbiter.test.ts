@@ -503,8 +503,95 @@ test("JEV-8 local no-Jev arbiter scores frames deterministically without network
   const res = await local.choose({ ...sample.input, mode: "offline" }, signal);
   assert.equal(res.ok, true);
   if (res.ok) {
-    assert.equal(res.value.source, "rule");
+    assert.equal(res.value.source, "local");
     assert.deepEqual(res.value.degradations, []);
   }
   assert.equal(http.mock.callCount(), 0);
+});
+
+test("JEV-9 local arbiter resists micro-change jitter on near-still frames and separates shifted headers from new layout banners", () => {
+  const microShimmer = localChoice(arbiterStateSchema.parse({
+    transition: "steady",
+    priorFocus: { label: "Hero headline", role: "heading", currentIndex: 0, stationary: true },
+    observation: { beforeBlank: false, change: 0, peak: 0.5 },
+    candidates: [
+      {
+        label: "Hero headline",
+        role: "heading",
+        position: "center",
+        weight: "strong",
+        motion: false,
+        interactive: false,
+        displacement: 0,
+        visualChange: { mean: 0, peak: 0, share: 0, changedArea: 0 },
+      },
+      {
+        label: "Background graphic",
+        role: "image",
+        position: "center",
+        weight: "weak",
+        motion: false,
+        interactive: false,
+        displacement: 0,
+        visualChange: { mean: 0.25, peak: 0.5, share: 1, changedArea: 0.25 },
+      },
+    ],
+  }));
+  assert.equal(microShimmer.index, 0, "Micro-change on a near-still frame must not pull focus off a strong static heading.");
+  assert.equal(microShimmer.attribution, "NORMAL");
+
+  const shiftedHeader = localChoice(arbiterStateSchema.parse({
+    transition: "layout",
+    observation: { beforeBlank: false, change: 0.75, peak: 1 },
+    candidates: [
+      {
+        label: "Site header",
+        role: "banner",
+        position: "center",
+        weight: "strong",
+        motion: false,
+        interactive: false,
+        displacement: 0.5,
+        visualChange: { mean: 0.75, peak: 1, share: 0.5, changedArea: 1 },
+      },
+      {
+        label: "Cookie consent",
+        role: "heading",
+        position: "center",
+        weight: "strong",
+        motion: false,
+        interactive: false,
+        visualChange: { mean: 1, peak: 1, share: 0.25, changedArea: 1 },
+      },
+    ],
+  }));
+  assert.equal(shiftedHeader.attribution, "NORMAL", "An existing shifted header banner is not a newly injected CLS banner hijack.");
+
+  const injectedBanner = localChoice(arbiterStateSchema.parse({
+    transition: "layout",
+    observation: { beforeBlank: false, change: 0.75, peak: 1 },
+    candidates: [
+      {
+        label: "Hero headline",
+        role: "heading",
+        position: "center",
+        weight: "strong",
+        motion: false,
+        interactive: false,
+        displacement: 0.5,
+        visualChange: { mean: 0.5, peak: 1, share: 0.25, changedArea: 1 },
+      },
+      {
+        label: "Flash sale",
+        role: "banner",
+        position: "center",
+        weight: "strong",
+        motion: false,
+        interactive: false,
+        visualChange: { mean: 1, peak: 1, share: 0.75, changedArea: 1 },
+      },
+    ],
+  }));
+  assert.equal(injectedBanner.index, 1);
+  assert.equal(injectedBanner.attribution, "CLS_HIJACK");
 });

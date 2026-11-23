@@ -244,3 +244,18 @@ test("GROUND-12 opaque mixed-case CMS image IDs fall back to host labels while r
   assert.equal(nodes.find(n => n.selector === "#framer")?.label, "Image on first.test");
   assert.equal(nodes.find(n => n.selector === "#readable")?.label, "ProductPreview2026");
 });
+
+test("GROUND-13 visible embedded media iframes ground as non-overlay images while tiny or blank frames stay excluded", async () => {
+  const { nodes, candidates } = await observe(`
+    <iframe id="hero-video" title="Video player" src="https://third.test/player" style="position:absolute;left:360px;top:120px;width:580px;height:600px;border:0"></iframe>
+    <iframe id="untitled-embed" src="https://third.test/demo" style="position:absolute;left:40px;top:120px;width:280px;height:220px;border:0"></iframe>
+    <iframe id="pixel-beacon" title="Tracker" src="https://third.test/beacon" style="width:20px;height:20px;border:0"></iframe>
+    <iframe id="blank-box" title="Blank" src="about:blank" style="position:absolute;left:980px;top:120px;width:300px;height:300px;border:0"></iframe>
+  `);
+  const video = candidates.find(c => c.selector === "#hero-video");
+  assert.ok(video && video.role === "image" && video.label === "Video player" && !video.isOpaqueOverlay);
+  const untitled = candidates.find(c => c.selector === "#untitled-embed");
+  assert.ok(untitled && untitled.role === "image" && untitled.label === "Embedded frame" && !untitled.isOpaqueOverlay);
+  assert.ok(!candidates.some(c => ["#pixel-beacon", "#blank-box"].includes(c.selector ?? "")));
+  assert.ok(!nodes.some(n => n.selector === "#hero-video" && n.isOpaqueOverlay));
+});

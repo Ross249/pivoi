@@ -89,10 +89,14 @@ function mount(audit) {
     }
     if (byId("gaze-switch").checked) {
       const trail = frames.slice(0,index+1).map(entry=>entry.focus?.point).filter(pointOK);
+      const active = pointOK(frame.focus?.point);
       if (trail.length > 1) overlay.append(element("polyline",{points:trail.map(p=>p.x+","+p.y).join(" "),
         fill:"none",stroke:"#ffb938","stroke-width":2.5,"vector-effect":"non-scaling-stroke"}));
-      trail.forEach((point,i)=>overlay.append(element("circle",{cx:point.x,cy:point.y,r:i===trail.length-1?13:6,
-        fill:"#ffca54",stroke:"#231c11","stroke-width":1.5,"vector-effect":"non-scaling-stroke"})));
+      trail.forEach((point,i)=>{
+        const current = active && i===trail.length-1;
+        overlay.append(element("circle",{cx:point.x,cy:point.y,r:current?13:6,
+          fill:"#ffca54",stroke:"#231c11","stroke-width":1.5,"fill-opacity":current?1:0.7,"vector-effect":"non-scaling-stroke"}));
+      });
     }
     chart();
   }

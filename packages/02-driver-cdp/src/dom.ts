@@ -176,18 +176,21 @@ export function decodeDom(snapshot: Snapshot, frame: string, viewport: Viewport,
     const attr = attrs[index] ?? new Map<string, string>();
     if (inline.test(tag) && (owner[index] ?? -1) >= 0 && roles[index] === "text") continue;
     let opaque = false;
-    if (tag === "iframe" && !attr.has("srcdoc") && URL.canParse(pageUrl)) {
+    let embeddedMedia = false;
+    if (tag === "iframe") {
       const child = childDocuments.get(index);
-      const source = (child && text(child.documentURL)) || attr.get("src");
-      if (source && URL.canParse(source, baseUrl)) {
+      const source = (child && text(child.documentURL)) || attr.get("src")?.trim() || "";
+      const hasContent = attr.has("srcdoc") || (Boolean(source) && !/^about:(?:blank|srcdoc)$/iu.test(source));
+      if (!attr.has("srcdoc") && URL.canParse(pageUrl) && source && URL.canParse(source, baseUrl)) {
         const origin = new URL(source, baseUrl).origin;
         opaque =
           origin !== "null" &&
           origin !== new URL(pageUrl).origin &&
           visibleShare >= 0.8;
       }
+      embeddedMedia = !opaque && hasContent && visibleShare >= 0.03 && visibleShare < 0.8;
     }
-    const role = opaque ? "banner" : roles[index] ?? "other";
+    const role = opaque ? "banner" : embeddedMedia ? "image" : roles[index] ?? "other";
     const namedBy = (attr.get("aria-labelledby") ?? "")
       .split(/\s+/u)
       .flatMap((id) => {
@@ -197,7 +200,7 @@ export function decodeDom(snapshot: Snapshot, frame: string, viewport: Viewport,
       .join(" ");
     const src = attr.get("src")?.trimStart() ?? "";
     const imagePath =
-      (role === "image" && !/^data:/iu.test(src) ? src : "")
+      (role === "image" && tag !== "iframe" && !/^data:/iu.test(src) ? src : "")
         .split(/[?#]/u)[0]
         ?.split("/")
         .at(-1)
@@ -222,6 +225,7 @@ export function decodeDom(snapshot: Snapshot, frame: string, viewport: Viewport,
         svgTitles.get(index),
         mediaNames.get(index),
         imageName,
+        embeddedMedia ? "Embedded frame" : "",
         role === "image" ? "Image on " + new URL(pageUrl).hostname : "",
         opaque
           ? "Embedded frame"

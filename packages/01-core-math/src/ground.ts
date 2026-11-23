@@ -31,16 +31,92 @@ function ratio(value: number): NormalizedRatio {
   return normalizedRatio(Math.max(0, Math.min(1, value)));
 }
 
+function hasLayoutShiftBetween(bundle: CaptureBundle, aMs: number, bMs: number): boolean {
+  const start = Math.min(aMs, bMs);
+  const end = Math.max(aMs, bMs);
+  return bundle.events.some(
+    (event) =>
+      event.kind === "LAYOUT_SHIFT" &&
+      !event.hadRecentInput &&
+      event.score > 0 &&
+      event.timestampMs > start &&
+      event.timestampMs <= end,
+  );
+}
+
+function nearestAlignedNodes(
+  bundle: CaptureBundle,
+  index: number,
+  saliency: SaliencyFrame,
+): readonly DomNode[] {
+  const current = bundle.frames[index];
+  if (!current) return [];
+  if (current.dom) return current.dom.nodes;
+  if (saliency.staticReferenceFrame !== null && saliency.staticReferenceFrame !== undefined) {
+    const reference = bundle.frames.find((frame) => frame.id === saliency.staticReferenceFrame);
+    if (reference?.dom?.nodes.length && !hasLayoutShiftBetween(bundle, reference.timestampMs, current.timestampMs)) {
+      return reference.dom.nodes;
+    }
+  }
+  const canReuseReady = current.phase === "ready" && saliency.change < 0.08;
+  const isStatic = saliency.change < 0.012;
+  if (!canReuseReady && !isStatic) return [];
+  for (let i = index - 1; i >= 0; i--) {
+    const candidate = bundle.frames[i];
+    if (!candidate) continue;
+    if (hasLayoutShiftBetween(bundle, candidate.timestampMs, current.timestampMs)) break;
+    if (current.phase !== undefined && candidate.phase !== current.phase && !isStatic) break;
+    if (candidate.dom?.nodes.length) return candidate.dom.nodes;
+  }
+  if (!isStatic) return [];
+  for (let i = index + 1; i < bundle.frames.length; i++) {
+    const candidate = bundle.frames[i];
+    if (!candidate) continue;
+    if (hasLayoutShiftBetween(bundle, current.timestampMs, candidate.timestampMs)) break;
+    if (current.phase !== undefined && candidate.phase !== current.phase) break;
+    if (candidate.dom?.nodes.length) return candidate.dom.nodes;
+  }
+  return [];
+}
+
+function priorAlignedNodes(bundle: CaptureBundle, index: number, saliency: SaliencyFrame): readonly DomNode[] {
+  const current = bundle.frames[index];
+  const immediate = bundle.frames[index - 1];
+  if (!current || !immediate) return [];
+  if (immediate.dom) return immediate.dom.nodes;
+  if (hasLayoutShiftBetween(bundle, immediate.timestampMs, current.timestampMs)) return [];
+  if (saliency.staticReferenceFrame !== null && saliency.staticReferenceFrame !== undefined) {
+    const reference = bundle.frames.find((frame) => frame.id === saliency.staticReferenceFrame);
+    if (
+      reference &&
+      reference.timestampMs < current.timestampMs &&
+      reference.dom?.nodes.length &&
+      !hasLayoutShiftBetween(bundle, reference.timestampMs, current.timestampMs)
+    ) {
+      return reference.dom.nodes;
+    }
+  }
+  for (let i = index - 1; i >= 0; i--) {
+    const candidate = bundle.frames[i];
+    if (!candidate) continue;
+    if (hasLayoutShiftBetween(bundle, candidate.timestampMs, current.timestampMs)) break;
+    if (current.phase !== undefined && candidate.phase !== current.phase) break;
+    if (candidate.dom?.nodes.length) return candidate.dom.nodes;
+  }
+  return [];
+}
+
 export function ground(bundle: CaptureBundle, saliency: SaliencyFrame): CandidateFocus[] {
-  const current = bundle.frames.find((value) => value.id === saliency.frameId);
+  const index = bundle.frames.findIndex((value) => value.id === saliency.frameId);
+  const current = index >= 0 ? bundle.frames[index] : undefined;
   if (!current || (saliency.staticPeak < 0.014 && saliency.motionPeak < 0.03)) return [];
   const { viewport } = bundle;
-  const nodes = (current.dom?.nodes ?? []).filter(
+  const nodes = nearestAlignedNodes(bundle, index, saliency).filter(
     (node) => !/^image (?:unavailable|not found)$/iu.test(node.label.trim()),
   );
   const mapPeak = peakPoint(saliency.map, viewport);
   const candidates: CandidateFocus[] = [];
-  const previous = bundle.frames[bundle.frames.indexOf(current) - 1]?.dom?.nodes ?? [];
+  const previous = priorAlignedNodes(bundle, index, saliency);
   const prior = new Map(previous.map((node) => [node.selector, node]));
   for (const node of nodes) {
     if (!node.label || node.role === "section" || node.role === "other") continue;

@@ -142,7 +142,7 @@ export const focusFrameSchema = z.strictObject({
   focus: candidateFocusSchema.nullable(),
   candidates: z.array(candidateFocusSchema).max(8),
   confidence: normalizedRatioSchema,
-  source: z.enum(["rule", "live", "replay"]),
+  source: z.enum(["local", "rule", "live", "replay"]),
   attribution: attributionSchema,
 });
 export const shiftAttributionSchema = z.strictObject({

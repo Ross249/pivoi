@@ -327,3 +327,43 @@ test("REP-5 renderFilmstrip clips and width-truncates long CJK captions so text 
   }
   assert.equal(leaked, 0, `CJK caption bled ${leaked} pixels into the inter-tile gutter.`);
 });
+
+test("REP-8 gaze overlay does not draw an active focus ring on a frame with no focus", async () => {
+  const base = await sampleReport();
+  const frame0 = { ...base.frames[0]!, frameId: 1, timestampMs: 100 };
+  const frame1 = { ...base.frames[0]!, frameId: 2, timestampMs: 250, focus: null, confidence: 0, attribution: "NORMAL" as const };
+  const report = auditReportSchema.parse({
+    ...base,
+    frames: [frame0, frame1],
+    hijacks: [],
+    anomalies: [],
+    metrics: {
+      ...base.metrics,
+      hijackCount: 0,
+      entropy: [
+        { frameId: 1, timestampMs: 100, bits: 0.72 },
+        { frameId: 2, timestampMs: 250, bits: 0.72 },
+      ],
+    },
+  });
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    await page.setContent(renderHtml(report));
+    assert.deepEqual(
+      await page.locator("#overlay circle").evaluateAll(nodes => nodes.map(n => Number(n.getAttribute("r")))),
+      [13],
+      "Focused frame must render the active focus ring.",
+    );
+    await page.locator("#timeline").fill("1");
+    await page.locator("#timeline").dispatchEvent("input");
+    assert.equal(await page.locator("#focus").textContent(), "No focus observed");
+    assert.deepEqual(
+      await page.locator("#overlay circle").evaluateAll(nodes => nodes.map(n => Number(n.getAttribute("r")))),
+      [6],
+      "Unfocused frame must demote prior trail points and omit the active r=13 ring.",
+    );
+  } finally {
+    await browser.close();
+  }
+});

@@ -200,15 +200,78 @@ test("MATH-9 non-rule semantic NORMAL attribution vetoes false-positive hijacks 
     frameId: 2, selector: "#banner", label: "Promo", role: "banner",
     rect: bannerRect, point: { x: 190, y: 340 }, saliency: 0.9, motion: 0.8, interactive: false, pendingHydration: false,
   });
-  const mkFocus = (source: "rule" | "live" | "replay", attribution: "NORMAL" | "CLS_HIJACK") => [
+  const mkFocus = (source: "local" | "rule" | "live" | "replay", attribution: "NORMAL" | "CLS_HIJACK") => [
     focusFrameSchema.parse({ frameId: 1, timestampMs: 0, focus: hero, candidates: [hero], confidence: 0.9, source, attribution: "NORMAL" }),
     focusFrameSchema.parse({ frameId: 2, timestampMs: 500, focus: banner, candidates: [banner], confidence: 0.9, source, attribution }),
   ];
   const vetoed = coreMath.measure(bundle, senses, mkFocus("replay", "NORMAL"));
   assert.equal(vetoed.metrics.hijackCount, 0, "Replayed Jev NORMAL attribution must veto false-positive hijacks.");
   assert.ok(vetoed.metrics.pCLS > 0, "pCLS still records the measured focal shift.");
+  const localVetoed = coreMath.measure(bundle, senses, mkFocus("local", "NORMAL"));
+  assert.equal(localVetoed.metrics.hijackCount, 0, "Local semantic NORMAL attribution must veto false-positive hijacks.");
+  const localConfirmed = coreMath.measure(bundle, senses, mkFocus("local", "CLS_HIJACK"));
+  assert.ok(localConfirmed.hijacks.some(event => event.category === "CLS_HIJACK"));
   const confirmed = coreMath.measure(bundle, senses, mkFocus("replay", "CLS_HIJACK"));
   assert.ok(confirmed.hijacks.some(event => event.category === "CLS_HIJACK"));
   const offline = coreMath.measure(bundle, senses, mkFocus("rule", "NORMAL"));
   assert.ok(offline.hijacks.some(event => event.category === "CLS_HIJACK"));
+});
+
+test("MATH-10 grounding preserves aligned DOM across stationary stale-DOM frames without fabricating across shifts", async () => {
+  const { coreMath } = await import("./src/index.ts");
+  const { captureBundleSchema, saliencyFrameSchema } = await import("@peek/contracts");
+  const heroNode = {
+    selector: "#hero",
+    label: "Main headline",
+    role: "heading" as const,
+    rect: { x: 80, y: 120, width: 420, height: 80 },
+    depth: 3,
+    interactive: false,
+    pendingHydration: false,
+    fontSize: 48,
+    color: "rgb(0, 0, 0)",
+    background: "transparent",
+  };
+  const baseMap = { columns: 4, rows: 4, values: Array.from({ length: 16 }, (_, i) => (i === 5 ? 0.55 : 0.03)) };
+  const bundle = captureBundleSchema.parse({
+    url: "https://example.org/",
+    viewport,
+    frames: [
+      { id: 1, png: "AA==", timestampMs: 100, phase: "ready", staleDom: false, dom: { id: 1, timestampMs: 100, skewMs: 10, nodes: [heroNode] } },
+      { id: 2, png: "AA==", timestampMs: 250, phase: "ready", staleDom: true, dom: null },
+      { id: 3, png: "AA==", timestampMs: 400, phase: "ready", staleDom: false, dom: { id: 3, timestampMs: 400, skewMs: 12, nodes: [heroNode] } },
+      { id: 4, png: "AA==", timestampMs: 600, phase: "ready", staleDom: true, dom: null },
+    ],
+    events: [
+      {
+        kind: "LAYOUT_SHIFT",
+        timestampMs: 500,
+        score: 0.2,
+        hadRecentInput: false,
+        sources: [{ selector: "#hero", previous: heroNode.rect, current: { ...heroNode.rect, y: 260 } }],
+      },
+    ],
+    ttiMs: 600,
+    durationMs: 600,
+    endedBy: "QUIET",
+    degradations: [],
+  });
+  const staleStatic = saliencyFrameSchema.parse({
+    frameId: 2, map: baseMap, staticPeak: 0.4, staticReferenceFrame: 1, motionPeak: 0.02, change: 0.002,
+    motionPoint: null, entropy: 1, anomalies: [],
+  });
+  const recovered = coreMath.ground(bundle, staleStatic);
+  assert.equal(recovered[0]?.selector, "#hero", "Stationary stale frame must reuse verified aligned DOM instead of Visual focus.");
+  const afterStale = saliencyFrameSchema.parse({
+    frameId: 3, map: baseMap, staticPeak: 0.4, staticReferenceFrame: 1, motionPeak: 0.01, change: 0.001,
+    motionPoint: null, entropy: 1, anomalies: [],
+  });
+  const nextCandidates = coreMath.ground(bundle, afterStale);
+  assert.deepEqual(nextCandidates[0]?.prevRect, heroNode.rect, "Aligned frame after a stationary stale frame must retain prevRect.");
+  const afterShift = saliencyFrameSchema.parse({
+    frameId: 4, map: baseMap, staticPeak: 0.4, staticReferenceFrame: null, motionPeak: 0.3, change: 0.04,
+    motionPoint: null, entropy: 1, anomalies: [],
+  });
+  const shiftedFallback = coreMath.ground(bundle, afterShift);
+  assert.equal(shiftedFallback[0]?.label, "Visual focus", "Stale frame after a layout shift must never reuse pre-shift DOM geometry.");
 });
