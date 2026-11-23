@@ -199,6 +199,7 @@ test("SAL-5 UMSI runs an image-only ONNX graph and reuses static maps",
 const cachedSum = resolve(".cache/peek-models/sum-ui.onnx");
 test("cached SUM checkpoint also satisfies the keyframe contract", {
   skip: existsSync(cachedSum) ? false : "Optional checkpoint from bun run setup:sum",
+  timeout: 30_000,
 }, async () => {
   await checkOnnxInference("sum", cachedSum);
 });
