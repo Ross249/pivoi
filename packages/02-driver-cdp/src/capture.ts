@@ -1,4 +1,4 @@
-import { chromium, devices, type Browser, type CDPSession, type Page } from "playwright-core";
+import type { Browser, CDPSession, Page } from "playwright-core";
 import {
   captureBundleSchema, captureEventSchema, captureLimitMs, errorMessage, failure, success, timestampMs,
   type AuditError, type CaptureBundle, type CaptureEvent, type CaptureNotification, type CaptureOptions,
@@ -274,6 +274,7 @@ export function createCaptureDriver(clock: Clock, frameDelta?: FrameDelta): Capt
       };
       const abort = () => { void close(); };
       try {
+        const { chromium, devices } = await import("playwright-core");
         signal.throwIfAborted();
         browser = await chromium.launch({
           headless: true,

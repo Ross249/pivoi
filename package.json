@@ -1,34 +1,40 @@
 {
-  "name": "peek",
-  "version": "0.2.1",
-  "private": true,
+  "name": "@jimluo/pivoi",
+  "version": "0.3.0",
   "description": "Cold-start visual attention auditing for websites",
   "license": "MIT",
+  "publishConfig": {
+    "access": "public"
+  },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/Ross249/lighthouse.git"
   },
-  "keywords": ["cli", "visual-attention", "saliency", "layout-shift", "web-performance"],
+  "keywords": [
+    "cli",
+    "visual-attention",
+    "saliency",
+    "layout-shift",
+    "web-performance"
+  ],
   "type": "module",
   "packageManager": "bun@1.4.4",
   "engines": {
-    "bun": ">=1.4.4"
+    "node": ">=20.12.0"
   },
   "bin": {
-    "peek": "./peek.mjs"
+    "pivoi": "./pivoi.mjs"
   },
   "files": [
-    "peek.mjs",
-    "dist/peek.mjs",
-    "dist/fixture.ttf",
-    "verification/cassettes/*.json",
-    "verification/cassettes/captures/58fb1423229216b818307f488df47324f758433f740402efd1270254bd90d3a2.json",
-    "dist/review-client.js",
-    "dist/review-corpus"
+    "pivoi.mjs",
+    "dist/pivoi.mjs",
+    "README.md",
+    "LICENSE"
   ],
   "scripts": {
     "build": "bun tooling/build.mjs",
     "prepack": "bun run build",
+    "pivoi": "bun tooling/entry.ts",
     "peek": "bun tooling/entry.ts",
     "audit": "bun tooling/entry.ts run",
     "typecheck": "bun --bun run tsc --noEmit",
@@ -48,7 +54,7 @@
     "record:cassettes": "bun verification/cassettes/record.ts",
     "setup:sum": "sh tooling/setup-sum.sh",
     "verify:sum": "bun tooling/verify-sum.mjs",
-    "review:golden": "bun peek.mjs review",
+    "review:golden": "bun pivoi.mjs review",
     "review:synthesize": "bun verification/golden-eval/synthesize.ts",
     "setup:hooks": "git config --local core.hooksPath .githooks",
     "corpus:build": "bun verification/golden-eval/build-corpus.ts"
@@ -76,7 +82,9 @@
     "fast-check": "^4.6.0",
     "typescript": "5.9.3"
   },
-  "workspaces": ["packages/*"],
+  "workspaces": [
+    "packages/*"
+  ],
   "trustedDependencies": [
     "sharp"
   ]

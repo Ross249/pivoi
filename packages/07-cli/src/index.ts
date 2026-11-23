@@ -3,120 +3,203 @@ import { runAudit } from "@peek/orchestrator";
 import { readReport, writeAuditReports } from "@peek/reporter";
 import { mobileViewport, parseArguments, type RunOptions } from "./args.ts";
 import { progressPrinter } from "./progress.ts";
+import { createProcessUi, renderCheckReport, supportsProcessUi, type CheckReport, type SummaryRow, type TerminalPort } from "./ui.ts";
 
 export type { RunOptions } from "./args.ts";
+export type { CheckItem, CheckReport, TerminalPort } from "./ui.ts";
 export type ExitCode = 0 | 1 | 2;
 type Ports = Parameters<typeof runAudit>[0];
 
 interface Environment {
   version: string;
   directory(): string;
-  ports(options: RunOptions): Ports;
+  ports(options: RunOptions): Ports | Promise<Ports>;
   stdout(value: string): void;
   stderr(value: string): void;
   open(path: string): Promise<Result<true>>;
-  review(options: Extract<ReturnType<typeof parseArguments>, {kind:"review"}>): Promise<ExitCode>;
+  check?(setup: boolean): Promise<CheckReport>;
+  terminal?: TerminalPort;
+  review(options: Extract<ReturnType<typeof parseArguments>, { kind: "review" }>): Promise<ExitCode>;
   verify(suite: "fast" | "full", directory: string | undefined): Promise<ExitCode>;
 }
 
-const usage = `peek · Cold-start visual attention audit
+const usage = `Pivoi · Visual attention audit for web pages
 
 Usage
-  peek run <url> [options]
-  peek diff <baseline.json> <current.json>
-  peek review [--corpus DIRECTORY] [--port 4173] [--no-open]
-  peek review --annotations REVIEWED.jsonl [--port 4173]
-  peek review --bundle [--annotations REVIEWED.jsonl] [--corpus DIRECTORY] [--out review.html]
-  peek self-verify [--suite fast|full] [--out directory]
+  pivoi <url> [options]
+  pivoi check [--setup]
+  pivoi diff <baseline.json> <current.json>
 
-Run options
-  --device both|desktop|mobile   Default: both, desktop 1440x900 and Pixel 7 412x839
-  --viewport WIDTHxHEIGHT    One custom viewport (desktop unless --device is given)
-  --throttle none|4g         Network and CPU profile (default none)
-  --jev-mode offline|live|replay
-  --saliency sum|umsi|heuristic
-  --model FILE               Local ONNX graph for the selected model
-  --cassettes DIRECTORY      Capture and Jev recordings directory
-  --record                   Save capture and validated live Jev responses
-  --recapture                In replay mode, fetch the site (Jev still replays)
-  --quiet-window MS          Network/CPU quiet window, 100–5000 (default 1150)
-  --max-wait-for-load MS     Total capture limit, 500–120000 (default 60000)
-  --max-wait-for-fcp MS      First-paint limit, 100–120000 (default 15000;
-                             20000 on 4g without --timeout, always capped at total limit)
-  --timeout MS               Override the total capture limit, 500–120000
-  --wait-hidden SELECTOR     Observe a visible loader until it disappears
-  --wait-for SELECTOR        Observe until a matching element becomes visible
-                             After readiness, observe up to 3s within the total limit
-  --filter-tail-noise        Drop sub-threshold micro-flicker frames after readiness (off by default)
-  --attention-decay          Apply bounded temporal habituation to prolonged static hotspots (off by default)
-  --out DIRECTORY            Report output directory
-  --open | --no-open         Open the HTML report (default on interactive terminals)
-  --max-pcls N --max-ttfa MS --max-hijacks N --max-churn N
+Options
+  --jev-mode=OFF|ON      Use Jev API arbitration (default: OFF)
+  --device <mode>        both | desktop | mobile (default: both)
+  --viewport <WxH>       Custom viewport, e.g. 1440x900
+  --throttle <mode>      none | 4g (default: none)
+  --timeout <ms>         Max wait time in ms (default: 60000)
+  --out <dir>            Output folder (default: ./artifacts/audit/<run>)
+  --no-open              Do not open report.html automatically
+  --plain                Plain text progress output
+  --dark                 White-on-black terminal UI
+  -h, --help             Show this help
+  -v, --version          Show version
 
-Exit status
-  0  Success
-  1  Input, runtime, or verification failure
-  2  A report was written and a requested metric budget was exceeded
+Environment
+  export JEV_API_KEY=... Required only when --jev-mode=ON
 `;
 
 function exceeded(budgets: RunOptions["budgets"], values: TimeSeriesMetrics): string[] {
-  return (Object.keys(budgets) as Array<keyof typeof budgets>).flatMap(metric => {
+  return (Object.keys(budgets) as Array<keyof typeof budgets>).flatMap((metric) => {
     const limit = budgets[metric];
     const value = values[metric];
     return limit !== undefined && (value === null || value > limit)
-      ? [`${metric} ${value ?? "unobserved"} (budget ${limit})`] : [];
+      ? [`${metric} ${value ?? "unobserved"} (budget ${limit})`]
+      : [];
   });
+}
+
+function formatMetrics(metrics: TimeSeriesMetrics): string {
+  return `TTFA ${metrics.TTFA === null ? "unobserved" : `${Math.round(metrics.TTFA)} ms`} · pCLS ${metrics.pCLS.toFixed(3)} · hijacks ${metrics.hijackCount} · churn ${metrics.churn.toFixed(2)}`;
 }
 
 export async function main(argv: readonly string[], env: Environment): Promise<ExitCode> {
   try {
     const command = parseArguments(argv);
-    if (command.kind === "help") { env.stdout(usage); return 0; }
-    if (command.kind === "version") { env.stdout(`${env.version}\n`); return 0; }
+    if (command.kind === "help") {
+      env.stdout(usage);
+      return 0;
+    }
+    if (command.kind === "version") {
+      env.stdout(`${env.version}\n`);
+      return 0;
+    }
+    if (command.kind === "check") {
+      if (!env.check) throw Error("Environment check is unavailable.");
+      const report = await env.check(command.setup);
+      env.stdout(
+        renderCheckReport(report, {
+          plain: command.plain,
+          dark: command.dark,
+          tty: supportsProcessUi(env.terminal),
+        }),
+      );
+      return report.ready ? 0 : 1;
+    }
     if (command.kind === "review") return await env.review(command);
     if (command.kind === "self-verify") return await env.verify(command.suite, command.directory);
     if (command.kind === "diff") {
       const [baseline, current] = await Promise.all([readReport(command.baseline), readReport(command.current)]);
-      if (!baseline.ok || !current.ok) throw Error(!baseline.ok ? baseline.error.message : current.ok ? "" : current.error.message);
-      const diff = (["pCLS", "TTFA", "hijackCount", "churn"] as const).map(metric => {
-        const a = baseline.value.metrics[metric], b = current.value.metrics[metric];
+      if (!baseline.ok || !current.ok) {
+        throw Error(!baseline.ok ? baseline.error.message : current.ok ? "" : current.error.message);
+      }
+      const diff = (["pCLS", "TTFA", "hijackCount", "churn"] as const).map((metric) => {
+        const a = baseline.value.metrics[metric];
+        const b = current.value.metrics[metric];
         return [metric, { baseline: a, current: b, delta: a === null || b === null ? null : b - a }];
       });
-      env.stdout(JSON.stringify(Object.fromEntries(diff), null, 2) + "\n");
+      env.stdout(`${JSON.stringify(Object.fromEntries(diff), null, 2)}\n`);
       return 0;
     }
     if (command.kind !== "run") throw Error("Unrecognized command.");
+
     const { options } = command;
     const directory = options.directory ?? env.directory();
-    const ports = env.ports(options);
-    const auditDevice = (capture: CaptureOptions) => {
-      const status = (text: string) => env.stderr(`[${capture.device}] ${text}\n`);
-      status(`${options.mode === "replay" && !options.recapture ? "Replaying" : "Starting cold capture"} · ${capture.viewport.width}×${capture.viewport.height}`);
-      return runAudit(ports, capture, options.mode,
+    const ports = await env.ports(options);
+    const ui = createProcessUi({
+      url: options.capture.url,
+      mode: options.mode,
+      bothDevices: options.bothDevices,
+      primaryDevice: options.capture.device ?? "desktop",
+      replaying: options.mode === "replay" && !options.recapture,
+      viewportLabel: `${options.capture.viewport.width}x${options.capture.viewport.height}`,
+      plain: options.plain,
+      dark: options.dark,
+      terminal: env.terminal,
+    });
+
+    const auditDevice = async (capture: CaptureOptions) => {
+      const device = capture.device ?? "desktop";
+      if (ui.interactive) {
+        ui.beginDevice(capture);
+      } else {
+        const status = (text: string) => env.stderr(`[${device}] ${text}\n`);
+        status(
+          `${options.mode === "replay" && !options.recapture ? "Replaying" : "Starting cold capture"} · ${capture.viewport.width}×${capture.viewport.height}`,
+        );
+      }
+      const plainProgress = progressPrinter(capture, text => env.stderr(`[${device}] ${text}\n`));
+      const onProgress: typeof plainProgress = event => {
+        if (ui.interactive) ui.update(capture, event);
+        if (!ui.interactive) plainProgress(event);
+      };
+      const result = await runAudit(
+        ports,
+        capture,
+        options.mode,
         timestampMs(captureLimitMs(capture) + (options.saliency === "heuristic" ? 15_000 : 65_000)),
-        progressPrinter(capture, status));
+        onProgress,
+      );
+      if (ui.interactive) {
+        ui.finishDevice(
+          device,
+          result.report.ok ? `done (${result.report.value.frames.length} frames)` : result.report.error.code,
+          result.report.ok,
+        );
+      }
+      return result;
     };
-    const primary = await auditDevice(options.capture);
-    const mobile = options.bothDevices ? await auditDevice({ ...options.capture, device: "mobile", viewport: mobileViewport }) : undefined;
-    const saved = await writeAuditReports(directory, primary, mobile);
+
+    let primary: Awaited<ReturnType<typeof auditDevice>>;
+    let mobile: Awaited<ReturnType<typeof auditDevice>> | undefined;
+    let saved: Result<string>;
+    try {
+      ui.start();
+      primary = await auditDevice(options.capture);
+      mobile = options.bothDevices
+        ? await auditDevice({ ...options.capture, device: "mobile", viewport: mobileViewport })
+        : undefined;
+      if (ui.interactive) ui.writing();
+      saved = await writeAuditReports(directory, primary, mobile);
+    } finally {
+      ui.stop();
+    }
+
     if (!saved.ok) throw Error(`${saved.error.code} ${saved.error.message}`);
-    env.stdout(`peek wrote ${saved.value}\n`);
+
     let code: ExitCode = 0;
-    for (const [device, audit] of [[options.capture.device, primary], ["mobile", mobile]] as const) {
+    const summaryRows: SummaryRow[] = [];
+    for (const [device, audit] of [
+      [options.capture.device ?? "desktop", primary],
+      ["mobile", mobile],
+    ] as const) {
       if (!audit) continue;
       if (!audit.report.ok) {
-        env.stderr(`[${device}] ${audit.report.error.code} ${audit.report.error.message}\n`);
+        summaryRows.push({ device, ok: false, text: `${audit.report.error.code} ${audit.report.error.message}` });
+        if (!ui.interactive) env.stderr(`[${device}] ${audit.report.error.code} ${audit.report.error.message}\n`);
         code = 1;
         continue;
       }
       const { metrics } = audit.report.value;
-      env.stdout(`[${device}] TTFA ${metrics.TTFA === null ? "unobserved" : `${Math.round(metrics.TTFA)} ms`} · pCLS ${metrics.pCLS.toFixed(3)} · hijacks ${metrics.hijackCount} · churn ${metrics.churn.toFixed(2)}\n`);
+      const line = formatMetrics(metrics);
       const limits = exceeded(options.budgets, metrics);
+      summaryRows.push({
+        device,
+        ok: limits.length === 0,
+        text: limits.length ? `${line} · budget exceeded` : line,
+      });
+      if (!ui.interactive) env.stdout(`[${device}] ${line}\n`);
       if (limits.length) {
         env.stderr(`[${device}] Budget exceeded · ${limits.join(" · ")}\n`);
         if (!code) code = 2;
       }
     }
+
+    if (ui.interactive) {
+      const file = primary.report.ok || mobile?.report.ok ? "report.html" : "error.json";
+      env.stdout(ui.signOff(options.capture.url, options.mode, `${saved.value}/${file}`, summaryRows));
+    } else {
+      env.stdout(`pivoi wrote ${saved.value}\n`);
+    }
+
     if (options.open && (primary.report.ok || mobile?.report.ok)) {
       const result = await env.open(saved.value);
       if (!result.ok) {

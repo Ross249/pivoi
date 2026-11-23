@@ -8,9 +8,10 @@ import {
   arbiterChoiceSchema, captureBundleSchema, captureFcpLimitMs, captureLimitMs, count, failure, frameSchema, saliencyFrameSchema, score,
   success, timestampMs, type ArbiterPort, type CapturePort, type Clock, type MathPort, type SaliencyPort,
 } from "@peek/contracts";
-import { parseArguments } from "./src/args.ts";
+import { normalizeTargetUrl, parseArguments } from "./src/args.ts";
 import { main } from "./src/index.ts";
 import { progressPrinter } from "./src/progress.ts";
+import { createProcessUi, renderCheckReport, type TerminalPort } from "./src/ui.ts";
 
 test("CLI-1 parseArguments handles valid commands and rejects conflicting or malformed flags", () => {
   assert.deepEqual(parseArguments([]), { kind: "help" });
@@ -275,4 +276,138 @@ test("CLI-5 progressPrinter reports the fixed total limit and omits empty loadin
   assert.equal(lines[0], "Loading · 4s / 60s");
   assert.equal(lines[1], "Loading · full-screen overlay + 2 scene downloads · 8s / 60s");
   assert.equal(lines[2], "Scoring 15 frames · READY_WINDOW");
+});
+
+test("CLI-6 bare domains, --jev-mode=ON/OFF, -h, and check command parse cleanly", () => {
+  assert.deepEqual(parseArguments(["-h"]), { kind: "help" });
+  assert.deepEqual(parseArguments(["check"]), { kind: "check", setup: false, plain: false, dark: false });
+  assert.deepEqual(parseArguments(["check", "--setup", "--plain", "--dark"]), {
+    kind: "check", setup: true, plain: true, dark: true,
+  });
+  assert.equal(normalizeTargetUrl("example.com"), "https://example.com/");
+  assert.equal(normalizeTargetUrl("example.com/pricing?a=1"), "https://example.com/pricing?a=1");
+  assert.equal(normalizeTargetUrl("localhost:3000"), "http://localhost:3000/");
+  assert.equal(normalizeTargetUrl("127.0.0.1:8080/test"), "http://127.0.0.1:8080/test");
+  assert.equal(normalizeTargetUrl("unknown"), undefined);
+
+  const bare = parseArguments(["example.com"]);
+  assert.equal(bare.kind, "run");
+  if (bare.kind === "run") {
+    assert.equal(bare.options.capture.url, "https://example.com/");
+    assert.equal(bare.options.mode, "offline");
+    assert.equal(bare.options.saliency, "auto");
+    assert.equal(bare.options.plain, false);
+    assert.equal(bare.options.dark, false);
+  }
+  const jevOn = parseArguments(["example.com", "--jev-mode=ON", "--dark"]);
+  assert.equal(jevOn.kind, "run");
+  if (jevOn.kind === "run") {
+    assert.equal(jevOn.options.mode, "live");
+    assert.equal(jevOn.options.dark, true);
+  }
+  const jevOff = parseArguments(["example.com", "--jev-mode=off", "--plain"]);
+  assert.equal(jevOff.kind, "run");
+  if (jevOff.kind === "run") {
+    assert.equal(jevOff.options.mode, "offline");
+    assert.equal(jevOff.options.plain, true);
+  }
+  assert.throws(() => parseArguments(["example.com", "--jev-mode=maybe"]), /Use ON or OFF/u);
+  assert.throws(() => parseArguments(["example.com", "--setup"]), /pivoi check/u);
+  assert.throws(() => parseArguments(["check", "extra"]), /Usage: pivoi check/u);
+});
+
+test("CLI-7 check command and monochrome nospeaker-style process UI render and clean up safely", async () => {
+  let checkOut = "";
+  const okCode = await main(["check", "--plain"], {
+    version: "0.1.0",
+    directory: () => ".",
+    ports: () => { throw Error("unused"); },
+    stdout: (v) => { checkOut += v; },
+    stderr: () => {},
+    open: async () => success(true),
+    check: async (setup) => ({
+      ready: !setup,
+      items: [
+        { label: "runtime", detail: "node v24.0.0", status: "ok", required: true },
+        { label: "chromium", detail: setup ? "not installed" : "installed", status: setup ? "missing" : "ok", required: true },
+        { label: "JEV_API_KEY", detail: "not set", status: "optional", required: false },
+      ],
+    }),
+    review: async () => 0,
+    verify: async () => 0,
+  });
+  assert.equal(okCode, 0);
+  assert.match(checkOut, /READY/u);
+  assert.match(checkOut, /runtime/u);
+
+  const missing = {
+    ready: false,
+    items: [{ label: "chromium", detail: "not installed", status: "missing" as const, required: true }],
+  };
+  const light = renderCheckReport(missing, { plain: false, tty: true, dark: false });
+  const dark = renderCheckReport(missing, { plain: false, tty: true, dark: true });
+  assert.match(dark, /SETUP NEEDED/u);
+  assert.ok(dark.includes("npx @jimluo/pivoi check --setup"));
+  assert.ok(dark.includes("48;2;0;0;0m"));
+  assert.ok(light.includes("48;2;255;255;255m"));
+  assert.ok(!renderCheckReport(missing, { plain: true, tty: true, dark: true }).includes("\x1b"));
+
+  let screen = "";
+  const terminal: TerminalPort = {
+    isTTY: true,
+    columns: () => count(100),
+    rows: () => count(30),
+    write: (chunk) => { screen += chunk; },
+    interval: (_ms, fn) => { fn(); return () => {}; },
+    onInterrupt: () => () => {},
+  };
+  const config = {
+    url: "https://example.com/",
+    mode: "offline" as const,
+    bothDevices: true,
+    viewportLabel: "1440x900",
+    primaryDevice: "desktop",
+    plain: false,
+    dark: false,
+    terminal,
+  };
+  const ui = createProcessUi(config);
+  assert.ok(ui.interactive);
+  for (const narrow of [{ isTTY: false }, { columns: () => count(79) }, { rows: () => count(23) }]) {
+    assert.equal(createProcessUi({ ...config, terminal: { ...terminal, ...narrow } }).interactive, false);
+  }
+  const parsed = parseArguments(["example.com"]);
+  assert.equal(parsed.kind, "run");
+  ui.start();
+  ui.beginDevice(parsed.options.capture);
+  ui.update(parsed.options.capture, { phase: "loading", elapsedMs: timestampMs(2000), limitMs: timestampMs(60_000), overlay: false, assets: count(0) });
+  ui.update(parsed.options.capture, { phase: "scoring", frames: count(6), endedBy: "QUIET" });
+  ui.finishDevice("desktop", "done (6 frames)", true);
+  ui.writing();
+  ui.stop();
+  assert.ok(screen.includes("\x1b[?1049h"), "Interactive UI must enter alternate screen.");
+  assert.ok(screen.includes("\x1b[?1049l"), "Interactive UI must restore normal screen.");
+  assert.ok(screen.includes("\x1b[?25h"), "Interactive UI must restore cursor visibility.");
+  assert.ok(screen.includes("chromium browser"));
+  assert.ok(screen.includes("01/04"));
+  assert.ok(screen.includes("JEV OFF"), "Interactive UI must display JEV OFF badge.");
+  const signoff = ui.signOff("https://example.com/", "offline", "/tmp/out/report.html", [{ device: "desktop", ok: true, text: "TTFA 100 ms" }]);
+  assert.match(signoff, /no-jev/u);
+  assert.match(signoff, /report\.html/u);
+
+  const plainUi = createProcessUi({
+    url: "https://example.com/",
+    mode: "live",
+    bothDevices: false,
+    viewportLabel: "1440x900",
+    primaryDevice: "desktop",
+    plain: true,
+    dark: true,
+    terminal,
+  });
+  assert.equal(plainUi.interactive, false);
+  const colors = Array.from(screen.matchAll(/(?:38|48);2;(\d+);(\d+);(\d+)m/gu));
+  assert.ok(colors.length > 0);
+  assert.ok(colors.every(([, r, g, b]) => r === g && g === b));
+
 });

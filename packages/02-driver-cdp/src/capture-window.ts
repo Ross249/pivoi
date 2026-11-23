@@ -13,7 +13,8 @@ export function captureWindow(clock: Clock, started: TimestampMs, options: Captu
   progress?: (event: CaptureProgress) => void, confirmCpuQuiet?: (ms: TimestampMs, signal: AbortSignal) => Promise<boolean>) {
   const loadLimit = captureLimitMs(options), fcpLimit = captureFcpLimitMs(options);
   const network = networkQuiet();
-  const { promise: settled, resolve } = Promise.withResolvers<CaptureBundle["endedBy"]>();
+  let resolve!: (reason: CaptureBundle["endedBy"]) => void;
+  const settled = new Promise<CaptureBundle["endedBy"]>(done => { resolve = done; });
   let committed = false, overlay = false, seenMatch = false, hadLoader = Boolean(options.wait), tracking = hadLoader;
   let paintedAt: TimestampMs | undefined, dclAt: TimestampMs | undefined, loadAt: TimestampMs | undefined;
   let loaderClearAt: TimestampMs | undefined, readyAtMs: TimestampMs | undefined, cutoff: TimestampMs | undefined;

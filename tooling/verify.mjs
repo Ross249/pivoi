@@ -31,7 +31,7 @@ async function sourceDigest() {
     }
   }
   for (const directory of ["packages", "tooling", "verification", "docs", ".github/workflows", ".githooks"]) await walk(directory);
-  for (const file of ["package.json", "bun.lock", "tsconfig.json", "eslint.config.mjs", "peek.mjs", "README.md", "AGENTS.md"]) {
+  for (const file of ["package.json", "bun.lock", "bunfig.toml", "tsconfig.json", "eslint.config.mjs", "pivoi.mjs", "README.md", "AGENTS.md"]) {
     hash.update(file).update(await readFile(join(project, file)));
   }
   return hash.digest("hex");
@@ -45,14 +45,14 @@ const scripts = [
   ["replay-protocol", ["test", "packages/04-arbiter-jev/arbiter.test.ts",
     "packages/05-orchestrator/protocol.test.ts", "verification/fixtures-server/capture-race.test.ts", "verification/fixtures-server/loading-window.test.ts", "verification/fixtures-server/grounding.test.ts", "verification/fixtures-server/visual-evidence.test.ts", "verification/fixtures-server/replay.test.ts"]],
   ["engine-cli", ["test", "packages/03-engine-saliency/saliency.test.ts",
-    "packages/06-reporter/reporter.test.ts", "packages/07-cli/cli.test.ts"]],
+    "packages/06-reporter/reporter.test.ts", "packages/07-cli/cli.test.ts", "verification/fixtures-server/pivoi-cli.test.ts"]],
   ["golden-corpus", ["test", "verification/golden-eval/score.test.ts", "verification/golden-eval/review.test.ts", "verification/fixtures-server/review-progress.test.ts", "verification/fixtures-server/paint-annotation.test.ts", "verification/fixtures-server/annotation-audit.test.ts", "verification/fixtures-server/annotation-ui.test.ts", "verification/fixtures-server/annotation-eval.test.ts", "verification/fixtures-server/optimization.test.ts"]],
   ["fixtures", ["verification/fixtures-server/verify.ts", root, suite]],
   ["report-fuzz", ["test", "./verification/report-ui-fuzz/report.spec.ts"]],
 ];
 
 const snapshot = {
-  schemaVersion: 1, project: "peek", suite, startedAt: new Date().toISOString(), passed: false, seed,
+  schemaVersion: 1, project: "pivoi", suite, startedAt: new Date().toISOString(), passed: false, seed,
   environment: {
     bun: process.versions.bun, platform: platform(), architecture: arch(), osRelease: release(),
     packageManager: JSON.parse(await readFile(join(project, "package.json"), "utf8")).packageManager,

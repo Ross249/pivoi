@@ -1,6 +1,5 @@
 import { availableParallelism } from "node:os";
 import { Worker } from "node:worker_threads";
-import sharp from "sharp";
 import { saliencyWeight, type CapturedFrame, type SaliencyModel, type SaliencyWeight } from "@peek/contracts";
 
 type ModelKind = Exclude<SaliencyModel, "heuristic">;
@@ -47,6 +46,7 @@ parentPort.postMessage({ ready: true });
 `;
 
 async function preprocess(frame: CapturedFrame, w: number, h: number): Promise<Float32Array<ArrayBuffer>> {
+  const { default: sharp } = await import("sharp");
   const pixels = await sharp(Buffer.from(frame.png, "base64"), { limitInputPixels: 13_000_000 })
     .resize(w, h, { fit: "fill", kernel: "linear" }).toColourspace("srgb").removeAlpha().raw().toBuffer();
   const means = [0.485, 0.456, 0.406];
@@ -117,8 +117,9 @@ async function runWorkerPool(
       worker.postMessage({ id, buffer }, [buffer]);
     };
 
+    const script = new URL("data:text/javascript," + encodeURIComponent(workerScript));
     for (let i = 0; i < workerCount; i++) {
-      const worker = new Worker(workerScript, { eval: true, workerData });
+      const worker = new Worker(script, { workerData });
       workers.push(worker);
       worker.on("message", (message: { ready?: boolean; id?: number; width?: number; height?: number; buffer?: ArrayBuffer; error?: string }) => {
         if (settled) return;

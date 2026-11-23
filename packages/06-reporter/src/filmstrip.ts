@@ -1,4 +1,4 @@
-import sharp from "sharp";
+import type { OverlayOptions } from "sharp";
 import type { AuditReport } from "@peek/contracts";
 import { heatPixels } from "./heat.ts";
 import { escapeHtml } from "./html.ts";
@@ -30,6 +30,7 @@ function fitLabel(label: string, maxCols: number): string {
 }
 
 export async function renderFilmstrip(report: AuditReport): Promise<Buffer> {
+  const { default: sharp } = await import("sharp");
   const tileWidth = 260;
   const tileHeight = Math.round(Math.min(224, tileWidth * report.viewport.height / report.viewport.width));
   const scale = Math.min(tileWidth / report.viewport.width, tileHeight / report.viewport.height);
@@ -61,7 +62,7 @@ export async function renderFilmstrip(report: AuditReport): Promise<Buffer> {
       return buffer;
     }),
   );
-  const tiles: sharp.OverlayOptions[] = [];
+  const tiles: OverlayOptions[] = [];
   const defs: string[] = [
     '<marker id="arrow" markerWidth="7" markerHeight="7" refX="5" refY="3.5" orient="auto"><path d="M0 0 L7 3.5 L0 7Z" fill="#ff5468"/></marker>',
   ];

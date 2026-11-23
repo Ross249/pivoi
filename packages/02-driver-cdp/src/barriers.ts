@@ -8,8 +8,9 @@ const trackingHost = /(?:^|\.)(?:google-analytics\.com|googletagmanager\.com|dou
 export type RequestKind = "request" | "load" | "scene" | "ignore";
 
 export function classifyRequest(type: string | undefined, requestUrl: string): RequestKind {
-  const url = URL.parse(requestUrl);
-  if (!url || !["http:", "https:"].includes(url.protocol) || type === "Ping" || type === "WebSocket") return "ignore";
+  if (type === "Ping" || type === "WebSocket" || !URL.canParse(requestUrl)) return "ignore";
+  const url = new URL(requestUrl);
+  if (!["http:", "https:"].includes(url.protocol)) return "ignore";
   if (sceneAsset.test(url.pathname)) return "scene";
   if (type !== "Document" && trackingHost.test(url.hostname)) return "ignore";
   return type && loadBlockers.has(type) ? "load" : "request";
