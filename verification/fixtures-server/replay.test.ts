@@ -70,12 +70,12 @@ test("F11 --jev-mode replay --recapture fetches live capture while keeping stric
       "run", url, "--viewport", "640x480", "--saliency", "heuristic",
       "--jev-mode", "replay", "--cassettes", cassettes, "--no-open",
     ];
-    const withoutRecapture = await runCli([resolve("peek.mjs")], [...base, "--out", join(directory, "no-recapture")], env, 10_000);
+    const withoutRecapture = await runCli([resolve("pivoi.mjs")], [...base, "--out", join(directory, "no-recapture")], env, 10_000);
     assert.equal(withoutRecapture.code, 1);
     assert.match(withoutRecapture.stderr, /CAPTURE_CASSETTE_MISS/u);
     assert.equal(hits, 0, "Replay without --recapture must not launch Chromium or fetch the URL.");
 
-    const withRecapture = await runCli([resolve("peek.mjs")], [...base, "--recapture", "--out", join(directory, "with-recapture")], env, 15_000);
+    const withRecapture = await runCli([resolve("pivoi.mjs")], [...base, "--recapture", "--out", join(directory, "with-recapture")], env, 15_000);
     assert.equal(withRecapture.code, 1);
     assert.ok(hits >= 1, "Replay with --recapture must perform live capture against the target URL.");
     assert.match(withRecapture.stderr, /JEV_CASSETTE_MISS/u, "Replay with --recapture must still require recorded Jev cassettes.");

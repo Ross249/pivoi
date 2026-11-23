@@ -247,7 +247,7 @@ export async function verifyFixtures(destination: string, options: Options): Pro
           "run", `${replay ? "https://peek-fixtures.test" : server.origin}/fixtures/${fixture}`,
           ...(fixture === "14-device-cold-starts" ? [] : ["--viewport", fixture === "12-portrait-filmstrip" ? "412x839" : "1440x900"]),
           "--saliency", "heuristic",
-          "--jev-mode", mock ? "live" : replay ? "replay" : "offline", "--out", directory,
+          "--jev-mode", mock ? "ON" : replay ? "replay" : "OFF", "--out", directory,
           ...(replay ? ["--cassettes", options.cassettes, "--timeout", "8000"] : []),
         ], replay ? { ...env, PLAYWRIGHT_BROWSERS_PATH: join(destination, "no-browsers") }
           : mock ? { ...env, PEEK_JEV_MOCK_ENDPOINT: `${server.origin}/jev?hang=${Number(timeout)}` } : env,
@@ -289,7 +289,7 @@ export async function verifyFixtures(destination: string, options: Options): Pro
         const budgetDir = join(destination, "02-budget-exit-code");
         const budget = await runCli(options.cli, [
           "run", `${server.origin}/fixtures/02-focal-cls-hijack`, "--viewport", "1440x900", "--saliency", "heuristic",
-          "--jev-mode", "offline", "--max-pcls", "0.01", "--no-open", "--out", budgetDir,
+          "--jev-mode=OFF", "--max-pcls", "0.01", "--no-open", "--out", budgetDir,
         ], env, 10_000);
         assert.equal(budget.code, 2, `Expected budget exit code 2, got ${budget.code}. ${budget.stderr}`);
         assert.match(budget.stderr, /Budget exceeded/u);
@@ -329,6 +329,6 @@ export async function verifyFixtures(destination: string, options: Options): Pro
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const destination = resolve(process.argv[2] ?? join("artifacts", "verify", `fixtures-${Date.now()}-${process.pid}`));
   process.exitCode = await verifyFixtures(destination, {
-    cli: [resolve("peek.mjs")], cassettes: resolve("verification/cassettes"), fast: process.argv[3] === "fast",
+    cli: [resolve("pivoi.mjs")], cassettes: resolve("verification/cassettes"), fast: process.argv[3] === "fast",
   }) ? 0 : 1;
 }

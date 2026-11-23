@@ -1,4 +1,3 @@
-import sharp from "sharp";
 import {
   normalizedRatio,
   pixelCoord,
@@ -34,6 +33,7 @@ interface Channels {
 }
 
 export async function decodeRaster(frame: CapturedFrame, viewport: Viewport): Promise<Raster> {
+  const { default: sharp } = await import("sharp");
   const columns = 36;
   const rows = Math.max(12, Math.min(48, Math.round((viewport.height / viewport.width) * columns)));
   const pixelWidth = columns * 5;
@@ -51,6 +51,7 @@ export function createFrameComparator(): FrameDelta {
   let cached: { png: string; columns: number; rows: number; data: Buffer } | undefined;
   async function sample(png: string, columns: number, rows: number): Promise<Buffer> {
     if (cached && cached.png === png && cached.columns === columns && cached.rows === rows) return cached.data;
+    const { default: sharp } = await import("sharp");
     const data = await sharp(Buffer.from(png, "base64"), { limitInputPixels: 13_000_000 })
       .resize(columns * 2, rows * 2, { fit: "fill", kernel: "linear" })
       .toColourspace("srgb")

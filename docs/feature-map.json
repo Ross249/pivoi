@@ -1,21 +1,26 @@
 {
   "cli": {
-    "bin": "peek",
+    "bin": "pivoi",
+    "launcher": "pivoi.mjs",
+    "bundle": "dist/pivoi.mjs",
     "commands": {
       "run": {
-        "usage": "peek run <url> [--device both|desktop|mobile] [--max-wait-for-fcp MS] [--max-wait-for-load MS] [--timeout MS] [--wait-hidden SELECTOR | --wait-for SELECTOR] [--viewport 1440x900] [--throttle 4g|none] [--jev-mode live|replay|offline] [--out ./report-dir]",
+        "usage": "pivoi <url> [--jev-mode=OFF|ON] [--device both|desktop|mobile] [--viewport 1440x900] [--throttle none|4g] [--timeout MS] [--out ./report-dir] [--no-open] [--plain] [--dark]",
+        "alias": "pivoi run <url>",
+        "targets": "Accept an HTTP(S) URL or a bare domain with an optional path. Bare domains use HTTPS. Loopback targets such as localhost:3000 and 127.0.0.1:8080 use HTTP.",
         "exitCodes": {
           "0": "pass",
           "1": "runtime_error",
           "2": "budget_threshold_exceeded"
         },
         "options": {
+          "--jev-mode": "OFF (default, local no-Jev engine) | ON (live Jev API via exported JEV_API_KEY) | replay (internal)",
           "--viewport": "WIDTHxHEIGHT",
           "--device": "both (default), desktop or mobile. Mobile uses a touch-enabled Pixel 7 Chromium profile (412x839). A lone --viewport selects one custom desktop capture.",
           "--throttle": "none|4g",
-          "--jev-mode": "offline|live|replay",
-          "--offline-jev": "offline",
-          "--saliency": "sum|umsi|heuristic",
+          "--plain": "Print line-oriented progress. Automatic when stderr is redirected or the terminal is smaller than 80×24.",
+          "--dark": "Use white-on-black monochrome terminal UI theme",
+          "--saliency": "sum | umsi | heuristic. When omitted, select SUM if its model and ONNX runtime are available, otherwise use the built-in heuristic.",
           "--model": "ONNX file",
           "--record": "capture and validated live Jev cassettes",
           "--cassettes": "recording directory",
@@ -29,23 +34,28 @@
           "--filter-tail-noise": "optional (default off): drop post-ready micro-flicker frames (mean < 0.00025 and peak < 0.04)",
           "--attention-decay": "optional (default off): apply bounded temporal habituation (IOR) to prolonged static hotspots after 350 ms dwell",
           "--open / --no-open": "HTML viewer",
-          "--out": "report directory",
+          "--out": "report directory (default ./artifacts/audit/<timestamp>-<pid>)",
           "--max-pcls": "score",
           "--max-ttfa": "milliseconds",
           "--max-hijacks": "integer",
           "--max-churn": "ratio"
         }
       },
+      "check": {
+        "usage": "pivoi check [--setup] [--plain] [--dark]",
+        "purpose": "Check the runtime, sharp, playwright-core, and Chromium. Report the available saliency model and whether JEV_API_KEY is set. --setup installs missing Chromium and checks again.",
+        "exitCodes": { "0": "ready", "1": "required dependency missing or setup failed" }
+      },
       "diff": {
-        "usage": "peek diff <baseline.json> <current.json>",
+        "usage": "pivoi diff <baseline.json> <current.json>",
         "purpose": "Compare pCLS, TTFA, hijacks and Churn across audits."
       },
       "self-verify": {
-        "usage": "peek self-verify [--suite fast|full]",
+        "usage": "pivoi self-verify [--suite fast|full]",
         "purpose": "Exercise the local fixtures and emit verification evidence."
       },
       "review": {
-        "usage": "peek review [--annotations FILE] [--corpus DIRECTORY] [--port 4173] [--no-open] | peek review --bundle [--annotations FILE] [--out FILE]",
+        "usage": "pivoi review [--annotations FILE] [--corpus DIRECTORY] [--port 4173] [--no-open] | pivoi review --bundle [--annotations FILE] [--out FILE]",
         "purpose": "Draw freehand regions on blinded before/after screenshots, mark attention transfers and export screenshot-bound annotations."
       }
     }

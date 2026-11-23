@@ -1,10 +1,8 @@
-name: peek verification
+name: pivoi verification
 on:
   pull_request:
   push:
     branches: ['**']
-    tags-ignore: ['v*'] # Version tags run these same checks via release.yml.
-  workflow_call:
 permissions:
   contents: read
 jobs:
@@ -31,7 +29,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: peek-verification
+          name: pivoi-verification
           path: artifacts/verify/
           if-no-files-found: error
 
@@ -40,97 +38,28 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20.12.0'
       - uses: oven-sh/setup-bun@v2
       - run: bun install --frozen-lockfile
-      - run: bun pm pack --destination "$RUNNER_TEMP/packed"
-      - name: Install and verify the tarball as a CLI consumer
+      - name: Pack the runtime CLI
+        run: |
+          mkdir "$RUNNER_TEMP/packed"
+          npm pack --foreground-scripts=false --json --pack-destination "$RUNNER_TEMP/packed" > "$RUNNER_TEMP/pack.json"
+          jq -e '.[] | .files | map(.path) | sort == ["LICENSE","README.md","dist/pivoi.mjs","package.json","pivoi.mjs"]' "$RUNNER_TEMP/pack.json"
+      - name: Install in a clean consumer
         working-directory: ${{ runner.temp }}
+        env:
+          ONNXRUNTIME_NODE_INSTALL: skip
         run: |
           mkdir consumer
           cd consumer
           echo '{"private":true}' > package.json
-          bun add --production ../packed/*.tgz
-          test "$(./node_modules/.bin/peek --version)" = "$(jq -r .version "$GITHUB_WORKSPACE/package.json")"
-          cmp "$GITHUB_WORKSPACE/verification/fixtures-server/fixture.ttf" node_modules/peek/dist/fixture.ttf
-          test -s node_modules/peek/dist/review-client.js
-          for file in "$GITHUB_WORKSPACE"/verification/cassettes/*.json; do
-            cmp "$file" "node_modules/peek/verification/cassettes/${file##*/}"
-          done
-          for file in "$GITHUB_WORKSPACE"/verification/cassettes/captures/*.json; do
-            cmp "$file" "node_modules/peek/verification/cassettes/captures/${file##*/}"
-          done
-          ./node_modules/.bin/peek review --bundle --no-open --out "$RUNNER_TEMP/review.html"
-          bun -e '
-            const html = require("node:fs").readFileSync(process.argv[1], "utf8");
-            const match = html.match(/<script type="application\/json" id="corpus">([\s\S]*?)<\/script>/u);
-            if (!match) throw Error("Missing corpus payload in review bundle.");
-            const { samples } = JSON.parse(match[1]);
-            if (samples.length < 36 || !samples.every(s => s.before.image.startsWith("data:image/webp;base64,") && s.after.image.startsWith("data:image/webp;base64,"))) {
-              throw Error("Incomplete bundled review corpus.");
-            }
-          ' "$RUNNER_TEMP/review.html"
-          bun --bun run playwright-core install --with-deps chromium
-          ./node_modules/.bin/peek self-verify --suite fast --out "$RUNNER_TEMP/installed-cli"
-          jq -e --arg bun "$(bun --version)" '.passed == true and .scope == "installed-cli" and .suite == "fast" and .bun == $bun' \
-            "$RUNNER_TEMP/installed-cli/verification-manifest.json"
-          bun -e '
-            import { spawn } from "node:child_process";
-            import { readFileSync } from "node:fs";
-            import { createServer } from "node:http";
-            const server = createServer((_req, res) => {
-              res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", Connection: "close" });
-              res.end("<!doctype html><html><body style=\"margin:0;background:#f5f6fa\"><main style=\"padding:48px\"><h1 id=\"hero\">Hero</h1><button id=\"cta\">Start</button></main><script>setTimeout(()=>{const d=document.createElement(\"div\");d.id=\"banner\";d.style.cssText=\"position:fixed;inset:0 0 auto 0;height:140px;background:#b50020;color:#fff;font:700 28px sans-serif;padding:32px\";d.textContent=\"Promo\";document.body.append(d);},350);</script></body></html>");
-            });
-            await new Promise(ok => server.listen(0, "127.0.0.1", ok));
-            try {
-              const { port } = server.address();
-              const runs = [
-                {
-                  kind: "sum",
-                  out: process.env.RUNNER_TEMP + "/onnx-smoke-sum",
-                  extra: ["--model", process.env.GITHUB_WORKSPACE + "/verification/fixtures-server/saliency-probe.onnx"],
-                  env: process.env,
-                },
-                {
-                  kind: "umsi",
-                  out: process.env.RUNNER_TEMP + "/onnx-smoke-umsi",
-                  extra: [],
-                  env: { ...process.env, PEEK_UMSI_ONNX: process.env.GITHUB_WORKSPACE + "/verification/fixtures-server/saliency-image-probe.onnx" },
-                },
-              ];
-              for (const run of runs) {
-                const code = await new Promise((resolve, reject) => {
-                  const child = spawn("./node_modules/.bin/peek", [
-                    "run", `http://127.0.0.1:${port}/`, "--viewport", "640x480",
-                    "--saliency", run.kind, ...run.extra,
-                    "--jev-mode", "offline", "--no-open", "--out", run.out,
-                  ], { stdio: "inherit", env: run.env });
-                  child.once("error", reject);
-                  child.once("close", resolve);
-                });
-                if (code !== 0) throw Error(`peek (${run.kind}) exited with ${code}`);
-                const r = JSON.parse(readFileSync(run.out + "/report.json", "utf8"));
-                const unique = new Set(r.frames.map(f => f.staticReferenceFrame).filter(Boolean)).size;
-                const saliencyErrors = r.degradations.filter(d => d.code.startsWith("SALIENCY_"));
-                if (r.saliencyModel !== run.kind || saliencyErrors.length !== 0 || unique < 2) {
-                  throw Error(`Unexpected ONNX smoke report (${run.kind}): ${JSON.stringify({ saliencyModel: r.saliencyModel, degradations: r.degradations, unique })}`);
-                }
-              }
-            } finally {
-              server.closeAllConnections();
-              await new Promise(ok => server.close(ok));
-            }
-          '
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: peek-installed-cli
-          path: ${{ runner.temp }}/installed-cli/
-          if-no-files-found: error
-      - uses: actions/upload-artifact@v4
-        with:
-          name: peek-tarball
-          path: ${{ runner.temp }}/packed/*.tgz
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 7
+          npm install --no-audit --no-fund ../packed/*.tgz
+          ./node_modules/.bin/playwright-core install-deps chromium
+          ./node_modules/.bin/pivoi check --setup --plain
+      - name: Exercise the installed CLI under Node and Bun
+        run: |
+          node verification/fixtures-server/npm-consumer.mjs "$RUNNER_TEMP/consumer" "$RUNNER_TEMP/node-smoke"
+          bun verification/fixtures-server/npm-consumer.mjs "$RUNNER_TEMP/consumer" "$RUNNER_TEMP/bun-smoke"

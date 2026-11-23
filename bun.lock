@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "peek",
+      "name": "pivoi",
       "dependencies": {
         "playwright-core": "1.65.0",
         "sharp": "0.34.5",
