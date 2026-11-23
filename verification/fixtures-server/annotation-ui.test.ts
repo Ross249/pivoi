@@ -11,7 +11,7 @@ import { emptyRecord } from "../golden-eval/annotation.ts";
 import { readCorpus, publicSheet } from "../golden-eval/corpus.ts";
 let browser: Browser, dir: string, url: string;
 before(async () => {
-  dir = await mkdtemp(join(tmpdir(), "peek-audit-ui-"));
+  dir = await mkdtemp(join(tmpdir(), "pivoi-audit-ui-"));
   const file = join(dir, "review.html");
   await promisify(execFile)(process.execPath, [resolve("pivoi.mjs"), "review", "--bundle", "--out", file]);
   url = pathToFileURL(file).href;
@@ -98,7 +98,7 @@ test("AUDIT-UI2 continuation completed seed wins over a local unfinished draft",
   const p = await browser.newPage({ offline: true });
   try {
     await p.addInitScript(({ key, draft }) => localStorage.setItem(key, JSON.stringify(draft)), {
-      key: `peek-paint-${sheet.id}:reviewer:Seed:sample:${s.id}`,
+      key: `pivoi-paint-${sheet.id}:reviewer:Seed:sample:${s.id}`,
       draft: { ...a, reviewedAt: null, hijacked: null, note: "old draft" },
     });
     await p.goto(pathToFileURL(html).href);

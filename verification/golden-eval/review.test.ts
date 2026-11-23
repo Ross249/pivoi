@@ -10,9 +10,9 @@ import { promisify } from "node:util";
 import { chromium, type Browser, type Page } from "playwright-core";
 let browser: Browser, folder: string, url: string;
 before(async () => {
-  folder = await mkdtemp(join(tmpdir(), "peek-paint-"));
-  const file = process.env.PEEK_REVIEW_HTML ?? join(folder, "review.html");
-  if (!process.env.PEEK_REVIEW_HTML)
+  folder = await mkdtemp(join(tmpdir(), "pivoi-paint-"));
+  const file = process.env.PIVOI_REVIEW_HTML ?? join(folder, "review.html");
+  if (!process.env.PIVOI_REVIEW_HTML)
     await promisify(execFile)(process.execPath, [resolve("pivoi.mjs"), "review", "--bundle", "--out", file]);
   url = pathToFileURL(file).href;
   browser = await chromium.launch();
@@ -101,7 +101,7 @@ test("PAINT-UI1 freehand regions replace candidate choices and survive reload, e
     const { path, rows } = await exported(page);
     assert.equal(rows.length, 1);
     const a = rows[0];
-    assert.equal(a.schemaVersion, "peek-review/4");
+    assert.equal(a.schemaVersion, "pivoi-review/4");
     assert.equal(a.regions.length, 2);
     assert.equal(a.hijacked, "yes");
     assert.ok(a.attentionShift);
@@ -169,7 +169,7 @@ for (const [width, height] of [
       const flip = await exported(page, `flip-${width}.jsonl`);
       assert.ok(Math.abs(flip.rows[0].regions.at(-1).points[0].x - 0.55) < 0.01);
       assert.ok(Math.abs(flip.rows[0].regions.at(-1).points[0].y - 0.4) < 0.01);
-      const evidence = process.env.PEEK_VERIFY_DIR ?? process.env.PEEK_REVIEW_EVIDENCE;
+      const evidence = process.env.PIVOI_VERIFY_DIR ?? process.env.PIVOI_REVIEW_EVIDENCE;
       if (evidence) await page.screenshot({ path: join(evidence, `paint-${width}.png`), fullPage: true });
     } finally {
       await page.close();

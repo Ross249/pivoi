@@ -1,4 +1,4 @@
-import type { SaliencyMap } from "@peek/contracts";
+import type { SaliencyMap } from "@pivoi/contracts";
 
 /** Self-contained RGBA grid, also embedded in the offline HTML player. */
 export function heatPixels(map: SaliencyMap): Uint8ClampedArray {

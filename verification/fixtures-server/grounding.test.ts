@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { chromium, devices } from "playwright-core";
-import { captureBundleSchema, pageScale, saliencyFrameSchema, viewportSchema } from "@peek/contracts";
-import { coreMath } from "@peek/core-math";
+import { captureBundleSchema, pageScale, saliencyFrameSchema, viewportSchema } from "@pivoi/contracts";
+import { coreMath } from "@pivoi/core-math";
 import { computedStyles, decodeDom } from "../../packages/02-driver-cdp/src/dom.ts";
 
 const viewport = viewportSchema.parse({ width: 1440, height: 900 });
@@ -138,8 +138,8 @@ test("GROUND-6 CSS-spaced words and media-only controls keep the label and bound
 });
 
 test("GROUND-7 quality flags distinguish measured skew, an ordinary single DOM focus, and challenge text", async () => {
-  const { qualityFlags } = await import("@peek/core-math");
-  const { candidateFocusSchema, timestampMs, cssSelector } = await import("@peek/contracts");
+  const { qualityFlags } = await import("@pivoi/core-math");
+  const { candidateFocusSchema, timestampMs, cssSelector } = await import("@pivoi/contracts");
   const spot = candidateFocusSchema.parse({
     frameId: 1,
     selector: null,

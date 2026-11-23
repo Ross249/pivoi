@@ -13,14 +13,14 @@ function run(command, args, cwd, env = process.env) {
   });
 }
 
-const toolCache = resolve(".cache/peek-tools");
+const toolCache = resolve(".cache/pivoi-tools");
 try {
   switch (process.argv[2]) {
     case "tla": {
-      const jar = resolve(process.env.PEEK_TLC_JAR ?? join(toolCache, "tla2tools.jar"));
+      const jar = resolve(process.env.PIVOI_TLC_JAR ?? join(toolCache, "tla2tools.jar"));
       const sha = createHash("sha256").update(await readFile(jar)).digest("hex");
       if (sha !== "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88") throw Error("TLC 1.7.4 checksum mismatch.");
-      const scratch = await mkdtemp(join(tmpdir(), "peek-tlc-"));
+      const scratch = await mkdtemp(join(tmpdir(), "pivoi-tlc-"));
       try {
         await run("java", ["-XX:+UseParallelGC", "-Xmx1g", "-cp", jar, "tlc2.TLC", "-workers", "2", "-fp", "0", "-seed", "20261119",
           "-metadir", scratch, "-config", "CapturePipeline.cfg", "CapturePipeline.tla"], resolve("verification/specs/tla"));

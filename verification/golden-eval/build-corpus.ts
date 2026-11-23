@@ -4,9 +4,9 @@ import { access, mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import sharp from "sharp";
-import { auditReportSchema, type AuditReport } from "@peek/contracts";
-import { stateFor } from "@peek/arbiter-jev";
-import { transitionFor } from "@peek/orchestrator";
+import { auditReportSchema, type AuditReport } from "@pivoi/contracts";
+import { stateFor } from "@pivoi/arbiter-jev";
+import { transitionFor } from "@pivoi/orchestrator";
 import {
   blankImage,
   transitionQuality,
@@ -157,7 +157,7 @@ export async function buildCorpus(manifest: string, destination: string) {
         dom: {
           before: before.dom
             ? await writeDom(stage, {
-                schemaVersion: "peek-dom/1",
+                schemaVersion: "pivoi-dom/1",
                 imageSha256: first.sourceSha256,
                 source: "capture-snapshot",
                 timestampMs: before.dom.timestampMs,
@@ -167,7 +167,7 @@ export async function buildCorpus(manifest: string, destination: string) {
             : null,
           after: after.dom
             ? await writeDom(stage, {
-                schemaVersion: "peek-dom/1",
+                schemaVersion: "pivoi-dom/1",
                 imageSha256: last.sourceSha256,
                 source: "capture-snapshot",
                 timestampMs: after.dom.timestampMs,

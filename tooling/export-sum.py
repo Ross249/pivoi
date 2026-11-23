@@ -43,7 +43,7 @@ class ExportScan(torch.autograd.Function):
 
     @staticmethod
     def symbolic(graph, u, delta, a, b, c, d, bias):
-        return graph.op("peek_export::SelectiveScan", u, delta, a, b, c, d, bias).setType(u.type())
+        return graph.op("pivoi_export::SelectiveScan", u, delta, a, b, c, d, bias).setType(u.type())
 
 
 def selective_scan(u, delta, a, b, c, d, *, z, delta_bias, delta_softplus, return_last_state):
@@ -140,11 +140,11 @@ def main():
     with tempfile.TemporaryDirectory(dir=args.out.parent) as staging, torch.inference_mode():
         temporary = Path(staging) / "sum.onnx"
         torch.onnx.export(model, (image, condition), str(temporary), opset_version=17, do_constant_folding=True,
-                          input_names=["image", "condition"], output_names=["saliency"], custom_opsets={"peek_export": 1})
+                          input_names=["image", "condition"], output_names=["saliency"], custom_opsets={"pivoi_export": 1})
         graph = onnx.load(temporary)
         translated, scans = [], 0
         for node in graph.graph.node:
-            if node.domain == "peek_export" and node.op_type == "SelectiveScan":
+            if node.domain == "pivoi_export" and node.op_type == "SelectiveScan":
                 nodes, initializers = lower_scan(node, scans)
                 translated.extend(nodes)
                 graph.graph.initializer.extend(initializers)
@@ -156,7 +156,7 @@ def main():
         graph.graph.ClearField("node")
         graph.graph.node.extend(translated)
         for opset in list(graph.opset_import):
-            if opset.domain == "peek_export":
+            if opset.domain == "pivoi_export":
                 graph.opset_import.remove(opset)
         helper.set_model_props(graph, {"model": "SUM", "checkpoint_sha256": CHECKPOINT_SHA256,
             "source_revision": "03b6eb88f35a71e9106e895014bdd8ff526d947e", "ui_condition": "3"})

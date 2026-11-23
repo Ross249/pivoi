@@ -9,7 +9,7 @@ p{max-width:44ch}section{padding:32px clamp(24px,12vw,180px)}
 `;
 
 export function document(body: string, style = "", script = ""): string {
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>peek fixture</title><link rel="icon" href="data:,"><style>${css}${style}</style></head><body>${body}${script ? `<script>${script}</script>` : ""}</body></html>`;
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Pivoi fixture</title><link rel="icon" href="data:,"><style>${css}${style}</style></head><body>${body}${script ? `<script>${script}</script>` : ""}</body></html>`;
 }
 
 function clean(): string {
@@ -42,8 +42,8 @@ function belowFold(): string {
 function fontFlash(): string {
   return document(`<main><header><h1 id="font-title">WIDE WORK FOR WEB</h1><button id="hero-cta">Read more</button></header>
   <section><p>Watch the heading settle as the display font arrives.</p></section></main>`,
-  `@font-face{font-family:PeekFixture;src:url("/asset/fixture.ttf?delayMs=550") format("truetype");font-display:swap}
-  #font-title{font-family:PeekFixture,Arial,sans-serif;font-size:80px;line-height:1.12;width:min(80vw,890px);max-width:none}`);
+  `@font-face{font-family:PivoiFixture;src:url("/asset/fixture.ttf?delayMs=550") format("truetype");font-display:swap}
+  #font-title{font-family:PivoiFixture,Arial,sans-serif;font-size:80px;line-height:1.12;width:min(80vw,890px);max-width:none}`);
 }
 
 function skeleton(): string {

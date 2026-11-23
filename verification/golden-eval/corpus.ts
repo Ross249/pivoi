@@ -12,7 +12,7 @@ import {
   type Rect,
   type Point,
   type Viewport,
-} from "@peek/contracts";
+} from "@pivoi/contracts";
 import { parseAnnotation, type Annotation, type PublicSample, type ReviewSheet } from "./annotation.ts";
 import { acceptedCandidates } from "./matching.ts";
 import { readDom } from "./dom-evidence.ts";

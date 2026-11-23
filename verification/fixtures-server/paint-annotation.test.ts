@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { parseAnnotation } from "../golden-eval/annotation.ts";
 import { inRegion, regionOverlap } from "../golden-eval/regions.ts";
 import { matchRegion } from "../golden-eval/synthesize.ts";
-import { domNodeSchema } from "@peek/contracts";
+import { domNodeSchema } from "@pivoi/contracts";
 
 test("PAINT-1 freehand polygons are independent of candidate indices and bind to the displayed screenshots", () => {
   const sheet = {
@@ -22,7 +22,7 @@ test("PAINT-1 freehand polygons are independent of candidate indices and bind to
     ],
   };
   const annotation = {
-    schemaVersion: "peek-review/4",
+    schemaVersion: "pivoi-review/4",
     corpusId: sheet.id,
     sampleId: "one",
     reviewer: "human",
@@ -181,7 +181,7 @@ test("PAINT-5 synthesis preserves raw strokes and verifies screenshot-bound DOM 
     hijacked: row.beforeIsBlank ? "not_applicable" : "no",
     reviewedAt: new Date(1).toISOString(),
   };
-  const directory = await mkdtemp(join(tmpdir(), "peek-synthesis-"));
+  const directory = await mkdtemp(join(tmpdir(), "pivoi-synthesis-"));
   try {
     const input = join(directory, "painted.jsonl");
     const original = JSON.stringify(annotation) + "\n";
@@ -236,7 +236,7 @@ test("PAINT-7 DOM synthesis reports stale, absent, partial and multiple evidence
   const { writeDom } = await import("../golden-eval/dom-evidence.ts");
   const { emptyRecord } = await import("../golden-eval/annotation.ts");
   const { synthesize } = await import("../golden-eval/synthesize.ts");
-  const directory = await mkdtemp(join(tmpdir(), "peek-dom-branches-"));
+  const directory = await mkdtemp(join(tmpdir(), "pivoi-dom-branches-"));
   try {
     const samples = (await readCorpus())
       .slice(0, 5)
@@ -268,7 +268,7 @@ test("PAINT-7 DOM synthesis reports stale, absent, partial and multiple evidence
                 },
               }));
         s.dom.after = await writeDom(directory, {
-          schemaVersion: "peek-dom/1",
+          schemaVersion: "pivoi-dom/1",
           imageSha256: s.after.sourceSha256,
           timestampMs: s.after.ms,
           source: i === 2 ? "archived-regions" : "capture-snapshot",

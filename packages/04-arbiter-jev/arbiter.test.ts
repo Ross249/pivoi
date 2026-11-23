@@ -11,7 +11,7 @@ import {
   timestampMs,
   viewportSchema,
   type ArbiterInput,
-} from "@peek/contracts";
+} from "@pivoi/contracts";
 import {
   canonicalJson,
   cassetteKey,
@@ -66,7 +66,7 @@ test("JEV-1 all eight fixture inputs replay their recorded provider decisions wi
 });
 
 test("JEV-2 changed inputs fail replay and corrupted cassettes never silently degrade", async () => {
-  const directory = await mkdtemp(join(tmpdir(), "peek-cassette-"));
+  const directory = await mkdtemp(join(tmpdir(), "pivoi-cassette-"));
   try {
     const input = sample.input;
     const state = stateFor(input);

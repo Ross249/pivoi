@@ -1,4 +1,4 @@
-import { entropy, fuseSaliency } from "@peek/core-math";
+import { entropy, fuseSaliency } from "@pivoi/core-math";
 import {
   errorMessage,
   failure,
@@ -14,7 +14,7 @@ import {
   type SaliencyModel,
   type SaliencyPort,
   type Score,
-} from "@peek/contracts";
+} from "@pivoi/contracts";
 import { loadStaticModel } from "./onnx.ts";
 import { channels, createFrameComparator, decodeRaster } from "./raster.ts";
 import { detectAnomalies } from "./styles.ts";

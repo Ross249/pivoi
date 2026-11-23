@@ -1,0 +1,162 @@
+{
+  "schemaVersion": "pivoi-jev/5",
+  "modelId": "jev-1.14.0",
+  "state": {
+    "priorFocus": {
+      "label": "重新定位取得目前所在縣市",
+      "role": "button",
+      "currentIndex": null,
+      "stationary": false
+    },
+    "candidates": [
+      {
+        "label": "點此切換「即時警特報列表(靜態)」之展開或收合",
+        "role": "button",
+        "position": "edge",
+        "weight": "strong",
+        "motion": false,
+        "interactive": true,
+        "visualChange": {
+          "mean": 0.75,
+          "peak": 1,
+          "share": 0.25,
+          "changedArea": 1
+        },
+        "overlay": false
+      },
+      {
+        "label": "點此改變網站字級，「字級中」",
+        "role": "button",
+        "position": "center",
+        "weight": "strong",
+        "motion": true,
+        "interactive": true,
+        "visualChange": {
+          "mean": 0.75,
+          "peak": 1,
+          "share": 0.25,
+          "changedArea": 1
+        },
+        "overlay": false
+      },
+      {
+        "label": "陸上強風特報",
+        "role": "button",
+        "position": "center",
+        "weight": "moderate",
+        "motion": true,
+        "interactive": true,
+        "visualChange": {
+          "mean": 0.75,
+          "peak": 1,
+          "share": 0.5,
+          "changedArea": 1
+        },
+        "overlay": false
+      },
+      {
+        "label": "1",
+        "role": "text",
+        "position": "edge",
+        "weight": "moderate",
+        "motion": false,
+        "interactive": false,
+        "visualChange": {
+          "mean": 0.75,
+          "peak": 1,
+          "share": 0,
+          "changedArea": 1
+        },
+        "overlay": false
+      },
+      {
+        "label": "home-select-town",
+        "role": "button",
+        "position": "center",
+        "weight": "moderate",
+        "motion": false,
+        "interactive": true,
+        "visualChange": {
+          "mean": 0.75,
+          "peak": 1,
+          "share": 0.25,
+          "changedArea": 1
+        },
+        "displacement": 0.5,
+        "overlay": false
+      },
+      {
+        "label": "將 臺北市 加入我的最愛地點捷徑",
+        "role": "button",
+        "position": "center",
+        "weight": "moderate",
+        "motion": false,
+        "interactive": true,
+        "visualChange": {
+          "mean": 0.75,
+          "peak": 1,
+          "share": 0.25,
+          "changedArea": 1
+        },
+        "displacement": 0.5,
+        "overlay": false
+      },
+      {
+        "label": "button",
+        "role": "button",
+        "position": "center",
+        "weight": "moderate",
+        "motion": false,
+        "interactive": true,
+        "visualChange": {
+          "mean": 0.75,
+          "peak": 1,
+          "share": 0.5,
+          "changedArea": 1
+        },
+        "displacement": 0.5,
+        "overlay": false
+      },
+      {
+        "label": "13° 20°",
+        "role": "text",
+        "position": "center",
+        "weight": "weak",
+        "motion": false,
+        "interactive": false,
+        "visualChange": {
+          "mean": 0.75,
+          "peak": 0.75,
+          "share": 0.25,
+          "changedArea": 1
+        },
+        "displacement": 0.5,
+        "overlay": false
+      }
+    ],
+    "transition": "layout",
+    "observation": {
+      "beforeBlank": false,
+      "change": 0.5,
+      "peak": 1
+    }
+  },
+  "choice": {
+    "index": 0,
+    "confidence": 0.4399999999999999,
+    "probabilities": [
+      0.4399999999999999,
+      0.22999999999999995,
+      0.19999999999999996,
+      0.009999999999999998,
+      0.009999999999999998,
+      0.039999999999999994,
+      0.029999999999999992,
+      0.009999999999999998,
+      0.029999999999999992
+    ],
+    "attribution": "NORMAL",
+    "tokens": 893
+  },
+  "origin": "live"
+}

@@ -1,0 +1,149 @@
+{
+  "schemaVersion": "pivoi-jev/5",
+  "modelId": "jev-1.14.0",
+  "state": {
+    "priorFocus": {
+      "label": "MacBook Neo",
+      "role": "heading",
+      "currentIndex": 0,
+      "stationary": false
+    },
+    "candidates": [
+      {
+        "label": "MacBook Neo",
+        "role": "heading",
+        "position": "center",
+        "weight": "strong",
+        "motion": false,
+        "interactive": false,
+        "visualChange": {
+          "mean": 0.75,
+          "peak": 1,
+          "share": 0.5,
+          "changedArea": 1
+        },
+        "displacement": 0.25,
+        "overlay": false
+      },
+      {
+        "label": "iPhone",
+        "role": "heading",
+        "position": "center",
+        "weight": "strong",
+        "motion": false,
+        "interactive": false,
+        "visualChange": {
+          "mean": 0.5,
+          "peak": 0.75,
+          "share": 0.25,
+          "changedArea": 1
+        },
+        "displacement": 0.25,
+        "overlay": false
+      },
+      {
+        "label": "image · iPhone",
+        "role": "image",
+        "position": "center",
+        "weight": "strong",
+        "motion": true,
+        "interactive": false,
+        "visualChange": {
+          "mean": 0.5,
+          "peak": 1,
+          "share": 1,
+          "changedArea": 0.75
+        },
+        "displacement": 0.25,
+        "overlay": false
+      },
+      {
+        "label": "image · MacBook Neo",
+        "role": "image",
+        "position": "center",
+        "weight": "moderate",
+        "motion": false,
+        "interactive": false,
+        "visualChange": {
+          "mean": 0.5,
+          "peak": 1,
+          "share": 0.75,
+          "changedArea": 0.75
+        },
+        "displacement": 0.25,
+        "overlay": false
+      },
+      {
+        "label": "Learn more, iPhone",
+        "role": "link",
+        "position": "center",
+        "weight": "weak",
+        "motion": false,
+        "interactive": true,
+        "visualChange": {
+          "mean": 0.75,
+          "peak": 0.75,
+          "share": 0.25,
+          "changedArea": 1
+        },
+        "displacement": 0.25,
+        "overlay": false
+      },
+      {
+        "label": "Learn more, MacBook Neo 13-inch",
+        "role": "link",
+        "position": "center",
+        "weight": "weak",
+        "motion": false,
+        "interactive": true,
+        "visualChange": {
+          "mean": 0.75,
+          "peak": 0.75,
+          "share": 0.25,
+          "changedArea": 1
+        },
+        "displacement": 0.25,
+        "overlay": false
+      },
+      {
+        "label": "Amazing Mac. Surprising price.",
+        "role": "text",
+        "position": "center",
+        "weight": "weak",
+        "motion": false,
+        "interactive": false,
+        "visualChange": {
+          "mean": 0.75,
+          "peak": 0.75,
+          "share": 0.25,
+          "changedArea": 1
+        },
+        "displacement": 0.25,
+        "overlay": false
+      }
+    ],
+    "transition": "layout",
+    "observation": {
+      "beforeBlank": false,
+      "change": 0.5,
+      "peak": 1
+    }
+  },
+  "choice": {
+    "index": null,
+    "confidence": 0.94,
+    "probabilities": [
+      0.03,
+      0,
+      0.02,
+      0.01,
+      0,
+      0,
+      0,
+      0.94
+    ],
+    "attribution": "NORMAL",
+    "tokens": 821
+  },
+  "origin": "live"
+}

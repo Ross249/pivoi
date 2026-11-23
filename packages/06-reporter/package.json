@@ -1,12 +1,12 @@
 {
-  "name": "@peek/reporter",
+  "name": "@pivoi/reporter",
   "version": "0.1.0",
   "private": true,
   "type": "module",
   "exports": "./src/index.ts",
   "dependencies": {
-    "@peek/contracts": "workspace:*",
-    "@peek/core-math": "workspace:*",
+    "@pivoi/contracts": "workspace:*",
+    "@pivoi/core-math": "workspace:*",
     "sharp": "0.34.5"
   }
 }

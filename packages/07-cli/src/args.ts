@@ -2,6 +2,7 @@ import {
   captureOptionsSchema,
   defaultMaxWaitForLoadMs,
   deviceSchema,
+  isLoopbackHost,
   score,
   timestampMs,
   viewportSchema,
@@ -10,7 +11,7 @@ import {
   type SaliencyModel,
   type Score,
   type TimestampMs,
-} from "@peek/contracts";
+} from "@pivoi/contracts";
 
 export const mobileViewport = viewportSchema.parse({ width: 412, height: 839 });
 
@@ -91,17 +92,30 @@ const booleans = new Set([
   "setup",
 ]);
 
-const localHostPattern = /^(?:localhost|127\.\d{1,3}\.\d{1,3}\.\d{1,3}|\[::1\])(?::\d{1,5})?(?:[/?#].*)?$/iu;
+const portOnlyPattern = /^:\d{1,5}(?:[/?#].*)?$/u;
+const explicitLoopbackPattern =
+  /^(?:(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)*localhost|127\.\d{1,3}\.\d{1,3}\.\d{1,3}|0\.0\.0\.0|\[::1\])(?::\d{1,5})?(?:[/?#].*)?$/iu;
 const domainHostPattern =
   /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+(?::\d{1,5})?(?:[/?#].*)?$/iu;
 
-/** Normalize a CLI target URL, adding http:// for localhost and https:// for bare domains. */
 export function normalizeTargetUrl(raw: string): string | undefined {
   if (!raw || raw.startsWith("-")) return undefined;
   if (/^https?:\/\//iu.test(raw)) return raw;
   if (/^[a-z][a-z0-9+.-]*:\/\//iu.test(raw)) return undefined;
-  if (localHostPattern.test(raw)) return new URL(`http://${raw}`).href;
-  if (domainHostPattern.test(raw)) return new URL(`https://${raw}`).href;
+  if (portOnlyPattern.test(raw)) {
+    const candidate = `http://localhost${raw}`;
+    return URL.canParse(candidate) ? new URL(candidate).href : undefined;
+  }
+  if (explicitLoopbackPattern.test(raw)) {
+    const candidate = `http://${raw}`;
+    if (!URL.canParse(candidate)) return undefined;
+    const parsed = new URL(candidate);
+    return isLoopbackHost(parsed.hostname) ? parsed.href : undefined;
+  }
+  if (domainHostPattern.test(raw)) {
+    const httpsCandidate = `https://${raw}`;
+    return URL.canParse(httpsCandidate) ? new URL(httpsCandidate).href : undefined;
+  }
   return undefined;
 }
 

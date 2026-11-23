@@ -4,7 +4,7 @@ import {
   type Rect,
   type Viewport,
   type VisualChange,
-} from "@peek/contracts";
+} from "@pivoi/contracts";
 
 export function changeInRect(map: ChangeMap, rect: Rect, viewport: Viewport): VisualChange {
   const width = viewport.width / map.columns,

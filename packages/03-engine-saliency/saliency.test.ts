@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
 import sharp from "sharp";
-import { captureBundleSchema, viewportSchema, type DomNode } from "@peek/contracts";
+import { captureBundleSchema, viewportSchema, type DomNode } from "@pivoi/contracts";
 import { createSaliencyEngine } from "./src/index.ts";
 
 const viewport = viewportSchema.parse({ width: 360, height: 240 });
@@ -47,13 +47,13 @@ test("SAL-1 missing or corrupt ONNX graphs degrade gracefully to heuristic and r
     assert.equal(noPath.value.model, "heuristic");
     assert.ok(noPath.value.degradations.some(error => error.code === "SALIENCY_MODEL_UNAVAILABLE"));
   }
-  const missing = await createSaliencyEngine({ kind: "umsi", path: "/nonexistent/peek-umsi.onnx" }).analyze(bundle, new AbortController().signal);
+  const missing = await createSaliencyEngine({ kind: "umsi", path: "/nonexistent/pivoi-umsi.onnx" }).analyze(bundle, new AbortController().signal);
   assert.equal(missing.ok, true);
   if (missing.ok) {
     assert.equal(missing.value.model, "heuristic");
     assert.ok(missing.value.degradations.some(error => error.code === "SALIENCY_MODEL_UNAVAILABLE"));
   }
-  const dir = await mkdtemp(join(tmpdir(), "peek-bad-onnx-"));
+  const dir = await mkdtemp(join(tmpdir(), "pivoi-bad-onnx-"));
   try {
     const corrupt = join(dir, "broken.onnx");
     await writeFile(corrupt, "not a valid onnx protobuf");
@@ -196,7 +196,7 @@ test("SAL-3 real ONNX inference preprocesses RGB, feeds UI condition 3 and reuse
 test("SAL-5 UMSI runs an image-only ONNX graph and reuses static maps",
   () => checkProbe("umsi", "saliency-image-probe.onnx"));
 
-const cachedSum = resolve(".cache/peek-models/sum-ui.onnx");
+const cachedSum = resolve(".cache/pivoi-models/sum-ui.onnx");
 test("cached SUM checkpoint also satisfies the keyframe contract", {
   skip: existsSync(cachedSum) ? false : "Optional checkpoint from bun run setup:sum",
   timeout: 30_000,

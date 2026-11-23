@@ -3,7 +3,7 @@ import {
   type Anomaly, type CandidateFocus, type CaptureBundle, type CssSelector, type FocusFrame, type Hijack,
   type LayoutShift, type MetricResult, type NormalizedRatio, type Point, type Rect, type SaliencyFrame,
   type Score, type ShiftAttribution, type TimestampMs, type Viewport,
-} from "@peek/contracts";
+} from "@pivoi/contracts";
 import { clipRect, contains, distance, intersection } from "./geometry.ts";
 import { saliencyInRect } from "./grids.ts";
 

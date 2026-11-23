@@ -1,0 +1,149 @@
+{
+  "schemaVersion": "pivoi-jev/5",
+  "modelId": "jev-1.14.0",
+  "state": {
+    "priorFocus": {
+      "label": "Choose your language or locale to browse Mozilla.org",
+      "role": "heading",
+      "currentIndex": 0,
+      "stationary": false
+    },
+    "candidates": [
+      {
+        "label": "Choose your language or locale to browse Mozilla.org",
+        "role": "heading",
+        "position": "center",
+        "weight": "strong",
+        "motion": true,
+        "interactive": false,
+        "visualChange": {
+          "mean": 0.75,
+          "peak": 1,
+          "share": 1,
+          "changedArea": 1
+        },
+        "displacement": 0,
+        "overlay": false
+      },
+      {
+        "label": "Mozilla",
+        "role": "link",
+        "position": "edge",
+        "weight": "weak",
+        "motion": false,
+        "interactive": true,
+        "visualChange": {
+          "mean": 0,
+          "peak": 0,
+          "share": 0,
+          "changedArea": 0
+        },
+        "displacement": 0,
+        "overlay": false
+      },
+      {
+        "label": "Menu",
+        "role": "button",
+        "position": "edge",
+        "weight": "weak",
+        "motion": false,
+        "interactive": true,
+        "visualChange": {
+          "mean": 0,
+          "peak": 0,
+          "share": 0,
+          "changedArea": 0
+        },
+        "displacement": 0,
+        "overlay": false
+      },
+      {
+        "label": "It is available in the following languages:",
+        "role": "text",
+        "position": "center",
+        "weight": "weak",
+        "motion": false,
+        "interactive": false,
+        "visualChange": {
+          "mean": 0.5,
+          "peak": 1,
+          "share": 0.5,
+          "changedArea": 1
+        },
+        "displacement": 0.25,
+        "overlay": false
+      },
+      {
+        "label": "Browse / in the Català language",
+        "role": "link",
+        "position": "edge",
+        "weight": "weak",
+        "motion": false,
+        "interactive": true,
+        "visualChange": {
+          "mean": 0.5,
+          "peak": 0.75,
+          "share": 0.25,
+          "changedArea": 1
+        },
+        "displacement": 0.25,
+        "overlay": false
+      },
+      {
+        "label": "Browse / in the Brezhoneg language",
+        "role": "link",
+        "position": "edge",
+        "weight": "weak",
+        "motion": false,
+        "interactive": true,
+        "visualChange": {
+          "mean": 0.5,
+          "peak": 0.75,
+          "share": 0.25,
+          "changedArea": 1
+        },
+        "displacement": 0.25,
+        "overlay": false
+      },
+      {
+        "label": "Browse / in the Беларуская language",
+        "role": "link",
+        "position": "center",
+        "weight": "weak",
+        "motion": false,
+        "interactive": true,
+        "visualChange": {
+          "mean": 0.5,
+          "peak": 0.75,
+          "share": 0.25,
+          "changedArea": 1
+        },
+        "displacement": 0.25,
+        "overlay": false
+      }
+    ],
+    "transition": "layout",
+    "observation": {
+      "beforeBlank": false,
+      "change": 0.25,
+      "peak": 1
+    }
+  },
+  "choice": {
+    "index": null,
+    "confidence": 0.98,
+    "probabilities": [
+      0.02,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0.98
+    ],
+    "attribution": "NORMAL",
+    "tokens": 804
+  },
+  "origin": "live"
+}

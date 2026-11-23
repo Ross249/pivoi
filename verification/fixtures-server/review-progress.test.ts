@@ -10,7 +10,7 @@ import { chromium } from "playwright-core";
 import { publicSheet, readCorpus } from "../golden-eval/corpus.ts";
 import { emptyRecord } from "../golden-eval/annotation.ts";
 test("PAINT-PROGRESS completed freehand records can seed a continuation page without changing their meaning", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "peek-paint-progress-")),
+  const dir = await mkdtemp(join(tmpdir(), "pivoi-paint-progress-")),
     browser = await chromium.launch();
   try {
     const sheet = publicSheet(await readCorpus());

@@ -1,0 +1,64 @@
+{
+  "schemaVersion": "pivoi-jev/5",
+  "modelId": "jev-1.14.0",
+  "state": {
+    "priorFocus": {
+      "label": "WIDE WORK FOR WEB",
+      "role": "heading",
+      "currentIndex": 0,
+      "stationary": false
+    },
+    "candidates": [
+      {
+        "label": "WIDE WORK FOR WEB",
+        "role": "heading",
+        "position": "center",
+        "weight": "strong",
+        "motion": false,
+        "interactive": false,
+        "visualChange": {
+          "mean": 0.75,
+          "peak": 1,
+          "share": 1,
+          "changedArea": 1
+        },
+        "displacement": 0.25,
+        "overlay": false
+      },
+      {
+        "label": "Read more",
+        "role": "button",
+        "position": "center",
+        "weight": "strong",
+        "motion": true,
+        "interactive": true,
+        "visualChange": {
+          "mean": 1,
+          "peak": 1,
+          "share": 0.5,
+          "changedArea": 1
+        },
+        "displacement": 0.5,
+        "overlay": false
+      }
+    ],
+    "transition": "layout",
+    "observation": {
+      "beforeBlank": false,
+      "change": 0.5,
+      "peak": 1
+    }
+  },
+  "choice": {
+    "index": 1,
+    "confidence": 0.68,
+    "probabilities": [
+      0.3,
+      0.68,
+      0.02
+    ],
+    "attribution": "NORMAL",
+    "tokens": 558
+  },
+  "origin": "live"
+}

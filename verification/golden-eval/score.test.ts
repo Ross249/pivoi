@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { arbiterChoiceSchema } from "@peek/contracts";
+import { arbiterChoiceSchema } from "@pivoi/contracts";
 import { loadCorpus } from "./corpus.ts";
 import { scorePredictions, type Prediction } from "./score.ts";
 
@@ -103,8 +103,8 @@ test("GOLD-4 report-derived corpora quarantine the challenged and stale frame an
   const { tmpdir } = await import("node:os");
   const { join } = await import("node:path");
   const sharp = (await import("sharp")).default;
-  const { auditReportSchema, timestampMs } = await import("@peek/contracts");
-  const dir = await mkdtemp(join(tmpdir(), "peek-corpus-build-"));
+  const { auditReportSchema, timestampMs } = await import("@pivoi/contracts");
+  const dir = await mkdtemp(join(tmpdir(), "pivoi-corpus-build-"));
   try {
     const frames = await Promise.all(
       ["white", "navy"].map(async (background, i) => {
@@ -153,7 +153,7 @@ test("GOLD-4 report-derived corpora quarantine the challenged and stale frame an
       }),
     );
     const report = auditReportSchema.parse({
-      schemaVersion: "peek-report/1",
+      schemaVersion: "pivoi-report/1",
       url: "https://fixture.test/",
       viewport: { width: 320, height: 200 },
       durationMs: 200,

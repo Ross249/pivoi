@@ -1,7 +1,7 @@
 import {
   count, failure, maxBufferedFrames, maxDomSkewMs, success, traceEntrySchema,
   type CapturedFrame, type FrameId, type Phase, type Result, type TimestampMs, type TraceEntry,
-} from "@peek/contracts";
+} from "@pivoi/contracts";
 
 type Probe = Pick<TraceEntry, "frameId" | "frameTimestampMs" | "domTimestampMs" | "staleDom">;
 const empty: Probe = { frameId: null, frameTimestampMs: null, domTimestampMs: null, staleDom: false };

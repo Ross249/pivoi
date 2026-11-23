@@ -6,13 +6,13 @@ import { pathToFileURL } from "node:url";
 import { test } from "node:test";
 import { chromium } from "playwright-core";
 import fc from "fast-check";
-import { auditReportSchema } from "@peek/contracts";
+import { auditReportSchema } from "@pivoi/contracts";
 import { runCli } from "../fixtures-server/verify.ts";
 import { startFixtures } from "../fixtures-server/server.ts";
 
 test("50 interactions preserve a self-contained, responsive, error-free report", { timeout: 45_000 }, async () => {
-  const directory = process.env.PEEK_VERIFY_DIR;
-  const scratch = directory ? undefined : await mkdtemp(join(tmpdir(), "peek-report-fuzz-"));
+  const directory = process.env.PIVOI_VERIFY_DIR;
+  const scratch = directory ? undefined : await mkdtemp(join(tmpdir(), "pivoi-report-fuzz-"));
   const root = resolve(directory ?? scratch ?? ".");
   const fixtures = directory ? undefined : await startFixtures();
   const reportDir = join(root, "02-focal-cls-hijack");
@@ -89,7 +89,7 @@ test("50 interactions preserve a self-contained, responsive, error-free report",
       assert.equal(report.frames[index]?.frameId, Number(await event.getAttribute("data-frame")));
       await invariant();
     }
-    const seed = Number(process.env.PEEK_PBT_SEED ?? 20261119);
+    const seed = Number(process.env.PIVOI_PBT_SEED ?? 20261119);
     const action = fc.record({ kind: fc.constantFrom("scrub", "heat", "dom", "path", "event", "viewport", "play"), position: fc.nat(100) });
     await fc.assert(fc.asyncProperty(fc.array(action, { minLength: 50, maxLength: 50 }), async steps => {
       for (const step of steps) {

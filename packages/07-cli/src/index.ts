@@ -1,6 +1,6 @@
-import { captureLimitMs, errorMessage, timestampMs, type CaptureOptions, type Result, type TimeSeriesMetrics } from "@peek/contracts";
-import { runAudit } from "@peek/orchestrator";
-import { readReport, writeAuditReports } from "@peek/reporter";
+import { captureLimitMs, errorMessage, timestampMs, type CaptureOptions, type Result, type TimeSeriesMetrics } from "@pivoi/contracts";
+import { runAudit } from "@pivoi/orchestrator";
+import { readReport, writeAuditReports } from "@pivoi/reporter";
 import { mobileViewport, parseArguments, type RunOptions } from "./args.ts";
 import { progressPrinter } from "./progress.ts";
 import { createProcessUi, renderCheckReport, supportsProcessUi, type CheckReport, type SummaryRow, type TerminalPort } from "./ui.ts";
@@ -30,13 +30,19 @@ Usage
   pivoi check [--setup]
   pivoi diff <baseline.json> <current.json>
 
+Examples
+  pivoi example.com
+  pivoi localhost:3000
+  pivoi :5173
+  pivoi https://localhost:3000
+
 Options
   --jev-mode=OFF|ON      Use Jev API arbitration (default: OFF)
   --device <mode>        both | desktop | mobile (default: both)
   --viewport <WxH>       Custom viewport, e.g. 1440x900
   --throttle <mode>      none | 4g (default: none)
   --timeout <ms>         Max wait time in ms (default: 60000)
-  --out <dir>            Output folder (default: ./artifacts/audit/<run>)
+  --out <dir>            Output folder (default: ~/Downloads/pivoi/<run>)
   --no-open              Do not open report.html automatically
   --plain                Plain text progress output
   -h, --help             Show this help

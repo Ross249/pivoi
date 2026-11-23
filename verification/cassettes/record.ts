@@ -1,8 +1,8 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { auditReportSchema, timestampMs, type ArbiterInput } from "@peek/contracts";
-import { cassetteKey, createArbiter, jevModel, readCassette, stateFor } from "@peek/arbiter-jev";
-import { transitionFor } from "@peek/orchestrator";
+import { auditReportSchema, timestampMs, type ArbiterInput } from "@pivoi/contracts";
+import { cassetteKey, createArbiter, jevModel, readCassette, stateFor } from "@pivoi/arbiter-jev";
+import { transitionFor } from "@pivoi/orchestrator";
 import { fixtures } from "../fixtures-server/scenes.ts";
 
 const root = process.argv[2];

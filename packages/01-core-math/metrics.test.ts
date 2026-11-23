@@ -4,10 +4,10 @@ import fc from "fast-check";
 import {
   cssSelector, normalizedRatio, pixelCoord, pixelSize, saliencyWeight, score, timestampMs,
   viewportSchema, type DomNode, type LayoutShift, type Point, type Rect,
-} from "@peek/contracts";
+} from "@pivoi/contracts";
 import { churn, deadGaze, entropy, fuseSaliency, hitTest, iou, significantJump, weightedShift } from "./src/index.ts";
 
-const seed = Number(process.env.PEEK_PBT_SEED ?? 20261119);
+const seed = Number(process.env.PIVOI_PBT_SEED ?? 20261119);
 const settings = { numRuns: 1000, seed };
 const amount = fc.oneof(fc.constantFrom(0, 1e-300, 1e100, Number.MIN_VALUE, Number.MAX_VALUE),
   fc.double({ min: 0, max: 1e100, noNaN: true, noDefaultInfinity: true }));
@@ -119,7 +119,7 @@ test("MATH-6 hydration windows are nonnegative and smaller jumps never hijack", 
 
 test("MATH-8 CLS sessions close at the one-second gap and five-second duration boundaries", async () => {
   const { coreMath } = await import("./src/index.ts");
-  const { captureBundleSchema } = await import("@peek/contracts");
+  const { captureBundleSchema } = await import("@pivoi/contracts");
   function maximum(times: number[]): number {
     const last = times.at(-1) ?? 0;
     const bundle = captureBundleSchema.parse({
@@ -135,7 +135,7 @@ test("MATH-8 CLS sessions close at the one-second gap and five-second duration b
 
 test("MATH-7 TTFA uses the first observed focus and AHI counts eligible transitions", async () => {
   const { coreMath } = await import("./src/index.ts");
-  const { candidateFocusSchema, captureBundleSchema, focusFrameSchema, saliencyFrameSchema } = await import("@peek/contracts");
+  const { candidateFocusSchema, captureBundleSchema, focusFrameSchema, saliencyFrameSchema } = await import("@pivoi/contracts");
   const box = { x: 0, y: 0, width: 10, height: 10 };
   fc.assert(fc.property(fc.array(fc.boolean(), { minLength: 1, maxLength: 15 }), flags => {
     const frames = flags.map((_, i) => ({ id: i + 1, png: "AA==", timestampMs: i * 100, dom: null, staleDom: true }));
@@ -165,7 +165,7 @@ test("MATH-7 TTFA uses the first observed focus and AHI counts eligible transiti
 
 test("MATH-9 non-rule semantic NORMAL attribution vetoes false-positive hijacks while preserving rule and confirmed hijacks", async () => {
   const { coreMath } = await import("./src/index.ts");
-  const { candidateFocusSchema, captureBundleSchema, focusFrameSchema, saliencyFrameSchema } = await import("@peek/contracts");
+  const { candidateFocusSchema, captureBundleSchema, focusFrameSchema, saliencyFrameSchema } = await import("@pivoi/contracts");
   const frames = [
     { id: 1, png: "AA==", timestampMs: 0, dom: null, staleDom: true },
     { id: 2, png: "AA==", timestampMs: 500, dom: null, staleDom: true },
@@ -219,7 +219,7 @@ test("MATH-9 non-rule semantic NORMAL attribution vetoes false-positive hijacks 
 
 test("MATH-10 grounding preserves aligned DOM across stationary stale-DOM frames without fabricating across shifts", async () => {
   const { coreMath } = await import("./src/index.ts");
-  const { captureBundleSchema, saliencyFrameSchema } = await import("@peek/contracts");
+  const { captureBundleSchema, saliencyFrameSchema } = await import("@pivoi/contracts");
   const heroNode = {
     selector: "#hero",
     label: "Main headline",

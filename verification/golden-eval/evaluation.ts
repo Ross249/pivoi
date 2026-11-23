@@ -1,6 +1,6 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { arbiterSchemaVersion, timestampMs, type ArbiterChoice } from "@peek/contracts";
+import { arbiterSchemaVersion, timestampMs, type ArbiterChoice } from "@pivoi/contracts";
 import {
   cassetteKey,
   constrainAttribution,
@@ -11,7 +11,7 @@ import {
   requestChoice,
   readCassette,
   writeCassette,
-} from "@peek/arbiter-jev";
+} from "@pivoi/arbiter-jev";
 import { corpusRoot, loadCorpus, type Sample } from "./corpus.ts";
 import { scorePredictions, type Prediction } from "./score.ts";
 export type EvaluationMode = "offline" | "live" | "replay";

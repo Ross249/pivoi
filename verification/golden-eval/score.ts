@@ -1,4 +1,4 @@
-import type { ArbiterChoice } from "@peek/contracts";
+import type { ArbiterChoice } from "@pivoi/contracts";
 import type { Review } from "./corpus.ts";
 
 export interface Prediction {

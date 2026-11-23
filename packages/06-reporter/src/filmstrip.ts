@@ -1,5 +1,5 @@
 import type { OverlayOptions } from "sharp";
-import type { AuditReport } from "@peek/contracts";
+import type { AuditReport } from "@pivoi/contracts";
 import { heatPixels } from "./heat.ts";
 import { escapeHtml } from "./html.ts";
 

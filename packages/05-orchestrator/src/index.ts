@@ -25,7 +25,7 @@ import {
   type SaliencyPort,
   type TimestampMs,
   type TraceEntry,
-} from "@peek/contracts";
+} from "@pivoi/contracts";
 import { CaptureProtocol } from "./protocol.ts";
 
 export { CaptureProtocol } from "./protocol.ts";

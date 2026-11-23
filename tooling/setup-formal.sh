@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
-tools="$root/.cache/peek-tools"
+tools="$root/.cache/pivoi-tools"
 mkdir -p "$tools"
 jar="$tools/tla2tools.jar"
 digest=936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88

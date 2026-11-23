@@ -1,20 +1,25 @@
 import { spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { homedir } from "node:os";
+import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { count, failure, success, timestampMs } from "@peek/contracts";
-import { main, type ExitCode, type RunOptions } from "@peek/cli";
-import { coreMath } from "@peek/core-math";
-import { createCaptureDriver, createClock } from "@peek/driver-cdp";
-import { createFrameComparator, createSaliencyEngine } from "@peek/engine-saliency";
-import { createArbiter, createLocalArbiter, defaultArbiterTemperature } from "@peek/arbiter-jev";
+import { count, failure, success, timestampMs } from "@pivoi/contracts";
+import { main, type ExitCode, type RunOptions } from "@pivoi/cli";
+import { coreMath } from "@pivoi/core-math";
+import { createCaptureDriver, createClock } from "@pivoi/driver-cdp";
+import { createFrameComparator, createSaliencyEngine } from "@pivoi/engine-saliency";
+import { createArbiter, createLocalArbiter, defaultArbiterTemperature } from "@pivoi/arbiter-jev";
 import { recordCapture, replayCapture } from "./capture-cassette.ts";
 import { probeSaliency, resolveSumModelPath, runEnvironmentCheck } from "./check.ts";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const version: string = JSON.parse(readFileSync(resolve(root, "package.json"), "utf8")).version;
-const artifact = (category: string) =>
-  resolve("artifacts", category, `${new Date().toISOString().replace(/[:.]/gu, "-")}-${process.pid}`);
+const runId = () => `${new Date().toISOString().replace(/[:.]/gu, "-")}-${process.pid}`;
+const artifact = (category: string) => resolve("artifacts", category, runId());
+const defaultAuditDirectory = () => {
+  const home = homedir();
+  return home ? join(home, "Downloads", "pivoi", runId()) : resolve("downloads", "pivoi", runId());
+};
 
 function run(bin: string, args: string[], cwd: string): Promise<ExitCode> {
   return new Promise((done) => {
@@ -29,8 +34,8 @@ function run(bin: string, args: string[], cwd: string): Promise<ExitCode> {
 
 function auditArbiter(options: RunOptions, directory: string) {
   if (options.mode === "offline") return createLocalArbiter();
-  const mockEndpoint = process.env.PEEK_JEV_MOCK_ENDPOINT
-    ? new URL(process.env.PEEK_JEV_MOCK_ENDPOINT)
+  const mockEndpoint = process.env.PIVOI_JEV_MOCK_ENDPOINT
+    ? new URL(process.env.PIVOI_JEV_MOCK_ENDPOINT)
     : undefined;
   if (
     mockEndpoint &&
@@ -48,13 +53,13 @@ function auditArbiter(options: RunOptions, directory: string) {
     );
   }
   const apiKey = mockEndpoint ? "fixture-no-secret" : exportedKey;
-  const temperature = Number(process.env.PEEK_JEV_TEMPERATURE ?? defaultArbiterTemperature);
+  const temperature = Number(process.env.PIVOI_JEV_TEMPERATURE ?? defaultArbiterTemperature);
   if (!Number.isFinite(temperature) || temperature <= 0) {
-    throw Error("PEEK_JEV_TEMPERATURE must be a positive number.");
+    throw Error("PIVOI_JEV_TEMPERATURE must be a positive number.");
   }
-  const jevTimeoutMs = Number(process.env.PEEK_JEV_TIMEOUT_MS ?? 6000);
+  const jevTimeoutMs = Number(process.env.PIVOI_JEV_TIMEOUT_MS ?? 6000);
   if (!Number.isFinite(jevTimeoutMs) || jevTimeoutMs < 100 || jevTimeoutMs > 30000) {
-    throw Error("PEEK_JEV_TIMEOUT_MS must be between 100 and 30000.");
+    throw Error("PIVOI_JEV_TIMEOUT_MS must be between 100 and 30000.");
   }
   return createArbiter({
     directory,
@@ -68,7 +73,7 @@ function auditArbiter(options: RunOptions, directory: string) {
 
 process.exitCode = await main(process.argv.slice(2), {
   version,
-  directory: () => artifact("audit"),
+  directory: defaultAuditDirectory,
   stdout: (value) => {
     process.stdout.write(value);
   },
@@ -106,7 +111,7 @@ process.exitCode = await main(process.argv.slice(2), {
     const clock = createClock();
     const directory =
       options.cassettes ??
-      process.env.PEEK_CASSETTE_DIR ??
+      process.env.PIVOI_CASSETTE_DIR ??
       (options.recapture ? resolve(root, "verification/cassettes") : resolve("artifacts/cassettes"));
     const arbiter = auditArbiter(options, directory);
     const sumPath = resolveSumModelPath(root);
@@ -124,7 +129,7 @@ process.exitCode = await main(process.argv.slice(2), {
       capture,
       saliency: createSaliencyEngine({
         kind: resolvedSaliency,
-        path: options.model ?? (resolvedSaliency === "sum" ? sumPath : process.env.PEEK_UMSI_ONNX),
+        path: options.model ?? (resolvedSaliency === "sum" ? sumPath : process.env.PIVOI_UMSI_ONNX),
         attentionDecay: options.attentionDecay,
       }),
       arbiter,

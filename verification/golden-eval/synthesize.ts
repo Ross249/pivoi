@@ -4,7 +4,7 @@ import { readFile, mkdir, writeFile, mkdtemp, readdir, rename, rm } from "node:f
 import { resolve, join, dirname } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
-import type { DomNode } from "@peek/contracts";
+import type { DomNode } from "@pivoi/contracts";
 import { parseAnnotation, type Region } from "./annotation.ts";
 import { publicSheet, readCorpus, corpusRoot } from "./corpus.ts";
 import { readDom } from "./dom-evidence.ts";
@@ -92,7 +92,7 @@ export async function synthesize(annotationsFile: string, root: string, destinat
     });
     const accepted = acceptedCandidates(sample, a.regions, usable ? dom.nodes : []);
     results.push({
-      schemaVersion: "peek-ground-truth/2",
+      schemaVersion: "pivoi-ground-truth/2",
       corpusId: sheet.id,
       sampleId: a.sampleId,
       human: a,

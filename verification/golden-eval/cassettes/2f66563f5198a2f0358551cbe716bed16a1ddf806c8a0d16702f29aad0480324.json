@@ -1,0 +1,142 @@
+{
+  "schemaVersion": "pivoi-jev/5",
+  "modelId": "jev-1.14.0",
+  "state": {
+    "priorFocus": {
+      "label": "Visual focus",
+      "role": "other",
+      "currentIndex": null,
+      "stationary": false
+    },
+    "candidates": [
+      {
+        "label": "Rep. Gregory Meeks, D-N.Y., speaks to reporters outside a House Democratic Caucus meeting ",
+        "role": "link",
+        "position": "center",
+        "weight": "strong",
+        "motion": true,
+        "interactive": true,
+        "visualChange": {
+          "mean": 1,
+          "peak": 1,
+          "share": 0.75,
+          "changedArea": 1
+        },
+        "overlay": false
+      },
+      {
+        "label": "The midterms were the largest win for either party in 50 years",
+        "role": "heading",
+        "position": "center",
+        "weight": "moderate",
+        "motion": false,
+        "interactive": false,
+        "visualChange": {
+          "mean": 0.5,
+          "peak": 0.75,
+          "share": 0.5,
+          "changedArea": 1
+        },
+        "overlay": false
+      },
+      {
+        "label": "Top House Democrat questions what Trump accomplished in Xi-Putin summit",
+        "role": "heading",
+        "position": "center",
+        "weight": "moderate",
+        "motion": false,
+        "interactive": false,
+        "visualChange": {
+          "mean": 0.5,
+          "peak": 0.75,
+          "share": 0.5,
+          "changedArea": 1
+        },
+        "overlay": false
+      },
+      {
+        "label": "Incoming House majority leader Katherine Clark stresses Democratic unity",
+        "role": "heading",
+        "position": "center",
+        "weight": "weak",
+        "motion": false,
+        "interactive": false,
+        "visualChange": {
+          "mean": 0.5,
+          "peak": 0.75,
+          "share": 0.5,
+          "changedArea": 1
+        },
+        "overlay": false
+      },
+      {
+        "label": "NPR logo",
+        "role": "link",
+        "position": "center",
+        "weight": "weak",
+        "motion": false,
+        "interactive": true,
+        "visualChange": {
+          "mean": 0,
+          "peak": 0,
+          "share": 0,
+          "changedArea": 0
+        },
+        "overlay": false
+      },
+      {
+        "label": "toggle caption",
+        "role": "button",
+        "position": "center",
+        "weight": "weak",
+        "motion": false,
+        "interactive": true,
+        "visualChange": {
+          "mean": 0.25,
+          "peak": 0.25,
+          "share": 0,
+          "changedArea": 0.75
+        },
+        "overlay": false
+      },
+      {
+        "label": "Trump, Xi and Putin meet as global alliances hang in the balance",
+        "role": "link",
+        "position": "center",
+        "weight": "weak",
+        "motion": false,
+        "interactive": true,
+        "visualChange": {
+          "mean": 0.5,
+          "peak": 0.75,
+          "share": 0.5,
+          "changedArea": 1
+        },
+        "overlay": false
+      }
+    ],
+    "transition": "steady",
+    "observation": {
+      "beforeBlank": false,
+      "change": 0.5,
+      "peak": 1
+    }
+  },
+  "choice": {
+    "index": 0,
+    "confidence": 0.89,
+    "probabilities": [
+      0.89,
+      0.03,
+      0.02,
+      0.01,
+      0,
+      0,
+      0.04,
+      0.01
+    ],
+    "attribution": "CLS_HIJACK",
+    "tokens": 809
+  },
+  "origin": "live"
+}

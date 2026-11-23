@@ -4,7 +4,7 @@ import { join } from "node:path";
 import {
   arbiterSchemaVersion, cassetteSchema, errorMessage, failure, success,
   type ArbiterState, type Cassette, type Result,
-} from "@peek/contracts";
+} from "@pivoi/contracts";
 import { systemOneRequest } from "./remote.ts";
 
 export function canonicalJson(value: unknown): string {

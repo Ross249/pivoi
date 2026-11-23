@@ -1,17 +1,24 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { copyFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { execFile, spawnSync } from "node:child_process";
+import { copyFile, mkdir, mkdtemp, readdir, rm, stat, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
-import { count } from "@peek/contracts";
+import { promisify } from "node:util";
+import { chromium } from "playwright-core";
+import { count } from "@pivoi/contracts";
 import { createProcessUi } from "../../packages/07-cli/src/ui.ts";
 import { parseArguments } from "../../packages/07-cli/src/args.ts";
+
+const execFileAsync = promisify(execFile);
 
 test("CLI-8 bare hosts acquire a canonical root path and retain paths and queries", () => {
   for (const [input, expected] of [
     ["example.com", "https://example.com/"], ["example.com/pricing?a=1", "https://example.com/pricing?a=1"],
     ["localhost:3000", "http://localhost:3000/"], ["127.0.0.1:8080", "http://127.0.0.1:8080/"],
+    ["0.0.0.0:3000", "http://0.0.0.0:3000/"], ["app.localhost:5173/dev", "http://app.localhost:5173/dev"],
+    [":3000", "http://localhost:3000/"], [":5173/app?a=1", "http://localhost:5173/app?a=1"],
   ] as const) {
     const command = parseArguments([input]);
     assert.ok(command.kind === "run");
@@ -23,9 +30,9 @@ test("CLI-9 a consumer without working native dependencies gets a checklist and 
   const cwd = await mkdtemp(join(tmpdir(), "pivoi-check-"));
   const modules = join(cwd, "node_modules");
   const pkg = join(modules, "@jimluo", "pivoi");
-  const env: NodeJS.ProcessEnv = { ...process.env, PEEK_SUM_ONNX: join(cwd, "model.onnx") };
+  const env: NodeJS.ProcessEnv = { ...process.env, PIVOI_SUM_ONNX: join(cwd, "model.onnx") };
   delete env.JEV_API_KEY;
-  delete env.PEEK_JEV_MOCK_ENDPOINT;
+  delete env.PIVOI_JEV_MOCK_ENDPOINT;
   const run = (...args: string[]) => spawnSync("node", [join(pkg, "pivoi.mjs"), ...args], {
     cwd, env, encoding: "utf8", timeout: 10000,
   });
@@ -101,4 +108,53 @@ test("CLI-10 shrinking a running audit below 80x24 restores the terminal and swi
   ui.stop();
   assert.equal(screen.split("\x1b[?1049l").length, 2);
   assert.ok(screen.includes("\x1b[?25h"));
+});
+
+test("CLI-11 auditing a localhost dev server without --out writes process artifacts into ~/Downloads/pivoi", { timeout: 25_000 }, async () => {
+  const workspace = await mkdtemp(join(tmpdir(), "pivoi-downloads-default-"));
+  const home = join(workspace, "home");
+  const cwd = join(workspace, "project");
+  await mkdir(home, { recursive: true });
+  await mkdir(cwd, { recursive: true });
+  const server = createServer((_req, res) => {
+    res.writeHead(200, { "content-type": "text/html; charset=utf-8", connection: "close" })
+      .end('<!doctype html><link rel="icon" href="data:,"><main><h1>Dev App</h1><button>Start</button></main>');
+  });
+  await new Promise<void>(done => server.listen(0, "127.0.0.1", done));
+  const address = server.address();
+  assert.ok(address && typeof address === "object");
+  try {
+    const executable = chromium.executablePath();
+    const marker = "ms-playwright";
+    const markerIndex = executable.indexOf(marker);
+    const browsersPath =
+      process.env.PLAYWRIGHT_BROWSERS_PATH ??
+      (markerIndex >= 0 ? executable.slice(0, markerIndex + marker.length) : undefined);
+    const env: NodeJS.ProcessEnv = {
+      ...process.env,
+      HOME: home,
+      USERPROFILE: home,
+      ...(browsersPath ? { PLAYWRIGHT_BROWSERS_PATH: browsersPath } : {}),
+      JEV_API_KEY: "",
+      PIVOI_SUM_ONNX: "",
+    };
+    const result = await execFileAsync(
+      process.execPath,
+      [resolve("pivoi.mjs"), `:${address.port}`, "--viewport", "640x480", "--saliency", "heuristic", "--plain", "--no-open"],
+      { cwd, env, encoding: "utf8", timeout: 20_000 },
+    );
+    assert.match(result.stdout, /Downloads[\\/]pivoi/u);
+    const downloadsRoot = join(home, "Downloads", "pivoi");
+    const runs = await readdir(downloadsRoot);
+    assert.equal(runs.length, 1, `Expected one run folder under ${downloadsRoot}`);
+    const out = join(downloadsRoot, runs[0]!);
+    for (const file of ["report.html", "report.json", "scanpath-filmstrip.png", "statechart.mmd", "state-trace.jsonl"]) {
+      assert.ok((await stat(join(out, file))).size > 0, `Missing ${file} in ${out}`);
+    }
+    assert.deepEqual(await readdir(cwd), [], "Auditing without --out must not pollute the project working directory.");
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>(done => server.close(() => done()));
+    await rm(workspace, { recursive: true, force: true });
+  }
 });

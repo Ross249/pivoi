@@ -1,9 +1,9 @@
-export const probeWorld = "peek-observer";
-export const probeBinding = "peekCaptureRecord";
+export const probeWorld = "pivoi-observer";
+export const probeBinding = "pivoiCaptureRecord";
 export const probeSource = `
 (() => {
   if (window.top !== window) return;
-  const send = (kind, start, detail = {}) => peekCaptureRecord(JSON.stringify({
+  const send = (kind, start, detail = {}) => pivoiCaptureRecord(JSON.stringify({
     kind, epochMs: performance.timeOrigin + start, ...detail
   }));
   const escape = CSS.escape.bind(CSS);
@@ -49,18 +49,18 @@ export const probeSource = `
     taskObserver?.takeRecords().forEach(recordTask);
     return lastLongTaskEnd;
   };
-  globalThis.peekCpuQuietFor = () => {
+  globalThis.pivoiCpuQuietFor = () => {
     const end = readLastTask(), gap = performance.now() - end;
     return new Promise(resolve => setTimeout(() => resolve(readLastTask() === end ? gap : 0), 150));
   };
   observe("mark", entry => {
-    const prefix = "peek:hydrated:";
+    const prefix = "pivoi:hydrated:";
     if (entry.name.startsWith(prefix)) {
       const target = entry.name.slice(prefix.length, prefix.length + 1024);
       if (target) send("HYDRATED", entry.startTime, {selector:target,evidence:"mark"});
     }
   });
-  document.addEventListener("peek-direct-listener", event => {
+  document.addEventListener("pivoi-direct-listener", event => {
     const target = selector(event.target);
     if (target) send("HYDRATED", performance.now(), {selector:target,evidence:"listener"});
   }, true);
@@ -70,12 +70,12 @@ export const probeSource = `
   });
   new MutationObserver(records => {
     for (const record of records) {
-      if (record.oldValue !== null && !record.target.hasAttribute("data-peek-unhydrated")) {
+      if (record.oldValue !== null && !record.target.hasAttribute("data-pivoi-unhydrated")) {
         const target = selector(record.target);
         if (target) send("HYDRATED", performance.now(), {selector:target,evidence:"mark"});
       }
     }
-  }).observe(document, {subtree:true,attributes:true,attributeOldValue:true,attributeFilter:["data-peek-unhydrated"]});
+  }).observe(document, {subtree:true,attributes:true,attributeOldValue:true,attributeFilter:["data-pivoi-unhydrated"]});
 })();
 `;
 
@@ -108,7 +108,7 @@ export const interactionSource = `
       if (listener && types.has(type) && this instanceof Element && this.isConnected && !seen.has(this)
           && this.matches("button,input[type=button],input[type=submit],[role=button]")) {
         seen.add(this);
-        Reflect.apply(send, this, [new Event("peek-direct-listener", {bubbles:true,composed:true})]);
+        Reflect.apply(send, this, [new Event("pivoi-direct-listener", {bubbles:true,composed:true})]);
       }
       return result;
     }

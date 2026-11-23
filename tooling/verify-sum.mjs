@@ -4,7 +4,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { InferenceSession, Tensor } from "onnxruntime-node";
 
-const graph = resolve(process.argv[2] ?? ".cache/peek-models/sum-ui.onnx");
+const graph = resolve(process.argv[2] ?? ".cache/pivoi-models/sum-ui.onnx");
 const prefix = graph.replace(/\.onnx$/u, "");
 async function floats(file) {
   const bytes = await readFile(file);

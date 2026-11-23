@@ -1,6 +1,6 @@
 import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
-import { auditReportSchema, errorMessage, failure, success, type AuditError, type AuditReport, type Result, type TraceEntry } from "@peek/contracts";
+import { auditReportSchema, errorMessage, failure, success, type AuditError, type AuditReport, type Result, type TraceEntry } from "@pivoi/contracts";
 import { renderFilmstrip } from "./filmstrip.ts";
 import { renderHtml } from "./html.ts";
 
@@ -21,7 +21,7 @@ async function atomicDirectory(directory: string, entries: Readonly<Record<strin
   let staging: string | undefined;
   try {
     await mkdir(dirname(target), { recursive: true });
-    staging = await mkdtemp(join(dirname(target), ".peek-"));
+    staging = await mkdtemp(join(dirname(target), ".pivoi-"));
     for (const [name, value] of Object.entries(entries)) {
       const path = join(staging, name);
       if (dirname(path) !== staging) await mkdir(dirname(path), { recursive: true });

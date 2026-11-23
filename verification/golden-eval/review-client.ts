@@ -6,7 +6,7 @@ const sheet: ReviewSheet = JSON.parse(el("corpus").textContent!);
 const initial: Annotation[] = JSON.parse(el("initial-annotations").textContent ?? "[]").map((r: unknown) =>
   parseAnnotation(r, sheet),
 );
-const prefix = "peek-paint-" + sheet.id;
+const prefix = "pivoi-paint-" + sheet.id;
 const notice = (text: string) => {
   el("notice").textContent = text;
 };
@@ -450,7 +450,7 @@ function exportFile() {
   );
   const link = document.createElement("a");
   link.href = url;
-  link.download = "peek-painted.jsonl";
+  link.download = "pivoi-painted.jsonl";
   link.click();
   requestAnimationFrame(() => requestAnimationFrame(() => URL.revokeObjectURL(url)));
   notice(

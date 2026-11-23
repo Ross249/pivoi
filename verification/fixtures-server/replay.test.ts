@@ -4,12 +4,12 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
-import { candidateFocusSchema, viewportSchema, type ArbiterInput } from "@peek/contracts";
-import { createArbiter, defaultArbiterTemperature, jevModel } from "@peek/arbiter-jev";
+import { candidateFocusSchema, viewportSchema, type ArbiterInput } from "@pivoi/contracts";
+import { createArbiter, defaultArbiterTemperature, jevModel } from "@pivoi/arbiter-jev";
 import { runCli } from "./verify.ts";
 
 test("F11 repeated Jev states report the same calibrated choice that can be replayed", async context => {
-  const directory = await mkdtemp(join(tmpdir(), "peek-repeated-state-"));
+  const directory = await mkdtemp(join(tmpdir(), "pivoi-repeated-state-"));
   try {
     let probability = 0.95;
     const http = context.mock.method(globalThis, "fetch", async () => {
@@ -49,7 +49,7 @@ test("F11 repeated Jev states report the same calibrated choice that can be repl
 });
 
 test("F11 --jev-mode replay --recapture fetches live capture while keeping strict Jev cassette replay", async () => {
-  const directory = await mkdtemp(join(tmpdir(), "peek-recapture-"));
+  const directory = await mkdtemp(join(tmpdir(), "pivoi-recapture-"));
   let hits = 0;
   const server = createServer((_req, res) => {
     hits++;
@@ -64,7 +64,7 @@ test("F11 --jev-mode replay --recapture fetches live capture while keeping stric
     const address = server.address();
     assert.ok(address && typeof address !== "string");
     const url = `http://127.0.0.1:${address.port}/`;
-    const env: NodeJS.ProcessEnv = { ...process.env, JEV_API_KEY: "", PEEK_JEV_MOCK_ENDPOINT: "" };
+    const env: NodeJS.ProcessEnv = { ...process.env, JEV_API_KEY: "", PIVOI_JEV_MOCK_ENDPOINT: "" };
     const cassettes = join(directory, "empty-cassettes");
     const base = [
       "run", url, "--viewport", "640x480", "--saliency", "heuristic",

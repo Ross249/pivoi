@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { chromium } from "playwright-core";
 import sharp from "sharp";
-import { auditReportSchema, saliencyMapSchema, traceEntrySchema, type AuditReport, type TraceEntry } from "@peek/contracts";
+import { auditReportSchema, saliencyMapSchema, traceEntrySchema, type AuditReport, type TraceEntry } from "@pivoi/contracts";
 import { renderFilmstrip } from "./src/filmstrip.ts";
 import { renderHtml } from "./src/html.ts";
 import { readReport, renderStatechart, writeFailure, writeReport } from "./src/index.ts";
@@ -25,7 +25,7 @@ async function sampleReport(): Promise<AuditReport> {
     pendingHydration: false,
   };
   return auditReportSchema.parse({
-    schemaVersion: "peek-report/1",
+    schemaVersion: "pivoi-report/1",
     url: "https://example.test/?q=<script>alert(1)</script>",
     viewport: { width: 320, height: 200 },
     durationMs: 400,
@@ -150,7 +150,7 @@ test("REP-7 the offline device switch changes metrics, viewport and playback dat
 });
 
 test("REP-3 writeReport, readReport and writeFailure write atomically and refuse overwriting existing directories", async () => {
-  const root = await mkdtemp(join(tmpdir(), "peek-reporter-"));
+  const root = await mkdtemp(join(tmpdir(), "pivoi-reporter-"));
   try {
     const report = await sampleReport();
     const out = join(root, "run-1");

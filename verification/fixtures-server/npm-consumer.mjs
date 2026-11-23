@@ -13,7 +13,7 @@ const root = resolve(consumer, "node_modules/@jimluo/pivoi");
 const bin = resolve(consumer, "node_modules/.bin/pivoi");
 const manifest = JSON.parse(await readFile(join(root, "package.json"), "utf8"));
 assert.equal(manifest.name, "@jimluo/pivoi");
-const env = { ...process.env, JEV_API_KEY: "", PEEK_SUM_ONNX: "", PEEK_UMSI_ONNX: "" };
+const env = { ...process.env, JEV_API_KEY: "", PIVOI_SUM_ONNX: "", PIVOI_UMSI_ONNX: "" };
 const cli = args => exec(process.execPath, [bin, ...args], { env, cwd: consumer, timeout: 45000 });
 
 assert.equal((await cli(["--version"])).stdout.trim(), manifest.version);

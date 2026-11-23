@@ -10,7 +10,7 @@ import {
   type ArbiterState,
   type AuditError,
   type TimestampMs,
-} from "@peek/contracts";
+} from "@pivoi/contracts";
 import { cassetteKey, readCassette, writeCassette } from "./cassette.ts";
 import { jevModel, officialEndpoint, requestChoice } from "./remote.ts";
 import { constrainAttribution, stateFor } from "./state.ts";

@@ -1,4 +1,4 @@
-name = "peek_metrics"
+name = "pivoi_metrics"
 defaultTargets = ["MetricsInvariants"]
 
 [[lean_lib]]

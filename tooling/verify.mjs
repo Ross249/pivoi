@@ -10,8 +10,8 @@ const project = fileURLToPath(new URL("../", import.meta.url));
 const suite = process.argv[2] ?? "full";
 if (!["fast", "full"].includes(suite)) throw Error("Choose fast or full.");
 const root = resolve(process.argv[3] ?? join("artifacts", "verify", `${new Date().toISOString().replace(/[:.]/gu, "-")}-${process.pid}`));
-const seed = Number(process.env.PEEK_PBT_SEED ?? 20261119);
-if (!Number.isSafeInteger(seed)) throw Error("PEEK_PBT_SEED must be an integer.");
+const seed = Number(process.env.PIVOI_PBT_SEED ?? 20261119);
+if (!Number.isSafeInteger(seed)) throw Error("PIVOI_PBT_SEED must be an integer.");
 await mkdir(root, { recursive: true });
 if ((await readdir(root)).length) throw Error(`Verification needs an empty destination: ${root}`);
 const lock = join(root, ".verifying");
@@ -30,7 +30,7 @@ async function sourceDigest() {
       else if (entry.isFile()) hash.update(path).update("\0").update(await readFile(join(project, path))).update("\0");
     }
   }
-  for (const directory of ["packages", "tooling", "verification", "docs", ".github/workflows", ".githooks"]) await walk(directory);
+  for (const directory of ["packages", "tooling", "verification", "docs", ".github/workflows"]) await walk(directory);
   for (const file of ["package.json", "bun.lock", "bunfig.toml", "tsconfig.json", "eslint.config.mjs", "pivoi.mjs", "README.md", "AGENTS.md"]) {
     hash.update(file).update(await readFile(join(project, file)));
   }
@@ -78,7 +78,7 @@ async function gate(name, args) {
     exitCode = await new Promise((resolve, reject) => {
       const child = spawn(process.execPath, args, {
         cwd: project,
-        env: { ...process.env, PEEK_VERIFY_DIR: root, PEEK_PBT_SEED: String(seed),
+        env: { ...process.env, PIVOI_VERIFY_DIR: root, PIVOI_PBT_SEED: String(seed),
           PATH: join(project, "node_modules/.bin") + delimiter + process.env.PATH },
         stdio: ["ignore", "pipe", "pipe"],
       });
