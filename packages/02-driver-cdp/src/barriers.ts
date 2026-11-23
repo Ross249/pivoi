@@ -24,6 +24,7 @@ export function networkQuiet() {
   let scenes = 0, blocksLoad = 0;
   let quietSince: TimestampMs | undefined = timestampMs(0);
   let fallbackSince: TimestampMs | undefined = quietSince;
+  let streamQuietSince: TimestampMs | undefined = quietSince;
 
   function change(kind: RequestKind | undefined, delta: 1 | -1) {
     if (kind === "scene") scenes += delta;
@@ -32,11 +33,13 @@ export function networkQuiet() {
   function update(at: TimestampMs) {
     quietSince = inflight.size <= 2 && scenes === 0 ? quietSince ?? at : undefined;
     fallbackSince = quietSince !== undefined && blocksLoad === 0 ? fallbackSince ?? at : undefined;
+    streamQuietSince = inflight.size <= 2 && blocksLoad === 0 ? streamQuietSince ?? at : undefined;
   }
   return {
     get scenes() { return scenes; },
     get quietSince() { return quietSince; },
     get fallbackSince() { return fallbackSince; },
+    get streamQuietSince() { return streamQuietSince; },
     request(id: string, kind: RequestKind, loader: string, at: TimestampMs) {
       change(inflight.get(id)?.kind, -1);
       if (kind === "ignore") inflight.delete(id);
@@ -52,7 +55,7 @@ export function networkQuiet() {
         change(entry.kind, -1);
         inflight.delete(id);
       }
-      quietSince = fallbackSince = undefined;
+      quietSince = fallbackSince = streamQuietSince = undefined;
       update(at);
     },
   };

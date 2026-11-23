@@ -223,18 +223,21 @@ test("CDP-5 randomized request churn and redirect reuse preserve the current qui
   fc.assert(fc.property(fc.array(action, { maxLength: 50 }), actions => {
     const gate = networkQuiet();
     const active = new Map<string, RequestKind>();
-    let quietSince: number | undefined = 0, fallbackSince: number | undefined = 0;
+    let quietSince: number | undefined = 0, fallbackSince: number | undefined = 0, streamQuietSince: number | undefined = 0;
     for (const [index, { id, kind }] of actions.entries()) {
       const at = index + 1;
       gate.request(id, kind, "main", timestampMs(at));
       if (kind === "ignore") active.delete(id);
       else active.set(id, kind);
       const scenes = [...active.values()].filter(value => value === "scene").length;
+      const hasLoad = [...active.values()].includes("load");
       quietSince = active.size <= 2 && !scenes ? quietSince ?? at : undefined;
-      fallbackSince = quietSince !== undefined && ![...active.values()].includes("load") ? fallbackSince ?? at : undefined;
+      fallbackSince = quietSince !== undefined && !hasLoad ? fallbackSince ?? at : undefined;
+      streamQuietSince = active.size <= 2 && !hasLoad ? streamQuietSince ?? at : undefined;
       assert.equal(gate.scenes, scenes);
       assert.equal(gate.quietSince, quietSince);
       assert.equal(gate.fallbackSince, fallbackSince);
+      assert.equal(gate.streamQuietSince, streamQuietSince);
     }
   }), { numRuns: 1000, seed: 20261123 });
 });
@@ -557,4 +560,88 @@ test("CDP-16 only genuinely non-white loaded pixels can substitute for a missing
   assert.equal(blank.endedBy, "HARD_TIMEOUT");
   assert.equal(blank.ttiMs, limits.maxWaitForFcpMs);
   assert.equal(blank.readyAtMs, undefined);
+});
+
+test("CDP-17 normal QUIET and non-loader tail captures keep cold-start frames until ready frames need the budget", async () => {
+  const snapshot = { strings: [], documents: [] };
+  const makeSession = (now: () => number) => ({
+    async send(method: string) {
+      return method === "Page.captureScreenshot"
+        ? { data: Buffer.from(String(now())).toString("base64") }
+        : snapshot;
+    },
+  }) as unknown as CDPSession;
+
+  let quietNow = 10;
+  const quietTiming = { tracking: false, hadLoader: false, readyAtMs: undefined as ReturnType<typeof timestampMs> | undefined, limitMs: timestampMs(60_000) };
+  const quietScreen = new Screencast(makeSession(() => quietNow), "main", viewportSchema.parse({ width: 800, height: 600 }),
+    { now: () => timestampMs(quietNow), after: () => () => {} }, timestampMs(0), timestampMs(0),
+    new AbortController().signal, () => {}, () => {}, () => {}, quietTiming);
+  for (quietNow = 10; quietNow <= 1000; quietNow += 100) await quietScreen.seal(timestampMs(0), true);
+  quietTiming.readyAtMs = timestampMs(1500);
+  await quietScreen.stop(timestampMs(1500));
+  assert.equal(quietScreen.frames.length, 10, "A normal QUIET capture without a tail must not truncate its 10 cold-start frames to 4.");
+  assert.ok(quietScreen.frames.every(frame => frame.phase === undefined));
+
+  let noReadyNow = 10;
+  const noReadyTiming = { tracking: false, hadLoader: false, readyAtMs: undefined as ReturnType<typeof timestampMs> | undefined, limitMs: timestampMs(60_000) };
+  const noReadyScreen = new Screencast(makeSession(() => noReadyNow), "main", viewportSchema.parse({ width: 800, height: 600 }),
+    { now: () => timestampMs(noReadyNow), after: () => () => {} }, timestampMs(0), timestampMs(0),
+    new AbortController().signal, () => {}, () => {}, () => {}, noReadyTiming);
+  for (noReadyNow = 10; noReadyNow <= 500; noReadyNow += 100) await noReadyScreen.seal(timestampMs(0), true);
+  noReadyTiming.readyAtMs = timestampMs(700);
+  noReadyTiming.tracking = true;
+  await noReadyScreen.stop(timestampMs(1200));
+  assert.equal(noReadyScreen.frames.length, 5);
+  assert.ok(noReadyScreen.frames.every(frame => frame.phase === undefined),
+    "A non-loader tail with zero post-ready frames must not label all cold-start frames as loading.");
+
+  let tailNow = 10;
+  const tailTiming = { tracking: false, hadLoader: false, readyAtMs: undefined as ReturnType<typeof timestampMs> | undefined, limitMs: timestampMs(60_000) };
+  const tailScreen = new Screencast(makeSession(() => tailNow), "main", viewportSchema.parse({ width: 800, height: 600 }),
+    { now: () => timestampMs(tailNow), after: () => () => {} }, timestampMs(0), timestampMs(0),
+    new AbortController().signal, () => {}, () => {}, () => {}, tailTiming);
+  for (tailNow = 10; tailNow <= 1000; tailNow += 100) await tailScreen.seal(timestampMs(0), true);
+  tailTiming.readyAtMs = timestampMs(1050);
+  tailTiming.tracking = true;
+  tailNow = 1200;
+  await tailScreen.seal(timestampMs(0), true);
+  await tailScreen.stop(timestampMs(1700));
+  assert.equal(tailScreen.frames.length, 11, "A non-loader tail with 1 ready frame must keep all 10 pre-ready frames inside the 15-frame budget.");
+  assert.equal(tailScreen.frames.filter(frame => frame.phase === "loading").length, 10);
+  assert.equal(tailScreen.frames.filter(frame => frame.phase === "ready").length, 1);
+
+  for (tailNow = 1400; tailNow <= 4000; tailNow += 200) await tailScreen.seal(timestampMs(0), true);
+  assert.equal(tailScreen.frames.length, 15);
+  assert.equal(tailScreen.frames.filter(frame => frame.phase === "loading").length, 4);
+  assert.equal(tailScreen.frames.filter(frame => frame.phase === "ready").length, 11);
+});
+
+test("CDP-18 dedicated Web Workers do not leak into inflight network quiet tracking", async () => {
+  const server = createServer((req, res) => {
+    if (req.url?.startsWith("/worker")) {
+      res.writeHead(200, { "content-type": "application/javascript", connection: "close" }).end("postMessage('ok');");
+      return;
+    }
+    res.writeHead(200, { "content-type": "text/html; charset=utf-8", connection: "close" }).end(
+      `<!doctype html><link rel="icon" href="data:,"><h1>Workers ready</h1><script>
+        for (let i = 0; i < 4; i++) new Worker("/worker.js?i=" + i);
+      </script>`,
+    );
+  });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  assert.ok(address && typeof address === "object");
+  try {
+    const options = captureOptionsSchema.parse({
+      url: `http://127.0.0.1:${address.port}/`, viewport: { width: 800, height: 600 },
+      throttle: "none", quietMs: 250, timeoutMs: 2500,
+    });
+    const result = await createCaptureDriver(createClock()).capture(options, new AbortController().signal, () => {});
+    assert.ok(result.ok, result.ok ? "" : result.error.message);
+    assert.equal(result.value.endedBy, "QUIET", "Dedicated Web Workers must not stall networkQuiet until HARD_TIMEOUT.");
+    assert.ok(result.value.readyAtMs !== undefined && result.value.ttiMs < 2000);
+  } finally {
+    await new Promise<void>(resolve => server.close(() => resolve()));
+  }
 });

@@ -5,16 +5,20 @@ import {
 import { networkQuiet, type RequestKind } from "./barriers.ts";
 
 const loadFallbackMs = 3000;
+const renderLoopFallbackMs = 3000;
+const maxRenderTaskMs = 1500;
+const minRenderLoopSamples = 4;
 
 export function captureWindow(clock: Clock, started: TimestampMs, options: CaptureOptions, signal: AbortSignal,
   progress?: (event: CaptureProgress) => void, confirmCpuQuiet?: (ms: TimestampMs, signal: AbortSignal) => Promise<boolean>) {
   const loadLimit = captureLimitMs(options), fcpLimit = captureFcpLimitMs(options);
   const network = networkQuiet();
   const { promise: settled, resolve } = Promise.withResolvers<CaptureBundle["endedBy"]>();
-  let committed = false, overlay = false, seenMatch = false, tracking = Boolean(options.wait);
+  let committed = false, overlay = false, seenMatch = false, hadLoader = Boolean(options.wait), tracking = hadLoader;
   let paintedAt: TimestampMs | undefined, dclAt: TimestampMs | undefined, loadAt: TimestampMs | undefined;
   let loaderClearAt: TimestampMs | undefined, readyAtMs: TimestampMs | undefined, cutoff: TimestampMs | undefined;
   let lastTaskEnd = 0, lastVisual = 0, retryAt = 0;
+  let renderLoopBase = Infinity, renderLoopTasks = 0, renderLoopFrames = 0;
   let confirmation: AbortController | undefined;
   let cancelTick: (() => void) | undefined, tickAt: number | undefined;
   let cancelProgress: (() => void) | undefined, lastPhase: CaptureProgress["phase"] | undefined;
@@ -62,7 +66,29 @@ export function captureWindow(clock: Clock, started: TimestampMs, options: Captu
     return Math.max(retryAt, quietAt, fallbackAt);
   }
 
-  function update(cpuConfirmed = false) {
+  function renderLoopEligibleAt() {
+    if (!committed || paintedAt === undefined || loadAt === undefined || loaderClearAt === undefined || network.streamQuietSince === undefined) {
+      return Infinity;
+    }
+    return Math.max(paintedAt, loadAt, loaderClearAt, network.streamQuietSince + options.quietMs);
+  }
+
+  function syncRenderLoop() {
+    const base = renderLoopEligibleAt();
+    if (base === renderLoopBase) return;
+    renderLoopBase = base;
+    renderLoopTasks = 0;
+    renderLoopFrames = 0;
+  }
+
+  function renderLoopAt() {
+    if (renderLoopBase === Infinity || renderLoopTasks < minRenderLoopSamples || renderLoopFrames < minRenderLoopSamples) {
+      return Infinity;
+    }
+    return renderLoopBase + Math.max(renderLoopFallbackMs, options.quietMs);
+  }
+
+  function update(cpuConfirmed = false, confirmedAt?: TimestampMs) {
     if (cutoff !== undefined) return;
     const now = elapsed(), deadline = hardLimit();
     if (readyAtMs !== undefined) {
@@ -74,23 +100,29 @@ export function captureWindow(clock: Clock, started: TimestampMs, options: Captu
       return;
     }
     if (now >= deadline) { finish("HARD_TIMEOUT", deadline); return; }
+    syncRenderLoop();
     const eligible = eligibleAt();
-    if (now < eligible || confirmation) { wakeAt(confirmation ? deadline : Math.min(eligible, deadline)); return; }
-    if (confirmCpuQuiet && !cpuConfirmed) {
+    const loopReady = renderLoopAt();
+    const nextReady = Math.min(eligible, loopReady);
+    if (now < nextReady || confirmation) { wakeAt(confirmation ? deadline : Math.min(nextReady, deadline)); return; }
+    const viaRenderLoop = now >= loopReady && now < eligible;
+    if (!viaRenderLoop && confirmCpuQuiet && !cpuConfirmed) {
+      const candidateReadyAt = now;
       const current = confirmation = new AbortController();
       const minimum = loadAt === undefined ? Math.max(options.quietMs, loadFallbackMs) : options.quietMs;
       const complete = (quiet: boolean) => {
         if (confirmation !== current || cutoff !== undefined) return;
         confirmation = undefined;
         if (!quiet) retryAt = elapsed() + 150;
-        update(quiet);
+        update(quiet, quiet ? candidateReadyAt : undefined);
       };
       void confirmCpuQuiet(timestampMs(minimum), current.signal).then(complete, () => complete(false));
       wakeAt(deadline);
       return;
     }
-    readyAtMs = now;
-    if (!tracking && now - lastVisual >= options.quietMs) { finish("QUIET", now); return; }
+    readyAtMs = viaRenderLoop ? now
+      : confirmedAt !== undefined ? timestampMs(Math.max(eligible, Math.min(confirmedAt, now))) : now;
+    if (!tracking && !viaRenderLoop && readyAtMs - lastVisual >= options.quietMs) { finish("QUIET", now); return; }
     tracking = true;
     publish();
     update();
@@ -102,6 +134,7 @@ export function captureWindow(clock: Clock, started: TimestampMs, options: Captu
     settled,
     get readyAtMs() { return readyAtMs; },
     get tracking() { return tracking; },
+    get hadLoader() { return hadLoader; },
     get limitMs() { return cutoff ?? hardLimit(); },
     get hasPaint() { return paintedAt !== undefined; },
     get needsVisualPaint() { return cutoff === undefined && loadAt !== undefined && paintedAt === undefined; },
@@ -112,10 +145,14 @@ export function captureWindow(clock: Clock, started: TimestampMs, options: Captu
       confirmation = undefined;
       network.reset(loader, elapsed());
       overlay = seenMatch = false;
-      tracking = Boolean(options.wait) || network.scenes > 0;
+      hadLoader = Boolean(options.wait) || network.scenes > 0;
+      tracking = hadLoader;
       paintedAt = dclAt = loadAt = loaderClearAt = readyAtMs = undefined;
       lastTaskEnd = lastVisual = elapsed();
       retryAt = 0;
+      renderLoopBase = Infinity;
+      renderLoopTasks = 0;
+      renderLoopFrames = 0;
       update();
       publish();
     },
@@ -125,20 +162,31 @@ export function captureWindow(clock: Clock, started: TimestampMs, options: Captu
     },
     domContentLoaded() { dclAt ??= elapsed(); update(); },
     load() { loadAt ??= elapsed(); update(); },
-    longTask(end: TimestampMs) {
+    longTask(end: TimestampMs, durationMs?: TimestampMs) {
       if (readyAtMs !== undefined || cutoff !== undefined) return;
       lastTaskEnd = Math.max(lastTaskEnd, Math.min(end, elapsed()));
+      syncRenderLoop();
+      if (renderLoopBase < Infinity && elapsed() >= renderLoopBase
+        && (durationMs === undefined || durationMs <= maxRenderTaskMs)) {
+        renderLoopTasks++;
+      }
       update();
     },
     visualChange() {
       if (cutoff !== undefined) return;
       lastVisual = elapsed();
-      if (readyAtMs !== undefined) update();
+      if (readyAtMs !== undefined) { update(); return; }
+      syncRenderLoop();
+      if (renderLoopBase < Infinity && lastVisual >= renderLoopBase) {
+        renderLoopFrames++;
+        update();
+      }
     },
     domState(hasOverlay: boolean, match: boolean) {
       if (readyAtMs !== undefined || cutoff !== undefined) return;
       overlay = hasOverlay;
       seenMatch ||= match;
+      hadLoader ||= overlay;
       tracking ||= overlay;
       const clear = options.wait ? (options.wait.state === "visible" ? match : seenMatch && !match) : !overlay;
       loaderClearAt = clear ? loaderClearAt ?? elapsed() : undefined;
@@ -148,6 +196,7 @@ export function captureWindow(clock: Clock, started: TimestampMs, options: Captu
     request(id: string, kind: RequestKind, loader = "") {
       if (readyAtMs !== undefined || cutoff !== undefined) return;
       network.request(id, kind, loader, elapsed());
+      hadLoader ||= network.scenes > 0;
       tracking ||= network.scenes > 0;
       update();
       publish();

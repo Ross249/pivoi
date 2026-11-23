@@ -107,10 +107,10 @@ const checks: Record<string, (report: AuditReport, directory: string) => void | 
     assert.ok(report.ttiMs >= report.readyAtMs + 2990 && report.ttiMs < report.readyAtMs + 3400);
     assert.ok(report.frames.filter(frame => frame.phase === "loading").length <= 4);
     assert.ok(report.frames.filter(frame => frame.phase === "ready").length >= 10);
-    const corners = await Promise.all(report.frames.filter(frame => frame.phase === "loading").map(frame =>
-      sharp(Buffer.from(frame.screenshot, "base64"))
-        .extract({ left: 5, top: 5, width: 1, height: 1 }).removeAlpha().raw().toBuffer()));
-    assert.ok(corners.some(corner => corner.equals(Buffer.from([17, 43, 66]))), "Expected a retained milestone showing the overlay.");
+    const lastLoading = report.frames.filter(frame => frame.phase === "loading").at(-1)!;
+    const corner = await sharp(Buffer.from(lastLoading.screenshot, "base64"))
+      .extract({ left: 5, top: 5, width: 1, height: 1 }).removeAlpha().raw().toBuffer();
+    assert.deepEqual([...corner], [17, 43, 66], "The last loading milestone must still show the overlay.");
     assert.ok(report.frames.some(frame => frame.timestampMs > report.readyAtMs! && frame.dom?.nodes.some(node => node.selector === "#hud")));
   },
   async "14-device-cold-starts"(desktop, directory) {

@@ -303,3 +303,64 @@ test("LOAD-9 classless full-viewport fixed loading overlays are detected without
     await expectOverlay(false);
   } finally { await browser.close(); }
 });
+
+test("READY-10 readyAtMs latches at the confirmed eligible timestamp rather than after CPU confirmation delay", async () => {
+  const checked = Promise.withResolvers<boolean>();
+  const { window, advance, paintAndLoad } = harness({}, () => checked.promise);
+  paintAndLoad();
+  window.domState(true, false);
+  advance(2000);
+  window.domState(false, false);
+  assert.equal(window.readyAtMs, undefined);
+  advance(2160);
+  window.visualChange();
+  checked.resolve(true);
+  await Promise.resolve();
+  assert.equal(window.readyAtMs, 2000, "Confirmed readiness must latch when all gates became eligible, not 160ms later.");
+  advance(2660);
+  assert.equal(await window.settled, "QUIET");
+  assert.equal(window.limitMs, 2660);
+});
+
+test("READY-11 an active render loop with bounded tasks and paints falls back after 3s without bypassing frozen JS hangs", async () => {
+  const webgl = harness();
+  webgl.paintAndLoad();
+  webgl.window.domState(true, false);
+  webgl.advance(3950);
+  webgl.window.longTask(timestampMs(3950), timestampMs(180));
+  webgl.advance(4000);
+  webgl.window.domState(false, false);
+  assert.equal(webgl.window.readyAtMs, undefined);
+  for (let t = 4200; t <= 7200; t += 200) {
+    webgl.advance(t);
+    if (t === 4600 || t === 5600) webgl.window.request(`clip-${t}.bin.gz`, "scene");
+    if (t === 5000 || t === 6000) webgl.window.request(`clip-${t - 400}.bin.gz`, "ignore");
+    webgl.window.longTask(timestampMs(t), timestampMs(180));
+    webgl.window.visualChange();
+  }
+  assert.equal(webgl.window.readyAtMs, 7000);
+  webgl.moveThrough(10_000);
+  assert.equal(await webgl.window.settled, "READY_WINDOW");
+  assert.equal(webgl.window.limitMs, 10_000);
+
+  const frozen = harness({ timeoutMs: 8000 });
+  frozen.paintAndLoad();
+  for (let t = 400; t <= 7600; t += 400) {
+    frozen.advance(t);
+    frozen.window.longTask(timestampMs(t), timestampMs(350));
+  }
+  assert.equal(frozen.window.readyAtMs, undefined, "Long tasks without visual frame progress must not bypass CPU quiet.");
+  frozen.advance(8000);
+  assert.equal(await frozen.window.settled, "HARD_TIMEOUT");
+
+  const hugeTask = harness({ quietMs: 2000, timeoutMs: 12_000 });
+  hugeTask.paintAndLoad();
+  for (let t = 1850; t <= 11_350; t += 1900) {
+    hugeTask.advance(t);
+    hugeTask.window.longTask(timestampMs(t), timestampMs(1850));
+    hugeTask.window.visualChange();
+  }
+  assert.equal(hugeTask.window.readyAtMs, undefined, "Multi-second blocking tasks must not count as a render loop.");
+  hugeTask.advance(12_000);
+  assert.equal(await hugeTask.window.settled, "HARD_TIMEOUT");
+});

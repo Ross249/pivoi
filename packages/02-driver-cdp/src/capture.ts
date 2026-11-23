@@ -133,14 +133,14 @@ async function observe(
       if (!value || typeof value !== "object" || !("epochMs" in value)) return;
       const { epochMs, ...fields } = value;
       if (typeof epochMs !== "number" || !Number.isFinite(epochMs)) return;
-      const delta = epochMs - wall, received = elapsed();
-      if (delta < -10 || delta > received + 100) return;
       if ("kind" in value && value.kind === "LOADING_STATE") {
         if ("overlay" in value && typeof value.overlay === "boolean" && "match" in value && typeof value.match === "boolean") {
           barrier.domState(value.overlay, value.match);
         }
         return;
       }
+      const delta = epochMs - wall, received = elapsed();
+      if (delta < -10 || delta > received + 100) return;
       const result = captureEventSchema.safeParse({ ...fields, timestampMs: Math.max(0, delta) });
       if (!result.success) { degrade("CAPTURE_FAILED", "Discarded invalid browser timing evidence."); return; }
       const parsed = result.data;
@@ -148,7 +148,7 @@ async function observe(
         frames.firstPaint(parsed.timestampMs);
         barrier.firstPaint();
       } else if (parsed.kind === "LONG_TASK" && parsed.durationMs > 50) {
-        barrier.longTask(timestampMs(parsed.timestampMs + parsed.durationMs));
+        barrier.longTask(timestampMs(parsed.timestampMs + parsed.durationMs), parsed.durationMs);
       }
       if (events.length >= 2048) {
         degrade("CAPTURE_PROBE_OVERFLOW", "The browser observation event limit was reached.");
@@ -161,6 +161,7 @@ async function observe(
     }
   });
   session.on("Network.requestWillBeSent", event => {
+    if (!event.loaderId) return;
     barrier.request(event.requestId, classifyRequest(event.type, event.request.url), event.loaderId);
   });
   const requestFinished = ({ requestId }: { requestId: string }) => barrier.request(requestId, "ignore");
@@ -226,7 +227,8 @@ async function observe(
     const needsInterval = events.some(event => event.kind === "LAYOUT_SHIFT" && !event.hadRecentInput
       && event.timestampMs > lastTime && event.timestampMs <= cutoff);
     const missingAlignedDom = frames.frames.length >= 2 && frames.frames.slice(1).every(frame => frame.staleDom);
-    const missingReady = endedBy === "READY_WINDOW" && !frames.frames.some(frame => frame.phase === "ready");
+    const missingReady = (endedBy === "READY_WINDOW" || barrier.hadLoader && barrier.readyAtMs !== undefined)
+      && !frames.frames.some(frame => frame.phase === "ready");
     if (needsInterval || frames.frames.length < 2 || missingAlignedDom || missingReady) {
       try {
         await frames.seal(cutoff, needsInterval || missingAlignedDom || missingReady, true);

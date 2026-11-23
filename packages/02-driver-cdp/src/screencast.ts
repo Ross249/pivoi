@@ -21,6 +21,7 @@ interface Sample {
 
 interface CaptureTiming {
   readonly tracking: boolean;
+  readonly hadLoader?: boolean;
   readonly readyAtMs: TimestampMs | undefined;
   readonly limitMs: TimestampMs;
 }
@@ -206,12 +207,14 @@ export class Screencast {
   }
 
   #markPhases(): void {
-    if (!this.timing) return;
-    const { readyAtMs, tracking } = this.timing;
-    if (tracking) {
-      for (const frame of this.frames) frame.phase = readyAtMs !== undefined && frame.timestampMs >= readyAtMs ? "ready" : "loading";
+    if (!this.timing || !this.timing.tracking) return;
+    const { readyAtMs } = this.timing;
+    const hadLoader = this.timing.hadLoader ?? true;
+    if (!hadLoader && readyAtMs !== undefined && !this.frames.some(frame => frame.timestampMs >= readyAtMs)) return;
+    for (const frame of this.frames) {
+      frame.phase = readyAtMs !== undefined && frame.timestampMs >= readyAtMs ? "ready" : "loading";
     }
-    if (readyAtMs === undefined) return;
+    if (readyAtMs === undefined || !hadLoader) return;
     const loading = this.frames.filter(frame => frame.timestampMs < readyAtMs);
     if (loading.length <= 4) return;
     const first = loading[0]!, last = loading.at(-1)!;
@@ -222,14 +225,19 @@ export class Screencast {
   }
 
   #retire(): void {
-    const ready = this.timing?.readyAtMs !== undefined;
-    const protect = ready ? this.frames.find(frame => frame.phase === "ready")
-      : this.#firstPaintMs !== undefined ? nearest(this.frames.slice(1), this.#firstPaintMs) : this.frames[1];
+    const ready = this.timing?.readyAtMs !== undefined && this.timing.tracking;
+    const loading = ready ? this.frames.filter(frame => frame.phase === "loading") : [];
+    const trimLoading = loading.length > 4;
+    const protect = new Set<CapturedFrame | undefined>(trimLoading
+      ? [loading[0], this.#firstPaintMs !== undefined ? nearest(loading.slice(1), this.#firstPaintMs) : loading[1], loading.at(-1)]
+      : [ready ? this.frames.find(frame => frame.phase === "ready")
+        : this.#firstPaintMs !== undefined ? nearest(this.frames.slice(1), this.#firstPaintMs) : this.frames[1]]);
     let index = 1;
     let min = Infinity;
     for (let i = 1; i < this.frames.length - 1; i++) {
       const current = this.frames[i], before = this.frames[i - 1], after = this.frames[i + 1];
-      if (!current || !before || !after || current === protect || ready && current.phase === "loading") continue;
+      if (!current || !before || !after || protect.has(current)) continue;
+      if (ready && (trimLoading ? current.phase !== "loading" : current.phase === "loading")) continue;
       const age = after.timestampMs - before.timestampMs;
       const cost = age * (current.dom ? 2 : 1);
       if (cost < min) { min = cost; index = i; }
