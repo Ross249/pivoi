@@ -252,3 +252,82 @@ test("SAL-4 persistent unchanged section discontinuities are reported once inste
     "A genuine new section color transition on a later frame must still be reported.",
   );
 });
+
+test("SAL-6 temporal attention decay attenuates prolonged static hotspots, elevates secondary regions, and resets on visual novelty", async () => {
+  const twoTarget = await pngFromSvg(
+    '<svg width="360" height="240" xmlns="http://www.w3.org/2000/svg"><rect width="360" height="240" fill="#ffffff"/>'
+    + '<rect x="30" y="30" width="120" height="60" fill="#ff0040"/>'
+    + '<rect x="230" y="140" width="90" height="50" fill="#909098"/></svg>',
+  );
+  const refreshed = await pngFromSvg(
+    '<svg width="360" height="240" xmlns="http://www.w3.org/2000/svg"><rect width="360" height="240" fill="#ffffff"/>'
+    + '<rect x="30" y="30" width="120" height="60" fill="#0066ff"/>'
+    + '<rect x="230" y="140" width="90" height="50" fill="#909098"/></svg>',
+  );
+  const bundle = captureBundleSchema.parse({
+    url: "https://example.test/",
+    viewport,
+    frames: [
+      { id: 1, timestampMs: 100, png: twoTarget, dom: null, staleDom: true },
+      { id: 2, timestampMs: 300, png: twoTarget, dom: null, staleDom: true },
+      { id: 3, timestampMs: 1600, png: twoTarget, dom: null, staleDom: true },
+      { id: 4, timestampMs: 3200, png: twoTarget, dom: null, staleDom: true },
+      { id: 5, timestampMs: 3500, png: refreshed, dom: null, staleDom: true },
+    ],
+    events: [],
+    ttiMs: 3500,
+    durationMs: 3500,
+    endedBy: "QUIET",
+    degradations: [],
+  });
+  const decayed = await createSaliencyEngine({ kind: "heuristic", path: undefined, attentionDecay: true }).analyze(bundle, new AbortController().signal);
+  const flat = await createSaliencyEngine({ kind: "heuristic", path: undefined }).analyze(bundle, new AbortController().signal);
+  assert.ok(decayed.ok && flat.ok);
+
+  const massIn = (map: typeof decayed.value.frames[0]["map"], rx: number, ry: number, rw: number, rh: number) => {
+    let total = 0;
+    for (let y = 0; y < map.rows; y++) {
+      const py = ((y + 0.5) / map.rows) * viewport.height;
+      if (py < ry || py > ry + rh) continue;
+      for (let x = 0; x < map.columns; x++) {
+        const px = ((x + 0.5) / map.columns) * viewport.width;
+        if (px >= rx && px <= rx + rw) total += map.values[y * map.columns + x] ?? 0;
+      }
+    }
+    return total;
+  };
+
+  const [f1, f2, f3, f4, f5] = decayed.value.frames;
+  assert.ok(f1 && f2 && f3 && f4 && f5);
+  assert.deepEqual(f2.map, f1.map, "Dwell within the 350ms fixation grace period must not decay.");
+  const primary = (f: typeof f1) => massIn(f.map, 20, 20, 140, 80);
+  const secondary = (f: typeof f1) => massIn(f.map, 220, 130, 110, 70);
+  assert.ok(primary(f3) < primary(f1), `Primary hotspot should decay by 1.6s (${primary(f3)} vs ${primary(f1)}).`);
+  assert.ok(primary(f4) < primary(f3), `Primary hotspot should keep decaying by 3.2s (${primary(f4)} vs ${primary(f3)}).`);
+  assert.ok(secondary(f4) > secondary(f1), `Secondary region should gain relative attention share (${secondary(f4)} vs ${secondary(f1)}).`);
+  assert.ok(primary(f5) > primary(f4), "Visual novelty on the primary region must reset habituation and rebound attention.");
+  assert.deepEqual(flat.value.frames[3]?.map, flat.value.frames[0]?.map, "Default saliency without attentionDecay must keep static maps flat.");
+  const largeGapBundle = captureBundleSchema.parse({
+    url: "https://example.test/",
+    viewport,
+    frames: [
+      { id: 1, timestampMs: 100, png: twoTarget, dom: null, staleDom: true },
+      { id: 2, timestampMs: 12_100, png: twoTarget, dom: null, staleDom: true },
+    ],
+    events: [],
+    ttiMs: 12_100,
+    durationMs: 12_100,
+    endedBy: "QUIET",
+    degradations: [],
+  });
+  const largeGap = await createSaliencyEngine({ kind: "heuristic", path: undefined, attentionDecay: true }).analyze(largeGapBundle, new AbortController().signal);
+  assert.ok(largeGap.ok);
+  assert.ok(
+    primary(largeGap.value.frames[1]!) > primary(f4),
+    "A single compacted loading gap must cap exposure per step instead of slamming straight to the habituation floor.",
+  );
+  for (const frame of decayed.value.frames) {
+    const sum = frame.map.values.reduce((acc, value) => acc + value, 0);
+    assert.ok(Math.abs(sum - 1) < 1e-6);
+  }
+});

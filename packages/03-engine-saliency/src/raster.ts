@@ -5,6 +5,7 @@ import {
   saliencyWeight,
   type CapturedFrame,
   type ChangeMap,
+  type FrameDelta,
   type LayoutShift,
   type NormalizedRatio,
   type Point,
@@ -44,6 +45,48 @@ export async function decodeRaster(frame: CapturedFrame, viewport: Viewport): Pr
     .raw()
     .toBuffer();
   return { columns, rows, pixelWidth, pixelHeight, data };
+}
+
+export function createFrameComparator(): FrameDelta {
+  let cached: { png: string; columns: number; rows: number; data: Buffer } | undefined;
+  async function sample(png: string, columns: number, rows: number): Promise<Buffer> {
+    if (cached && cached.png === png && cached.columns === columns && cached.rows === rows) return cached.data;
+    const data = await sharp(Buffer.from(png, "base64"), { limitInputPixels: 13_000_000 })
+      .resize(columns * 2, rows * 2, { fit: "fill", kernel: "linear" })
+      .toColourspace("srgb")
+      .removeAlpha()
+      .raw()
+      .toBuffer();
+    cached = { png, columns, rows, data };
+    return data;
+  }
+  return async (previousPng, currentPng, viewport) => {
+    if (previousPng === currentPng) return { mean: normalizedRatio(0), peak: normalizedRatio(0) };
+    const columns = 36;
+    const rows = Math.max(12, Math.min(48, Math.round((viewport.height / viewport.width) * columns)));
+    const width = columns * 2;
+    const height = rows * 2;
+    const previous = await sample(previousPng, columns, rows);
+    const current = await sample(currentPng, columns, rows);
+    const cells = new Float64Array(columns * rows);
+    let total = 0;
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const i = (y * width + x) * 3;
+        const delta = difference(current, i, previous, i);
+        if (!delta) continue;
+        total += delta;
+        const cell = (y >> 1) * columns + (x >> 1);
+        cells[cell] = (cells[cell] ?? 0) + delta;
+      }
+    }
+    let peak = 0;
+    for (const cell of cells) peak = Math.max(peak, cell / 4);
+    return {
+      mean: normalizedRatio(Math.min(1, total / (width * height))),
+      peak: normalizedRatio(Math.min(1, peak)),
+    };
+  };
 }
 
 function difference(a: Buffer, i: number, b: Buffer, j: number): number {

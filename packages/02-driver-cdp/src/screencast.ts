@@ -1,10 +1,14 @@
 import type { CDPSession } from "playwright-core";
 import {
   count, errorMessage, frameId, maxDomSkewMs, maxKeyframes, pageScale, timestampMs,
-  type AuditError, type CapturedFrame, type CaptureNotification, type Clock, type DomSnapshot, type PageScale, type TimestampMs, type Viewport,
+  type AuditError, type CapturedFrame, type CaptureNotification, type Clock, type DomSnapshot, type FrameDelta,
+  type PageScale, type TimestampMs, type Viewport,
 } from "@peek/contracts";
 import { waitForFrameAck } from "./barriers.ts";
 import { computedStyles, decodeDom } from "./dom.ts";
+
+const tailMinMeanChange = 0.00025;
+const tailMinPeakChange = 0.04;
 
 interface ScreencastPayload {
   data: string;
@@ -56,6 +60,7 @@ export class Screencast {
     private readonly degrade: (code: AuditError["code"], message: string) => void,
     private readonly visualChange: () => void,
     private readonly timing?: CaptureTiming,
+    private readonly frameDelta?: FrameDelta,
   ) {}
 
   elapsed(): TimestampMs {
@@ -92,7 +97,8 @@ export class Screencast {
     const previous = this.#lastReceived;
     this.#lastReceived = timestamp;
     this.#lastImage = event.data;
-    this.visualChange();
+    const inTail = this.frameDelta !== undefined && this.timing?.readyAtMs !== undefined && timestamp >= this.timing.readyAtMs;
+    if (!inTail) this.visualChange();
     const last = this.frames.at(-1);
     if (this.frames.length >= 3 && last && timestamp - last.timestampMs < 44 && timestamp - previous < 44) return;
     this.#scale = pageScale(event.metadata.pageScaleFactor ?? 1);
@@ -183,6 +189,20 @@ export class Screencast {
 
   async #record(sample: Sample, sealed = false): Promise<void> {
     if (sample.timestamp <= (this.frames.at(-1)?.timestampMs ?? -1)) return;
+    if (!sealed && this.frameDelta && this.timing?.readyAtMs !== undefined && sample.timestamp >= this.timing.readyAtMs) {
+      const baseline = this.frames.at(-1)?.png;
+      if (baseline) {
+        try {
+          const delta = await this.frameDelta(baseline, sample.data, this.viewport);
+          if (delta.mean < tailMinMeanChange && delta.peak < tailMinPeakChange) return;
+        } catch (error) {
+          if (!this.signal.aborted) {
+            this.degrade("CAPTURE_BACKPRESSURE", `Visual delta check failed. ${errorMessage(error)}`);
+          }
+        }
+      }
+      this.visualChange();
+    }
     if (this.elapsed() - sample.timestamp > maxDomSkewMs) {
       this.degrade("DOM_SNAPSHOT_STALE", "One or more frames exceeded the 50ms DOM alignment bound.");
       this.#commit(sample, null, undefined, sealed);

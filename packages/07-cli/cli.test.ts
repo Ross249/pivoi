@@ -22,9 +22,14 @@ test("CLI-1 parseArguments handles valid commands and rejects conflicting or mal
   });
   const replay = parseArguments(["run", "https://example.test/", "--jev-mode", "replay", "--recapture"]);
   assert.ok(replay.kind === "run" && replay.options.recapture);
+  assert.equal(replay.options.filterTailNoise, false);
+  assert.equal(replay.options.attentionDecay, false);
   assert.equal(captureLimitMs(replay.options.capture), 60_000);
   assert.equal(captureFcpLimitMs(replay.options.capture), 15_000);
   assert.equal(replay.options.bothDevices, true);
+
+  const optedIn = parseArguments(["run", "https://example.test/", "--filter-tail-noise", "--attention-decay"]);
+  assert.ok(optedIn.kind === "run" && optedIn.options.filterTailNoise && optedIn.options.attentionDecay);
 
   const shorthand = parseArguments(["https://example.test/", "--viewport=1280x720", "--throttle", "4g",
     "--offline-jev", "--saliency", "heuristic", "--no-open", "--max-pcls", "0.08", "--max-hijacks", "0"]);
@@ -74,8 +79,11 @@ test("CLI-1 parseArguments handles valid commands and rejects conflicting or mal
     ["run", "https://example.test/", "--max-wait-for-load", "499"],
     ["run", "https://example.test/", "--max-wait-for-fcp", "120001"],
     ["diff", "only-one.json"],
+    ["diff", "a.json", "b.json", "--attention-decay"],
     ["self-verify", "--suite", "invalid"],
+    ["self-verify", "--filter-tail-noise"],
     ["review", "--port", "99999"],
+    ["review", "--attention-decay"],
   ]) {
     assert.throws(() => parseArguments(invalid), invalid.join(" "));
   }

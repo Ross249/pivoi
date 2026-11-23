@@ -645,3 +645,55 @@ test("CDP-18 dedicated Web Workers do not leak into inflight network quiet track
     await new Promise<void>(resolve => server.close(() => resolve()));
   }
 });
+
+test("CDP-19 ready-tail micro-noise frames are dropped without resetting visual quiet or calling DOMSnapshot", async () => {
+  let now = 10, domCalls = 0, visualChanges = 0;
+  const clock: Clock = { now: () => timestampMs(now), after: () => () => {} };
+  const timing = { tracking: true, hadLoader: false, readyAtMs: undefined as ReturnType<typeof timestampMs> | undefined, limitMs: timestampMs(10_000) };
+  const session = {
+    async send(method: string) {
+      if (method === "Page.captureScreenshot") return { data: "AA==" };
+      if (method === "DOMSnapshot.captureSnapshot") { domCalls++; return { strings: [], documents: [] }; }
+      return {};
+    },
+  } as unknown as CDPSession;
+  const deltas = new Map<string, { mean: number; peak: number }>([
+    ["AA==:NOISE1", { mean: 0.00008, peak: 0.012 }],
+    ["AA==:NOISE2", { mean: 0.00009, peak: 0.015 }],
+    ["AA==:LOCAL", { mean: 0.0001, peak: 0.055 }],
+    ["LOCAL:WAVE", { mean: 0.0012, peak: 0.02 }],
+  ]);
+  const screen = new Screencast(
+    session, "main", viewportSchema.parse({ width: 800, height: 600 }),
+    clock, timestampMs(0), timestampMs(0), new AbortController().signal,
+    () => {}, () => {}, () => { visualChanges++; }, timing,
+    async (prev, next) => {
+      const value = deltas.get(`${prev}:${next}`) ?? { mean: 0, peak: 0 };
+      return { mean: value.mean as never, peak: value.peak as never };
+    },
+  );
+  await screen.seal(timestampMs(0), true);
+  assert.equal(domCalls, 1);
+
+  timing.readyAtMs = timestampMs(100);
+  now = 200;
+  screen.receive({ data: "NOISE1", metadata: { timestamp: 0.2 }, sessionId: 1 });
+  await new Promise(resolve => setImmediate(resolve));
+  now = 300;
+  screen.receive({ data: "NOISE2", metadata: { timestamp: 0.3 }, sessionId: 2 });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(screen.frames.length, 1, "Sub-threshold ready-tail noise must not be committed.");
+  assert.equal(domCalls, 1, "Filtered micro-noise must not request DOMSnapshot.");
+  assert.equal(visualChanges, 0, "Filtered micro-noise must not reset visual quiet.");
+
+  now = 400;
+  screen.receive({ data: "LOCAL", metadata: { timestamp: 0.4 }, sessionId: 3 });
+  await new Promise(resolve => setImmediate(resolve));
+  now = 500;
+  screen.receive({ data: "WAVE", metadata: { timestamp: 0.5 }, sessionId: 4 });
+  await new Promise(resolve => setImmediate(resolve));
+  await screen.stop(timestampMs(600));
+  assert.equal(screen.frames.length, 3, "Both localized peak changes and mean wave motion must be retained.");
+  assert.equal(domCalls, 3);
+  assert.equal(visualChanges, 2);
+});

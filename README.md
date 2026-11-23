@@ -47,7 +47,7 @@ bun peek.mjs self-verify --suite fast
 
 peek 等到首次內容繪製（FCP）、主文件 `load`、網路與 CPU 靜默，且沒有全螢幕載入遮罩，才鎖定 `readyAtMs`。網路靜默允許一至兩條背景連線（獨立 Web Worker 不計入主頁連線數），但仍會等待 `.wasm`、`.glb`、`.data` 等大型場景下載（含 CDN）；CPU 靜默期間不能有超過 50 ms 的主執行緒任務。兩者預設各需 1150 ms，可用 `--quiet-window MS` 修改。`load` 後若沒有原生 FCP，已繪出的非白畫面也可作為證據。若圖片等資源卡住 `load`，`DOMContentLoaded`、FCP 和其餘條件已連續通過 3 秒即可放行；仍在下載的文件、樣式、腳本或字型不適用此兜底。若無頭軟體 WebGL 等連續繪圖迴圈在 `load`、無遮罩與網路靜默皆成立後持續交錯產出畫面與有界長任務達 3 秒，亦自動鎖定就緒並進入尾窗。
 
-已靜止的普通頁面直接以 `QUIET` 收尾。仍在播放動畫，或曾等待載入遮罩、場景資產或手動選擇器的頁面，最多再觀察 3 秒：靜止滿 `--quiet-window` 時以 `QUIET` 提前結束，持續變動則以 `READY_WINDOW` 結束。像素動畫不會重設前面的瀏覽器靜默條件；就緒後的懶載入也不會重開等待。
+已靜止的普通頁面直接以 `QUIET` 收尾。仍在播放動畫，或曾等待載入遮罩、場景資產或手動選擇器的頁面，最多再觀察 3 秒：靜止滿 `--quiet-window` 時以 `QUIET` 提前結束，持續變動則以 `READY_WINDOW` 結束。預設不開啟尾窗微噪過濾；傳入 `--filter-tail-noise` 可於就緒後忽略極微幅像素變化（平均差低於 0.025% 且單格峰值低於 4%），避免無實質變動的重複幀延長尾窗並擠掉冷啟動載入幀。像素動畫不會重設前面的瀏覽器靜默條件；就緒後的懶載入也不會重開等待。
 
 `--wait-hidden '.loading-screen'` 要求至少看見一次匹配元素，再等到所有匹配都隱藏或移除；`--wait-for '#hud'` 則等到任一匹配可見。手動條件取代自動遮罩判定，不會略過其他就緒條件。
 
@@ -79,7 +79,7 @@ UMSI++ 使用自備 ONNX 模型：`--saliency umsi --model /path/to/umsi.onnx`�
 
 若模型無法載入或推論，報告會記錄 `SALIENCY_MODEL_UNAVAILABLE`，並使用像素對比、動態差圖及位移通道。也可明確指定 `--saliency heuristic`。本版 ONNX Runtime 的 macOS CPU 套件僅提供 arm64；Intel Mac 可使用 heuristic。
 
-每次審計最多保留 15 個關鍵幀。對齊 DOM 的容許誤差為 50 毫秒。SUM 與 UMSI++ 於多核心機器上以工作執行緒並行推論不重複的靜態關鍵幀。靜態畫面相對上次模型幀的平均像素差不超過 1.2%、最高區塊差不超過 35%，且區間內沒有 layout shift 時，可以沿用上一張靜態圖。`frames[].staticReferenceFrame` 指向實際推論幀，動態差圖與幾何歸因逐幀重算。SUM 的原始模型、權重來源與授權可見上游專案。[SUM](https://github.com/Arhosseini77/SUM) · [模型權重](https://huggingface.co/safe-models/SUM)
+每次審計最多保留 15 個關鍵幀。對齊 DOM 的容許誤差為 50 毫秒。SUM 與 UMSI++ 於多核心機器上以工作執行緒並行推論不重複的靜態關鍵幀。靜態畫面相對上次模型幀的平均像素差不超過 1.2%、最高區塊差不超過 35%，且區間內沒有 layout shift 時，可以沿用上一張靜態圖。`frames[].staticReferenceFrame` 指向實際推論幀，動態差圖與幾何歸因逐幀重算。預設不啟用靜態區域時間衰減；傳入 `--attention-decay` 後，顯著性引擎在 350 ms 凝視寬限期後套用有下界的時間衰減（Inhibition of Return，單步時間差上限 1.5 s、底限 0.25），讓長時間靜止的熱點自然降溫並提升次要區域權重，一旦區域出現像素變化或版面位移即重設衰減。SUM 的原始模型、權重來源與授權可見上游專案。[SUM](https://github.com/Arhosseini77/SUM) · [模型權重](https://huggingface.co/safe-models/SUM)
 
 ## Jev 仲裁與回放
 

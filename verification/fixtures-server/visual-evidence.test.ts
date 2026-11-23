@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import sharp from "sharp";
 import { captureBundleSchema, viewportSchema } from "@peek/contracts";
-import { createSaliencyEngine } from "@peek/engine-saliency";
+import { createFrameComparator, createSaliencyEngine } from "@peek/engine-saliency";
 import { coreMath } from "@peek/core-math";
 import { channels } from "../../packages/03-engine-saliency/src/raster.ts";
 
@@ -130,4 +130,21 @@ test("VISUAL-4 RMS motion heat preserves sparse localized font and ribbon edges 
   assert.ok(Math.abs(sense.motionPeak - expectedLinearMean) < 1e-10, "motionPeak must remain the exact linear peak.");
   assert.ok(sense.motion[0]! > expectedLinearMean * 2.2, `Expected RMS heat (>2.2x mean) for sparse stroke, got ${sense.motion[0]} vs mean ${expectedLinearMean}.`);
   assert.ok(sense.motion[1]! < 0.002, `Single-pixel 1-level dark flicker must stay negligible, got ${sense.motion[1]}.`);
+});
+
+test("VISUAL-5 createFrameComparator separates micro-flicker from localized updates and subtle motion", async () => {
+  const compare = createFrameComparator();
+  const base = (await frame(["black", "white", "white"], 1)).png;
+  const micro = (await sharp(Buffer.from('<svg width="360" height="240" xmlns="http://www.w3.org/2000/svg"><rect width="360" height="240" fill="white"/><rect x="90" y="30" width="180" height="36" fill="black"/><rect x="1" y="1" width="2" height="2" fill="#fbfbfb"/></svg>')).png().toBuffer()).toString("base64");
+  const local = (await frame(["black", "white", "red"], 2)).png;
+
+  const same = await compare(base, base, viewport);
+  assert.equal(same.mean, 0);
+  assert.equal(same.peak, 0);
+
+  const flicker = await compare(base, micro, viewport);
+  assert.ok(flicker.mean < 0.00025 && flicker.peak < 0.04, `Micro-flicker should stay below filter threshold, got ${JSON.stringify(flicker)}.`);
+
+  const updated = await compare(base, local, viewport);
+  assert.ok(updated.mean >= 0.00025 && updated.peak >= 0.04, `Localized region update must exceed filter threshold, got ${JSON.stringify(updated)}.`);
 });

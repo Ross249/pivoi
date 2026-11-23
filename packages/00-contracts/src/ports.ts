@@ -20,6 +20,7 @@ import {
   frameIdSchema,
   timestampMsSchema,
   type Count,
+  type NormalizedRatio,
   type TimestampMs,
   type Viewport,
 } from "./primitives.ts";
@@ -62,6 +63,11 @@ export type CaptureProgress = {
   assets: Count;
 };
 export type AuditProgress = CaptureProgress | { phase: "scoring"; frames: Count; endedBy: CaptureBundle["endedBy"] };
+export type FrameDelta = (
+  previousPng: string,
+  currentPng: string,
+  viewport: Viewport,
+) => Promise<{ mean: NormalizedRatio; peak: NormalizedRatio }>;
 export interface CapturePort {
   capture(
     options: CaptureOptions,

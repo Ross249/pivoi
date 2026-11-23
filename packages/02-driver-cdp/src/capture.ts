@@ -2,7 +2,7 @@ import { chromium, devices, type Browser, type CDPSession, type Page } from "pla
 import {
   captureBundleSchema, captureEventSchema, captureLimitMs, errorMessage, failure, success, timestampMs,
   type AuditError, type CaptureBundle, type CaptureEvent, type CaptureNotification, type CaptureOptions,
-  type CapturePort, type CaptureProgress, type Clock, type Result, type TimestampMs,
+  type CapturePort, type CaptureProgress, type Clock, type FrameDelta, type Result, type TimestampMs,
 } from "@peek/contracts";
 import { classifyRequest } from "./barriers.ts";
 import { captureWindow } from "./capture-window.ts";
@@ -35,6 +35,7 @@ async function observe(
   page: Page, session: CDPSession, mainFrame: string, options: CaptureOptions, clock: Clock, external: AbortSignal,
   notify: (notification: CaptureNotification) => void,
   progress?: (event: CaptureProgress) => void,
+  frameDelta?: FrameDelta,
 ): Promise<Result<CaptureBundle>> {
   const started = clock.now();
   const wall = timestampMs(Date.now());
@@ -66,7 +67,7 @@ async function observe(
   const frames = new Screencast(session, mainFrame, options.viewport, clock, started, wall, signal, notify, degrade, () => {
     barrier.visualChange();
     scheduleVisualPaint();
-  }, barrier);
+  }, barrier, frameDelta);
 
   function scheduleVisualPaint() {
     if (paintSignal.aborted || cancelPaintTimer || checkingPaint || !barrier.needsVisualPaint
@@ -258,7 +259,7 @@ async function observe(
   }
 }
 
-export function createCaptureDriver(clock: Clock): CapturePort {
+export function createCaptureDriver(clock: Clock, frameDelta?: FrameDelta): CapturePort {
   return {
     async capture(options, signal, notify, progress) {
       let browser: Browser | undefined;
@@ -288,7 +289,7 @@ export function createCaptureDriver(clock: Clock): CapturePort {
         const page = await context.newPage();
         const session = await context.newCDPSession(page);
         const mainFrame = await install(session, options, signal);
-        result = await observe(page, session, mainFrame, options, clock, signal, notify, progress);
+        result = await observe(page, session, mainFrame, options, clock, signal, notify, progress, frameDelta);
       } catch (error) {
         result = failure(signal.aborted ? "AUDIT_DEADLINE" : "CAPTURE_FAILED", errorMessage(error));
       } finally {
