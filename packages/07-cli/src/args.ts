@@ -30,7 +30,6 @@ export interface RunOptions {
   attentionDecay: boolean;
   open: boolean;
   plain: boolean;
-  dark: boolean;
   budgets: {
     pCLS: Score | undefined;
     TTFA: TimestampMs | undefined;
@@ -41,7 +40,7 @@ export interface RunOptions {
 
 export type Command =
   | { kind: "help" | "version" }
-  | { kind: "check"; setup: boolean; plain: boolean; dark: boolean }
+  | { kind: "check"; setup: boolean; plain: boolean }
   | { kind: "run"; options: RunOptions }
   | {
       kind: "review";
@@ -89,7 +88,6 @@ const booleans = new Set([
   "no-open",
   "bundle",
   "plain",
-  "dark",
   "setup",
 ]);
 
@@ -165,15 +163,14 @@ export function parseArguments(argv: readonly string[]): Command {
     flags.set(flag, value);
   }
   if (kind === "check") {
-    const allowed = ["setup", "plain", "dark"];
+    const allowed = ["setup", "plain"];
     if (positional.length || [...flags.keys()].some((key) => !allowed.includes(key))) {
-      throw Error("Usage: pivoi check [--setup] [--plain] [--dark]");
+      throw Error("Usage: pivoi check [--setup] [--plain]");
     }
     return {
       kind,
       setup: flags.has("setup"),
       plain: flags.has("plain"),
-      dark: flags.has("dark"),
     };
   }
   if (flags.has("setup")) {
@@ -295,7 +292,6 @@ export function parseArguments(argv: readonly string[]): Command {
       attentionDecay: flags.has("attention-decay"),
       open: flags.has("open") || (!flags.has("no-open") && process.stdout.isTTY === true),
       plain: flags.has("plain"),
-      dark: flags.has("dark"),
       budgets: {
         pCLS: optionalBudget(flags.get("max-pcls"), score),
         TTFA: optionalBudget(flags.get("max-ttfa"), timestampMs),

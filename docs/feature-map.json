@@ -6,7 +6,7 @@
     "bundle": "dist/pivoi.mjs",
     "commands": {
       "run": {
-        "usage": "pivoi <url> [--jev-mode=OFF|ON] [--device both|desktop|mobile] [--viewport 1440x900] [--throttle none|4g] [--timeout MS] [--out ./report-dir] [--no-open] [--plain] [--dark]",
+        "usage": "pivoi <url> [--jev-mode=OFF|ON] [--device both|desktop|mobile] [--viewport 1440x900] [--throttle none|4g] [--timeout MS] [--out ./report-dir] [--no-open] [--plain]",
         "alias": "pivoi run <url>",
         "targets": "Accept an HTTP(S) URL or a bare domain with an optional path. Bare domains use HTTPS. Loopback targets such as localhost:3000 and 127.0.0.1:8080 use HTTP.",
         "exitCodes": {
@@ -20,7 +20,6 @@
           "--device": "both (default), desktop or mobile. Mobile uses a touch-enabled Pixel 7 Chromium profile (412x839). A lone --viewport selects one custom desktop capture.",
           "--throttle": "none|4g",
           "--plain": "Print line-oriented progress. Automatic when stderr is redirected or the terminal is smaller than 80×24.",
-          "--dark": "Use white-on-black monochrome terminal UI theme",
           "--saliency": "sum | umsi | heuristic. When omitted, select SUM if its model and ONNX runtime are available, otherwise use the built-in heuristic.",
           "--model": "ONNX file",
           "--record": "capture and validated live Jev cassettes",
@@ -43,7 +42,7 @@
         }
       },
       "check": {
-        "usage": "pivoi check [--setup] [--plain] [--dark]",
+        "usage": "pivoi check [--setup] [--plain]",
         "purpose": "Check the runtime, sharp, playwright-core, and Chromium. Report the available saliency model and whether JEV_API_KEY is set. --setup installs missing Chromium and checks again.",
         "exitCodes": { "0": "ready", "1": "required dependency missing or setup failed" }
       },

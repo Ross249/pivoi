@@ -280,9 +280,9 @@ test("CLI-5 progressPrinter reports the fixed total limit and omits empty loadin
 
 test("CLI-6 bare domains, --jev-mode=ON/OFF, -h, and check command parse cleanly", () => {
   assert.deepEqual(parseArguments(["-h"]), { kind: "help" });
-  assert.deepEqual(parseArguments(["check"]), { kind: "check", setup: false, plain: false, dark: false });
-  assert.deepEqual(parseArguments(["check", "--setup", "--plain", "--dark"]), {
-    kind: "check", setup: true, plain: true, dark: true,
+  assert.deepEqual(parseArguments(["check"]), { kind: "check", setup: false, plain: false });
+  assert.deepEqual(parseArguments(["check", "--setup", "--plain"]), {
+    kind: "check", setup: true, plain: true,
   });
   assert.equal(normalizeTargetUrl("example.com"), "https://example.com/");
   assert.equal(normalizeTargetUrl("example.com/pricing?a=1"), "https://example.com/pricing?a=1");
@@ -297,13 +297,11 @@ test("CLI-6 bare domains, --jev-mode=ON/OFF, -h, and check command parse cleanly
     assert.equal(bare.options.mode, "offline");
     assert.equal(bare.options.saliency, "auto");
     assert.equal(bare.options.plain, false);
-    assert.equal(bare.options.dark, false);
   }
-  const jevOn = parseArguments(["example.com", "--jev-mode=ON", "--dark"]);
+  const jevOn = parseArguments(["example.com", "--jev-mode=ON"]);
   assert.equal(jevOn.kind, "run");
   if (jevOn.kind === "run") {
     assert.equal(jevOn.options.mode, "live");
-    assert.equal(jevOn.options.dark, true);
   }
   const jevOff = parseArguments(["example.com", "--jev-mode=off", "--plain"]);
   assert.equal(jevOff.kind, "run");
@@ -312,11 +310,13 @@ test("CLI-6 bare domains, --jev-mode=ON/OFF, -h, and check command parse cleanly
     assert.equal(jevOff.options.plain, true);
   }
   assert.throws(() => parseArguments(["example.com", "--jev-mode=maybe"]), /Use ON or OFF/u);
+  assert.throws(() => parseArguments(["example.com", "--dark"]), /Unknown option --dark/u);
   assert.throws(() => parseArguments(["example.com", "--setup"]), /pivoi check/u);
   assert.throws(() => parseArguments(["check", "extra"]), /Usage: pivoi check/u);
 });
 
-test("CLI-7 check command and monochrome nospeaker-style process UI render and clean up safely", async () => {
+test("CLI-7 check command and left-aligned native-styled process UI render without custom colors and clean up safely", async () => {
+  const customColorEscape = /\x1b\[(?:3\d|4\d|9\d|10\d)(?:;\d+)*m/u;
   let checkOut = "";
   const okCode = await main(["check", "--plain"], {
     version: "0.1.0",
@@ -338,19 +338,18 @@ test("CLI-7 check command and monochrome nospeaker-style process UI render and c
   });
   assert.equal(okCode, 0);
   assert.match(checkOut, /READY/u);
-  assert.match(checkOut, /runtime/u);
+  assert.match(checkOut, /^runtime \./mu);
 
   const missing = {
     ready: false,
     items: [{ label: "chromium", detail: "not installed", status: "missing" as const, required: true }],
   };
-  const light = renderCheckReport(missing, { plain: false, tty: true, dark: false });
-  const dark = renderCheckReport(missing, { plain: false, tty: true, dark: true });
-  assert.match(dark, /SETUP NEEDED/u);
-  assert.ok(dark.includes("npx @jimluo/pivoi check --setup"));
-  assert.ok(dark.includes("48;2;0;0;0m"));
-  assert.ok(light.includes("48;2;255;255;255m"));
-  assert.ok(!renderCheckReport(missing, { plain: true, tty: true, dark: true }).includes("\x1b"));
+  const styled = renderCheckReport(missing, { plain: false, tty: true });
+  assert.match(styled, /SETUP NEEDED/u);
+  assert.ok(styled.includes("npx @jimluo/pivoi check --setup"));
+  assert.equal(customColorEscape.test(styled), false, "Check report must not emit custom ANSI colors.");
+  assert.match(styled, /\n\x1b\[2mchromium \./u, "Check report rows must be left-aligned.");
+  assert.ok(!renderCheckReport(missing, { plain: true, tty: true }).includes("\x1b"));
 
   let screen = "";
   const terminal: TerminalPort = {
@@ -368,7 +367,6 @@ test("CLI-7 check command and monochrome nospeaker-style process UI render and c
     viewportLabel: "1440x900",
     primaryDevice: "desktop",
     plain: false,
-    dark: false,
     terminal,
   };
   const ui = createProcessUi(config);
@@ -388,12 +386,21 @@ test("CLI-7 check command and monochrome nospeaker-style process UI render and c
   assert.ok(screen.includes("\x1b[?1049h"), "Interactive UI must enter alternate screen.");
   assert.ok(screen.includes("\x1b[?1049l"), "Interactive UI must restore normal screen.");
   assert.ok(screen.includes("\x1b[?25h"), "Interactive UI must restore cursor visibility.");
+  assert.ok(screen.includes("\x1b[1;1H"), "Interactive UI must be anchored top-left at row 1, col 1.");
   assert.ok(screen.includes("chromium browser"));
   assert.ok(screen.includes("01/04"));
   assert.ok(screen.includes("JEV OFF"), "Interactive UI must display JEV OFF badge.");
+  assert.equal(screen.includes("Pivoi · visual attention audit"), false, "Interactive UI must omit decorative header copy.");
+  assert.equal(screen.includes("cold-start capture"), false, "Interactive UI must omit subtitle copy.");
+  assert.equal(screen.includes("###"), false, "Interactive UI must omit wave animation.");
+  assert.equal(customColorEscape.test(screen), false, "Interactive UI must not emit custom ANSI colors.");
+
   const signoff = ui.signOff("https://example.com/", "offline", "/tmp/out/report.html", [{ device: "desktop", ok: true, text: "TTFA 100 ms" }]);
   assert.match(signoff, /no-jev/u);
+  assert.equal(signoff.includes("cold-start audit"), false);
   assert.match(signoff, /report\.html/u);
+  assert.match(signoff, /\n\x1b\[2mtarget\x1b\[0m/u, "Sign-off must be left-aligned.");
+  assert.equal(customColorEscape.test(signoff), false, "Sign-off must not emit custom ANSI colors.");
 
   const plainUi = createProcessUi({
     url: "https://example.com/",
@@ -402,12 +409,7 @@ test("CLI-7 check command and monochrome nospeaker-style process UI render and c
     viewportLabel: "1440x900",
     primaryDevice: "desktop",
     plain: true,
-    dark: true,
     terminal,
   });
   assert.equal(plainUi.interactive, false);
-  const colors = Array.from(screen.matchAll(/(?:38|48);2;(\d+);(\d+);(\d+)m/gu));
-  assert.ok(colors.length > 0);
-  assert.ok(colors.every(([, r, g, b]) => r === g && g === b));
-
 });

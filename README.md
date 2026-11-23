@@ -58,7 +58,6 @@ pivoi --help                              Show help
 | `--out <dir>` | Report output directory |
 | `--no-open` | Do not open `report.html` automatically |
 | `--plain` | Plain text progress output (no interactive terminal UI) |
-| `--dark` | White-on-black terminal UI theme |
 | `-h, --help` | Show help |
 | `-v, --version` | Show version |
 

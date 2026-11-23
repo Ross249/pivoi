@@ -39,7 +39,6 @@ Options
   --out <dir>            Output folder (default: ./artifacts/audit/<run>)
   --no-open              Do not open report.html automatically
   --plain                Plain text progress output
-  --dark                 White-on-black terminal UI
   -h, --help             Show this help
   -v, --version          Show version
 
@@ -78,7 +77,6 @@ export async function main(argv: readonly string[], env: Environment): Promise<E
       env.stdout(
         renderCheckReport(report, {
           plain: command.plain,
-          dark: command.dark,
           tty: supportsProcessUi(env.terminal),
         }),
       );
@@ -112,7 +110,6 @@ export async function main(argv: readonly string[], env: Environment): Promise<E
       replaying: options.mode === "replay" && !options.recapture,
       viewportLabel: `${options.capture.viewport.width}x${options.capture.viewport.height}`,
       plain: options.plain,
-      dark: options.dark,
       terminal: env.terminal,
     });
 

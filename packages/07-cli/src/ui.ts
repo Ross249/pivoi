@@ -42,6 +42,7 @@ export interface ProcessUi {
 
 const canvasWidth = 80;
 const canvasHeight = 24;
+const contentWidth = 66;
 const logo = [
   "    ____   ____ _    __ ____   ____",
   "   / __ \\ /  _/| |  / // __ \\ /  _/",
@@ -50,37 +51,22 @@ const logo = [
   "/_/    /___/   |___/ \\____//___/   ",
 ];
 const logoWidth = Math.max(...logo.map((line) => line.length));
-const spinnerChars = ["|", "/", "-", "\\"];
-const waveChars = [" ", ".", ":", "-", "=", "+", "*", "#"];
 
-type Tone = "paper" | "faint" | "rule" | "dim" | "mid" | "body" | "ink";
-
-interface Palette {
-  paper: string;
-  tones: Record<Tone, string>;
-}
+type Style = "normal" | "bold" | "dim" | "invert";
 
 interface Cell {
   ch: string;
-  fg: Tone;
-  bg: Tone;
-  bold: boolean;
+  style: Style;
 }
 
-function createPalette(dark: boolean): Palette {
-  const ramp = (weight: number) => {
-    const gray = Math.round(255 * (dark ? weight : 1 - weight));
-    return `${gray};${gray};${gray}`;
-  };
-  return {
-    paper: ramp(0),
-    tones: {
-      paper: ramp(0), faint: ramp(0.3), rule: ramp(0.45), dim: ramp(0.59),
-      mid: ramp(0.68), body: ramp(0.84), ink: ramp(1),
-    },
-  };
-}
+const styleCodes: Record<Style, string> = {
+  normal: "\x1b[0m",
+  bold: "\x1b[0;1m",
+  dim: "\x1b[0;2m",
+  invert: "\x1b[0;7;1m",
+};
 
+/** Return true when the terminal supports the 80x24 interactive process view. */
 export function supportsProcessUi(terminal?: TerminalPort): boolean {
   return terminal?.isTTY === true && terminal.columns() >= canvasWidth && terminal.rows() >= canvasHeight;
 }
@@ -124,9 +110,7 @@ class Canvas {
   clear(): void {
     this.cells = Array.from({ length: canvasWidth * canvasHeight }, () => ({
       ch: " ",
-      fg: "body",
-      bg: "paper",
-      bold: false,
+      style: "normal",
     }));
   }
 
@@ -134,41 +118,37 @@ class Canvas {
     this.shown = undefined;
   }
 
-  put(x: number, y: number, ch: string, fg: Tone, bg: Tone = "paper", bold = false): void {
+  put(x: number, y: number, ch: string, style: Style = "normal"): void {
     if (x < 0 || y < 0 || x >= canvasWidth || y >= canvasHeight) return;
-    this.cells[y * canvasWidth + x] = { ch, fg, bg, bold };
+    this.cells[y * canvasWidth + x] = { ch, style };
   }
 
-  text(x: number, y: number, value: string, fg: Tone, bg: Tone = "paper", bold = false): void {
+  text(x: number, y: number, value: string, style: Style = "normal"): void {
     let cursor = x;
     for (const ch of value) {
-      this.put(cursor, y, ch, fg, bg, bold);
+      this.put(cursor, y, ch, style);
       cursor++;
     }
   }
 
-  centered(y: number, value: string, fg: Tone, bold = false): void {
-    this.text(Math.floor((canvasWidth - value.length) / 2), y, value, fg, "paper", bold);
-  }
-
-  diff(palette: Palette, originX: number, originY: number): string {
+  diff(): string {
     let out = "";
-    let pen: Cell | undefined;
+    let pen: Style | undefined;
     let writeAt = -1;
     for (let i = 0; i < this.cells.length; i++) {
       const cell = this.cells[i]!;
       const prev = this.shown?.[i];
-      if (prev && prev.ch === cell.ch && prev.fg === cell.fg && prev.bg === cell.bg && prev.bold === cell.bold) {
+      if (prev && prev.ch === cell.ch && prev.style === cell.style) {
         continue;
       }
-      const row = originY + Math.floor(i / canvasWidth) + 1;
-      const col = originX + (i % canvasWidth) + 1;
+      const row = Math.floor(i / canvasWidth) + 1;
+      const col = (i % canvasWidth) + 1;
       if (writeAt !== i) out += `\x1b[${row};${col}H`;
-      if (!pen || pen.bold !== cell.bold) out += cell.bold ? "\x1b[1m" : "\x1b[22m";
-      if (!pen || pen.fg !== cell.fg) out += `\x1b[38;2;${palette.tones[cell.fg]}m`;
-      if (!pen || pen.bg !== cell.bg) out += `\x1b[48;2;${palette.tones[cell.bg]}m`;
+      if (pen !== cell.style) {
+        out += styleCodes[cell.style];
+        pen = cell.style;
+      }
       out += cell.ch;
-      pen = cell;
       writeAt = i % canvasWidth === canvasWidth - 1 ? -1 : i + 1;
     }
     this.shown = this.cells.map((cell) => ({ ...cell }));
@@ -176,34 +156,14 @@ class Canvas {
   }
 }
 
-function fillScreen(palette: Palette, cols: number, rows: number): string {
-  const blank = " ".repeat(Math.max(canvasWidth, cols));
-  let out = `\x1b[0m\x1b[48;2;${palette.paper}m\x1b[2J`;
-  for (let y = 0; y < Math.max(canvasHeight, rows); y++) {
-    out += `\x1b[${y + 1};1H${blank}`;
-  }
-  return out;
-}
-
 function drawLockup(canvas: Canvas, tag: string): void {
-  const headerText = "Pivoi · visual attention audit";
-  const ruleWidth = 66;
-  const side = Math.floor((ruleWidth - headerText.length - 4) / 2);
-  const header = `${"─".repeat(side)}  ${headerText}  ${"─".repeat(ruleWidth - headerText.length - 4 - side)}`;
-  const headerX = Math.floor((canvasWidth - header.length) / 2);
-  canvas.text(headerX, 0, header, "dim");
-  canvas.text(headerX + side + 2, 0, headerText, "body", "paper", true);
-
-  const logoX = Math.floor((canvasWidth - logoWidth) / 2);
   for (const [index, line] of logo.entries()) {
-    canvas.text(logoX, 2 + index, line, "ink", "paper", true);
+    canvas.text(0, index, line, "bold");
   }
-  const subRow = 8;
-  const subX = Math.floor((canvasWidth - ruleWidth) / 2);
-  canvas.text(subX, subRow, "─".repeat(ruleWidth), "rule");
-  canvas.text(subX + 2, subRow, "  cold-start capture  ", "mid");
-  const rightTag = `  ${tag}  `;
-  canvas.text(subX + ruleWidth - rightTag.length - 2, subRow, rightTag, "ink", "paper", true);
+
+  const subRule = "─".repeat(Math.max(4, contentWidth - tag.length - 2));
+  canvas.text(0, 6, subRule, "dim");
+  canvas.text(contentWidth - tag.length, 6, tag, "bold");
 }
 
 interface StepView {
@@ -214,7 +174,7 @@ interface StepView {
   ratio: number;
 }
 
-/** Create the monochrome nospeaker-inspired process UI with automatic plain fallback. */
+/** Create the left-aligned process UI using native terminal styling with automatic plain fallback. */
 export function createProcessUi(config: {
   url: string;
   mode: ArbiterMode;
@@ -223,20 +183,27 @@ export function createProcessUi(config: {
   replaying?: boolean;
   viewportLabel: string;
   plain: boolean;
-  dark: boolean;
   terminal?: TerminalPort | undefined;
 }): ProcessUi {
   const terminal = config.terminal;
   let canRender = !config.plain && supportsProcessUi(terminal);
-  const palette = createPalette(config.dark);
   const canvas = new Canvas();
   const browser: StepView = {
-    key: "browser", label: config.replaying ? "capture cassette" : "chromium browser",
-    state: "pending", detail: "pending", ratio: 0,
+    key: "browser",
+    label: config.replaying ? "capture cassette" : "chromium browser",
+    state: "pending",
+    detail: "pending",
+    ratio: 0,
   };
   const steps: StepView[] = [
     browser,
-    { key: config.primaryDevice, label: `${config.primaryDevice} ${config.viewportLabel}`, state: "pending", detail: "pending", ratio: 0 },
+    {
+      key: config.primaryDevice,
+      label: `${config.primaryDevice} ${config.viewportLabel}`,
+      state: "pending",
+      detail: "pending",
+      ratio: 0,
+    },
     ...(config.bothDevices
       ? [{ key: "mobile", label: "mobile 412x839", state: "pending" as const, detail: "pending", ratio: 0 }]
       : []),
@@ -247,7 +214,6 @@ export function createProcessUi(config: {
   let activeDevice = config.primaryDevice;
   let activeTimer = "0.0s";
   let activeStepNumber = 1;
-  let tick = 0;
   let active = false;
   let lastCols = 0;
   let lastRows = 0;
@@ -268,7 +234,7 @@ export function createProcessUi(config: {
     }
     let prefix = "";
     if (cols !== lastCols || rows !== lastRows) {
-      prefix = fillScreen(palette, cols, rows);
+      prefix = "\x1b[0m\x1b[2J";
       lastCols = cols;
       lastRows = rows;
       canvas.resetDiff();
@@ -276,55 +242,37 @@ export function createProcessUi(config: {
     canvas.clear();
     drawLockup(canvas, modeTag(config.mode));
 
-    const left = 7;
     const cmdFlag = config.mode === "live" ? "ON" : config.mode === "replay" ? "replay" : "OFF";
-    canvas.text(left, 10, "$", "mid");
-    canvas.text(left + 2, 10, truncate(`pivoi ${config.url} --jev-mode=${cmdFlag}`, 62), "ink", "paper", true);
+    canvas.text(0, 8, "$", "dim");
+    canvas.text(2, 8, truncate(`pivoi ${config.url} --jev-mode=${cmdFlag}`, contentWidth - 2), "bold");
 
     for (const [index, step] of steps.entries()) {
-      const y = 12 + index;
-      const rowWidth = 64;
+      const y = 10 + index;
       if (step.state === "active") {
-        const spin = spinnerChars[tick % spinnerChars.length] ?? "|";
         const bar = asciiBar(step.ratio, 20);
         const prefixText = `${truncate(step.label, 18).padEnd(18)} ${bar} `;
-        const rightText = `${truncate(step.detail, rowWidth - prefixText.length - 2)} ${spin}`;
-        canvas.text(left + 2, y, prefixText, "body");
-        canvas.text(left + 2 + prefixText.length, y, rightText, "ink", "paper", true);
+        const rightText = truncate(step.detail, contentWidth - prefixText.length);
+        canvas.text(0, y, prefixText, "normal");
+        canvas.text(prefixText.length, y, rightText, "bold");
       } else {
         const value = truncate(step.detail, 30);
-        const line = dots(step.label, value, rowWidth);
-        canvas.text(left + 2, y, line, step.state === "pending" ? "dim" : "mid");
-        canvas.text(
-          left + 2 + line.length,
-          y,
-          value,
-          step.state === "pending" ? "dim" : "ink",
-          "paper",
-          step.state !== "pending",
-        );
+        const line = dots(step.label, value, contentWidth);
+        canvas.text(0, y, line, "dim");
+        canvas.text(line.length, y, value, step.state === "pending" ? "dim" : "bold");
       }
     }
 
-    const waveY = 18;
-    for (let x = 0; x < 66; x++) {
-      const phase = (Math.sin(x * 0.28 - tick * 0.45) + 1) * 0.5;
-      const glyph = waveChars[Math.min(waveChars.length - 1, Math.floor(phase * waveChars.length))] ?? ".";
-      canvas.put(left + x, waveY, glyph === " " ? "·" : glyph, glyph === " " ? "faint" : "dim");
-    }
-
+    const statusY = 11 + steps.length;
     const badge = ` ${String(activeStepNumber).padStart(2, "0")}/${String(steps.length).padStart(2, "0")} `;
-    canvas.text(2, 21, badge, "paper", "ink", true);
-    canvas.text(2 + badge.length + 1, 21, ` ${activeStage} `, "paper", "ink", true);
-    canvas.text(24, 21, activeDevice.padEnd(9), "dim");
-    canvas.text(35, 21, truncate(activeTimer, 20), "body");
+    canvas.text(0, statusY, badge, "invert");
+    canvas.text(badge.length + 1, statusY, ` ${activeStage} `, "invert");
+    canvas.text(21, statusY, activeDevice.padEnd(8), "dim");
+    canvas.text(30, statusY, truncate(activeTimer, 22), "normal");
     const chip = modeBadge(config.mode);
-    canvas.text(canvasWidth - 2 - chip.length, 21, chip, "paper", "ink", true);
-    canvas.centered(22, "ctrl-c abort  ·  --plain raw logs  ·  --dark invert", "faint");
+    canvas.text(contentWidth - chip.length, statusY, chip, "invert");
+    canvas.text(0, statusY + 2, "ctrl-c abort  ·  --plain raw logs", "dim");
 
-    const originX = Math.max(0, Math.floor((cols - canvasWidth) / 2));
-    const originY = Math.max(0, Math.floor((rows - canvasHeight) / 2));
-    const frame = prefix + canvas.diff(palette, originX, originY);
+    const frame = prefix + canvas.diff();
     if (frame) terminal.write(frame);
   }
 
@@ -339,15 +287,16 @@ export function createProcessUi(config: {
   }
 
   return {
-    get interactive() { return canRender; },
+    get interactive() {
+      return canRender;
+    },
     start() {
       if (!canRender || !terminal || active) return;
       active = true;
       terminal.write("\x1b[?1049h\x1b[?25l");
       stopSignal = terminal.onInterrupt(restore);
       renderFrame();
-      stopTimer = terminal.interval(120 as TimestampMs, () => {
-        tick++;
+      stopTimer = terminal.interval(250 as TimestampMs, () => {
         renderFrame();
       });
     },
@@ -423,27 +372,25 @@ export function createProcessUi(config: {
       const reset = "\x1b[0m";
       const tag = modeTag(mode);
       const lines: string[] = [""];
-      for (const line of logo) lines.push(`  ${bold}${line}${reset}`);
-      lines.push(`  ${dim}${" ".repeat(Math.max(0, logoWidth - tag.length))}${tag}${reset}`);
+      for (const line of logo) lines.push(`${bold}${line}${reset}`);
+      lines.push(`${dim}${tag}${reset}`);
       lines.push("");
-      lines.push(`  ${dim}target${reset}   ${bold}${targetUrl}${reset}`);
+      lines.push(`${dim}target${reset}   ${bold}${targetUrl}${reset}`);
       for (const row of rows) {
-        lines.push(`  ${dim}${row.device.padEnd(8)}${reset} ${row.ok ? bold : dim}${row.text}${reset}`);
+        lines.push(`${dim}${row.device.padEnd(8)}${reset} ${row.ok ? bold : dim}${row.text}${reset}`);
       }
-      lines.push(`  ${dim}saved${reset}    ${savedPath}`);
+      lines.push(`${dim}saved${reset}    ${savedPath}`);
       lines.push("");
       return `${lines.join("\n")}\n`;
     },
   };
 }
 
-/** Render the monochrome nospeaker-inspired dependency checklist for pivoi check. */
-export function renderCheckReport(report: CheckReport, options: { plain: boolean; tty: boolean; dark: boolean }): string {
+/** Render the left-aligned dependency checklist for pivoi check without custom terminal colors. */
+export function renderCheckReport(report: CheckReport, options: { plain: boolean; tty: boolean }): string {
   const styled = options.tty && !options.plain;
   const bold = styled ? "\x1b[1m" : "";
   const dim = styled ? "\x1b[2m" : "";
-  const palette = createPalette(options.dark);
-  const base = styled ? `\x1b[38;2;${palette.tones.ink};48;2;${palette.paper}m` : "";
   const invert = styled ? "\x1b[7;1m" : "[";
   const invertEnd = styled ? "\x1b[0m" : "]";
   const reset = styled ? "\x1b[0m" : "";
@@ -451,8 +398,8 @@ export function renderCheckReport(report: CheckReport, options: { plain: boolean
 
   if (styled) {
     lines.push("");
-    for (const line of logo) lines.push(`  ${bold}${line}${reset}`);
-    lines.push(`  ${dim}${"─".repeat(logoWidth - 9)}  check  ─${reset}`);
+    for (const line of logo) lines.push(`${bold}${line}${reset}`);
+    lines.push(`${dim}check ${"─".repeat(Math.max(4, logoWidth - 6))}${reset}`);
     lines.push("");
   } else {
     lines.push("Pivoi · environment check");
@@ -463,19 +410,19 @@ export function renderCheckReport(report: CheckReport, options: { plain: boolean
     const right = `${item.detail} · ${statusText}`;
     const leader = dots(item.label, right, 60);
     const tone = item.status === "missing" ? bold : item.status === "optional" ? dim : "";
-    lines.push(`  ${dim}${leader}${reset}${tone}${right}${reset}`);
+    lines.push(`${dim}${leader}${reset}${tone}${right}${reset}`);
     if (item.hint) {
-      lines.push(`    ${dim}→ ${item.hint}${reset}`);
+      lines.push(`  ${dim}→ ${item.hint}${reset}`);
     }
   }
 
   lines.push("");
   if (report.ready) {
-    lines.push(`  ${invert} READY ${invertEnd}  ${dim}run:${reset} ${bold}npx @jimluo/pivoi example.com${reset}`);
+    lines.push(`${invert} READY ${invertEnd}  ${dim}run:${reset} ${bold}npx @jimluo/pivoi example.com${reset}`);
   } else {
     const hint = report.setupHint ?? "npx @jimluo/pivoi check --setup";
-    lines.push(`  ${invert} SETUP NEEDED ${invertEnd}  ${dim}run:${reset} ${bold}${hint}${reset}`);
+    lines.push(`${invert} SETUP NEEDED ${invertEnd}  ${dim}run:${reset} ${bold}${hint}${reset}`);
   }
   lines.push("");
-  return `${lines.map(line => styled ? `${base}${line.replaceAll(reset, reset + base)}${reset}` : line).join("\n")}\n`;
+  return `${lines.join("\n")}\n`;
 }

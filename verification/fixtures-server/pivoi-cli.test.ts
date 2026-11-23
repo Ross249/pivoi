@@ -84,7 +84,7 @@ test("CLI-10 shrinking a running audit below 80x24 restores the terminal and swi
   let cols = 80, screen = "";
   let tick = () => {};
   const ui = createProcessUi({
-    url: "https://example.com/", mode: "offline", plain: false, dark: false,
+    url: "https://example.com/", mode: "offline", plain: false,
     bothDevices: true, primaryDevice: "desktop", viewportLabel: "1440x900",
     terminal: {
       isTTY: true, columns: () => count(cols), rows: () => count(24),
