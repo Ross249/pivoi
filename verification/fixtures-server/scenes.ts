@@ -120,4 +120,12 @@ export const fixtures: Readonly<Record<string, () => string>> = {
     `const fresh=!localStorage.getItem("visited");localStorage.setItem("visited","yes");
      const mobile=navigator.maxTouchPoints>0 && /Mobile/.test(navigator.userAgent) && matchMedia("(pointer: coarse)").matches;
      document.querySelector("h1").textContent=(fresh?"Cold ":"Warm ")+(mobile?"touch HUD":"desktop HUD");`),
+  "15-always-animating": () => document(`<main><header><h1>Motion never stops</h1><div id="orbit"></div></header></main>`,
+    `#orbit{width:160px;height:100px;background:#ba184f;border-radius:24px;will-change:transform;
+       animation:orbit .7s linear infinite alternate}
+     @keyframes orbit{to{transform:translateX(280px)}}`),
+  "16-stalled-image": () => document(`<main><header><h1 id="stalled-image-hero">Ready without the image</h1>
+    <img width="100" height="100" alt="" src="/asset/stalled.png"></header></main>`),
+  "17-delayed-stylesheet": () => document(`<main><header><h1 id="slow-hero">Worth waiting for</h1></header></main>`)
+    .replace("</head>", '<link rel="stylesheet" href="/asset/delayed.css"></head>'),
 };

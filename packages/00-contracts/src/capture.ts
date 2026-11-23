@@ -2,7 +2,7 @@ import * as z from "zod";
 import { auditErrorSchema } from "./errors.ts";
 import {
   cssSelectorSchema, frameIdSchema, pixelSizeSchema, rectSchema, scoreSchema, timestampMs, timestampMsSchema,
-  urlSchema, viewportSchema,
+  urlSchema, viewportSchema, type TimestampMs,
 } from "./primitives.ts";
 
 export const maxDomSkewMs = 50;
@@ -13,19 +13,29 @@ export const captureEndSchema = z.enum(["QUIET", "READY_WINDOW", "HARD_TIMEOUT"]
 export const framePhaseSchema = z.enum(["loading", "ready"]);
 export const deviceSchema = z.enum(["desktop", "mobile"]);
 export const throttleSchema = z.enum(["none", "4g"]);
+const loadLimitSchema = timestampMsSchema.refine(value => value >= 500 && value <= 120_000, "Capture limit must be 500–120000 ms");
+
+export const defaultMaxWaitForLoadMs = timestampMs(60_000);
+
+export function captureLimitMs(options: { timeoutMs?: TimestampMs | undefined; maxWaitForLoadMs?: TimestampMs | undefined }) {
+  return options.timeoutMs ?? options.maxWaitForLoadMs ?? defaultMaxWaitForLoadMs;
+}
+
 export const captureOptionsSchema = z.strictObject({
   url: urlSchema,
   viewport: viewportSchema,
   device: deviceSchema.optional(),
   throttle: throttleSchema,
   quietMs: timestampMsSchema.refine(value => value >= 100 && value <= 5000),
-  timeoutMs: timestampMsSchema.refine(value => value >= 500 && value <= 120_000, "Timeout must be 500–120000 ms"),
-  adaptiveTimeout: z.boolean().optional(),
+  timeoutMs: loadLimitSchema.optional(),
+  maxWaitForLoadMs: loadLimitSchema.optional(),
+  maxWaitForFcpMs: timestampMsSchema.refine(value => value >= 100 && value <= 120_000, "FCP limit must be 100–120000 ms").optional(),
   wait: z.strictObject({ state: z.enum(["hidden", "visible"]), selector: cssSelectorSchema }).optional(),
-}).refine(value => value.timeoutMs >= value.quietMs, "Timeout must cover the quiet window");
+}).refine(value => captureLimitMs(value) >= value.quietMs, "Capture limit must cover the quiet window");
 
-export function captureLimitMs(options: CaptureOptions) {
-  return options.adaptiveTimeout ? timestampMs(Math.max(60_000, options.timeoutMs)) : options.timeoutMs;
+export function captureFcpLimitMs(options: CaptureOptions) {
+  const defaultMs = options.throttle === "4g" && options.timeoutMs === undefined ? 20_000 : 15_000;
+  return timestampMs(Math.min(options.maxWaitForFcpMs ?? defaultMs, captureLimitMs(options)));
 }
 
 export const nodeRoleSchema = z.enum(["heading", "button", "link", "text", "image", "banner", "section", "skeleton", "other"]);

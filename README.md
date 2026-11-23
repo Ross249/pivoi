@@ -45,11 +45,21 @@ bun peek.mjs self-verify --suite fast
 
 `--max-ttfa` 的單位為毫秒。`--max-pcls`、`--max-hijacks`、`--max-churn` 可獨立使用。`peek --help` 列出所有參數。
 
-一般頁面仍按 quiet window 收尾，預設上限 8 秒（4G 為 12 秒）。若可見的 loading／preloader／splash 或帶有 `aria-busy="true"`、`role="progressbar"` 的元素覆蓋至少 90% 的視窗寬高，或同源 Fetch／XHR 正在下載場景資產，採集會等到遮罩消失、資產請求結束，再觀察 3 秒。動畫和一般背景請求不會重設這段視窗；必要時自動延長，上限是從冷啟動算起的 60 秒。
+peek 等到首次內容繪製（FCP）、主文件 `load`、網路與 CPU 靜默，且沒有全螢幕載入遮罩，才鎖定 `readyAtMs`。網路靜默允許一至兩條背景連線，但仍會等待 `.wasm`、`.glb`、`.data` 等大型場景下載（含 CDN）；CPU 靜默期間不能有超過 50 ms 的主執行緒任務。兩者預設各需 1150 ms，可用 `--quiet-window MS` 修改。`load` 後若沒有原生 FCP，已繪出的非白畫面也可作為證據。若圖片等資源卡住 `load`，`DOMContentLoaded`、FCP 和其餘條件已連續通過 3 秒即可放行；仍在下載的文件、樣式、腳本或字型不適用此兜底。
 
-`--wait-hidden '.loading-screen'` 要求至少看見一次匹配元素，再等到所有匹配都隱藏或移除；`--wait-for '#hud'` 則等到任一匹配可見。手動條件優先於自動就緒判斷。`--timeout 20000` 之類的明確上限（500–120000 ms）也適用於最後的 3 秒。`readyAtMs` 是觀察到就緒的冷啟動時間；報告以 `READY_WINDOW`、`QUIET` 或 `HARD_TIMEOUT` 區分收尾原因。
+已靜止的普通頁面直接以 `QUIET` 收尾。仍在播放動畫，或曾等待載入遮罩、場景資產或手動選擇器的頁面，最多再觀察 3 秒：靜止滿 `--quiet-window` 時以 `QUIET` 提前結束，持續變動則以 `READY_WINDOW` 結束。像素動畫不會重設前面的瀏覽器靜默條件；就緒後的懶載入也不會重開等待。
 
-進入 ready 後，15 個幀位中只留最多 4 張 loading 里程碑（空白、接近首繪、中段、轉場前），其餘留給場景與 HUD。時間戳保留原始等待時間；沒有畫面變化時不補造幀。兩個階段可在 HTML、filmstrip 與 `frames[].phase` 中辨識。
+`--wait-hidden '.loading-screen'` 要求至少看見一次匹配元素，再等到所有匹配都隱藏或移除；`--wait-for '#hud'` 則等到任一匹配可見。手動條件取代自動遮罩判定，不會略過其他就緒條件。
+
+| 參數 | 預設與作用 |
+| --- | --- |
+| `--max-wait-for-fcp MS` | 15000 ms；4G 且未傳 `--timeout` 時為 20000 ms。可設 100–120000 ms，總是受總上限截斷。 |
+| `--max-wait-for-load MS` | 60000 ms；可設 500–120000 ms，含最後的觀察尾窗。 |
+| `--timeout MS` | 500–120000 ms；明確指定時優先於 `--max-wait-for-load`。 |
+
+任一上限先到且尚未完成時，以 `HARD_TIMEOUT` 收尾。例：`peek run https://example.org/ --max-wait-for-load 45000 --max-wait-for-fcp 12000`。
+
+進入 ready 後，15 個幀位中只留最多 4 張就緒前的里程碑（空白、接近首繪、中段、轉場前），其餘留給場景與 HUD。時間戳保留實際觀察時間；安靜收尾不因就緒時間而補出重複的畫面。在有尾窗的採集中，可於 HTML、filmstrip 與 `frames[].phase` 辨識階段。
 
 CLI 在 stderr 顯示目前等待原因、場景下載數、經過秒數／上限、ready 觀察視窗與評分幀數；長時間等待時每 4 秒更新一次。
 
@@ -80,11 +90,11 @@ bun peek.mjs run https://example.org/ --jev-mode live --record --cassettes ./rec
 bun peek.mjs run https://example.org/ --jev-mode replay --cassettes ./recordings
 ```
 
-`--record` 也會把截圖、對齊的 DOM 和採集事件保存在錄製目錄的 `captures/`（未指定 `--cassettes` 時用 `artifacts/cassettes/`）。同一採集設定保留最近一次採集；想保留獨立跑次請分開目錄。這些是本機證據，不應公開含敏感內容的錄製目錄。`replay` 預設不開 Chromium，也不呼叫 Jev；以相同 URL、viewport、throttle、quiet window、timeout 與顯著性模型重播。若找不到採集或相同狀態／schema／模型 ID 的 Jev 錄製（例如 live 曾降級），會以退出碼 1 失敗，不會改連網路。
+`--record` 也會把截圖、對齊的 DOM 和採集事件保存在錄製目錄的 `captures/`（未指定 `--cassettes` 時用 `artifacts/cassettes/`）。同一採集設定保留最近一次採集；想保留獨立跑次請分開目錄。這些是本機證據，不應公開含敏感內容的錄製目錄。`replay` 預設不開 Chromium，也不呼叫 Jev；以相同 URL、viewport、throttle、quiet window、期限、等待選擇器與顯著性模型重播。若找不到採集或相同狀態／schema／模型 ID 的 Jev 錄製（例如 live 曾降級），會以退出碼 1 失敗，不會改連網路。
 
 若只有 Jev 錄製檔，可用 `--jev-mode replay --recapture` 重新連網站採集，但仍不呼叫 Jev。頁面或載入序列改變可能造成 Jev cassette miss。
 
-回放也須使用相同的自動／固定 deadline 及等待選擇器。回放舊版錄製時，請明確傳入當時的 `--timeout`（通常是 `8000` 或 `12000`）及 `--viewport`。
+回放舊版錄製時，不要加入新的 `--max-wait-for-*` 參數；若當時有明確的 `--timeout`、`--viewport` 或等待選擇器，請沿用原值。
 
 ## 指標與報告
 

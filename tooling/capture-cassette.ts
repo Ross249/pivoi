@@ -1,13 +1,17 @@
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { captureBundleSchema, errorMessage, failure, success, type CaptureOptions, type CapturePort } from "@peek/contracts";
+import {
+  captureBundleSchema, captureFcpLimitMs, captureLimitMs, errorMessage, failure, success, type CaptureOptions, type CapturePort,
+} from "@peek/contracts";
 
-function location(directory: string, options: CaptureOptions) {
+function location(directory: string, options: CaptureOptions, legacy = false) {
+  const limits = legacy
+    ? [options.timeoutMs ?? (options.throttle === "4g" ? 12000 : 8000), ...(options.timeoutMs === undefined ? ["adaptive-60s"] : [])]
+    : [captureLimitMs(options), captureFcpLimitMs(options)];
   const key = createHash("sha256").update(JSON.stringify([
-    "peek-capture/1", new URL(options.url).href, options.viewport.width, options.viewport.height,
-    options.throttle, options.quietMs, options.timeoutMs,
-    ...(options.adaptiveTimeout ? ["adaptive-60s"] : []),
+    legacy ? "peek-capture/1" : "peek-capture/2", new URL(options.url).href, options.viewport.width, options.viewport.height,
+    options.throttle, options.quietMs, ...limits,
     ...(options.wait ? [options.wait.state, options.wait.selector] : []),
     ...(options.device === "mobile" ? ["pixel-7"] : []),
   ])).digest("hex");
@@ -43,9 +47,15 @@ export function recordCapture(directory: string, driver: CapturePort): CapturePo
 export function replayCapture(directory: string): CapturePort {
   return {
     async capture(options, signal, notify) {
-      const { key, path } = location(directory, options);
+      let { key, path } = location(directory, options);
+      const missing = (error: unknown) => error instanceof Error && "code" in error && error.code === "ENOENT";
       try {
-        const record: unknown = JSON.parse(await readFile(path, { encoding: "utf8", signal }));
+        const source = await readFile(path, { encoding: "utf8", signal }).catch(error => {
+          if (!missing(error) || options.maxWaitForLoadMs !== undefined || options.maxWaitForFcpMs !== undefined) throw error;
+          ({ key, path } = location(directory, options, true));
+          return readFile(path, { encoding: "utf8", signal });
+        });
+        const record: unknown = JSON.parse(source);
         if (!record || typeof record !== "object" || !("key" in record) || record.key !== key || !("bundle" in record)) {
           return failure("CAPTURE_CASSETTE_INVALID", `Capture ${key} does not match the requested profile.`);
         }
@@ -60,7 +70,7 @@ export function replayCapture(directory: string): CapturePort {
         return success(parsed.data);
       } catch (error) {
         if (signal.aborted) return failure("AUDIT_DEADLINE", "Capture replay was cancelled.");
-        if (error instanceof Error && "code" in error && error.code === "ENOENT") {
+        if (missing(error)) {
           return failure("CAPTURE_CASSETTE_MISS", `No capture for ${key}. Record the same URL and capture options with --jev-mode live --record.`);
         }
         return failure("CAPTURE_CASSETTE_INVALID", `Could not read capture ${key}. ${errorMessage(error).slice(0, 200)}`);

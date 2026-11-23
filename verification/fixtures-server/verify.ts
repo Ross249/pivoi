@@ -29,6 +29,7 @@ const checks: Record<string, (report: AuditReport, directory: string) => void | 
     assert.equal(metrics.hijackCount, 0);
     assert.ok(metrics.churn <= 1.15);
     assert.ok(metrics.TTFA !== null && metrics.TTFA <= 400, `TTFA = ${metrics.TTFA}`);
+    assert.equal(report.captureEnd, "QUIET");
     assert.ok(["#hero-cta", "#hero-title"].includes(report.frames.at(-1)?.focus?.selector ?? ""), "Expected a grounded hero focus.");
   },
   "02-focal-cls-hijack"(report) {
@@ -63,7 +64,9 @@ const checks: Record<string, (report: AuditReport, directory: string) => void | 
     assert.ok(report.metrics.focalDeadGazeMs >= 750, `Hydration window = ${report.metrics.focalDeadGazeMs}`);
     assert.equal(report.metrics.focalDeadGazeSelector, "#buy-now");
     assert.ok(report.captureEvents.some(event => event.kind === "HYDRATED" && event.evidence === "listener" && event.selector === "#buy-now"));
-    assert.ok(report.captureEvents.some(event => event.kind === "LONG_TASK" && event.durationMs >= 850));
+    const task = report.captureEvents.find(event => event.kind === "LONG_TASK" && event.durationMs >= 850);
+    assert.ok(task?.kind === "LONG_TASK");
+    assert.ok(report.readyAtMs !== undefined && report.readyAtMs >= task.timestampMs + task.durationMs + 1130);
   },
   "09-rapid-first-paint"(report) {
     assert.ok(report.frames.length >= 2);
@@ -104,10 +107,10 @@ const checks: Record<string, (report: AuditReport, directory: string) => void | 
     assert.ok(report.ttiMs >= report.readyAtMs + 2990 && report.ttiMs < report.readyAtMs + 3400);
     assert.ok(report.frames.filter(frame => frame.phase === "loading").length <= 4);
     assert.ok(report.frames.filter(frame => frame.phase === "ready").length >= 10);
-    const lastLoading = report.frames.filter(frame => frame.phase === "loading").at(-1)!;
-    const corner = await sharp(Buffer.from(lastLoading.screenshot, "base64"))
-      .extract({ left: 5, top: 5, width: 1, height: 1 }).removeAlpha().raw().toBuffer();
-    assert.deepEqual([...corner], [17, 43, 66], "The last loading milestone must still show the overlay.");
+    const corners = await Promise.all(report.frames.filter(frame => frame.phase === "loading").map(frame =>
+      sharp(Buffer.from(frame.screenshot, "base64"))
+        .extract({ left: 5, top: 5, width: 1, height: 1 }).removeAlpha().raw().toBuffer()));
+    assert.ok(corners.some(corner => corner.equals(Buffer.from([17, 43, 66]))), "Expected a retained milestone showing the overlay.");
     assert.ok(report.frames.some(frame => frame.timestampMs > report.readyAtMs! && frame.dom?.nodes.some(node => node.selector === "#hud")));
   },
   async "14-device-cold-starts"(desktop, directory) {
@@ -126,6 +129,23 @@ const checks: Record<string, (report: AuditReport, directory: string) => void | 
     assert.ok(html.includes("Cold desktop HUD") && html.includes("Cold touch HUD"));
     assert.deepEqual(JSON.parse(await readFile(join(directory, "devices.json"), "utf8")),
       { desktop: "report.json", mobile: "mobile/report.json" });
+  },
+  "15-always-animating"(report) {
+    assert.equal(report.captureEnd, "READY_WINDOW");
+    assert.ok(report.readyAtMs !== undefined && report.ttiMs === report.readyAtMs + 3000);
+    assert.ok(report.frames.filter(frame => frame.phase === "loading").length <= 4);
+    assert.ok(report.frames.filter(frame => frame.phase === "ready").length >= 10);
+  },
+  "16-stalled-image"(report) {
+    assert.equal(report.captureEnd, "QUIET");
+    assert.ok(report.readyAtMs !== undefined && report.readyAtMs >= 3000 && report.ttiMs < 6000);
+    assert.ok(report.frames.some(frame => frame.dom?.nodes.some(node => node.selector === "#stalled-image-hero")));
+  },
+  "17-delayed-stylesheet"(report) {
+    assert.equal(report.captureEnd, "QUIET");
+    const fcp = report.captureEvents.find(event => event.kind === "FIRST_PAINT");
+    assert.ok(fcp && fcp.timestampMs >= 8300 && report.readyAtMs !== undefined && report.readyAtMs >= fcp.timestampMs);
+    assert.ok(report.frames.some(frame => frame.dom?.nodes.some(node => node.selector === "#slow-hero")));
   },
 };
 const offlineReplay = "11-offline-audit-replay";
@@ -180,6 +200,11 @@ export async function verifyOfflineReplay(destination: string, cli: readonly str
     [...args, "--viewport", "413x839", "--jev-mode", "replay", "--out", join(destination, "missing")], offline, 10_000);
   assert.equal(missing.code, 1);
   assert.match(missing.stderr, /CAPTURE_CASSETTE_MISS/u);
+  const differentDeadline = await runCli(cli,
+    [...args, "--viewport", "412x839", "--max-wait-for-fcp", "13000", "--jev-mode", "replay",
+      "--out", join(destination, "different-deadline")], offline, 10_000);
+  assert.equal(differentDeadline.code, 1);
+  assert.match(differentDeadline.stderr, /CAPTURE_CASSETTE_MISS/u);
   const captures = join(cassettes, "captures");
   const [file, ...extras] = await readdir(captures);
   assert.ok(file && extras.length === 0);
@@ -226,12 +251,13 @@ export async function verifyFixtures(destination: string, options: Options): Pro
           ...(replay ? ["--cassettes", options.cassettes, "--timeout", "8000"] : []),
         ], replay ? { ...env, PLAYWRIGHT_BROWSERS_PATH: join(destination, "no-browsers") }
           : mock ? { ...env, PEEK_JEV_MOCK_ENDPOINT: `${server.origin}/jev?hang=${Number(timeout)}` } : env,
-          fixture === "13-loading-overlay" ? 20_000 : 10_000);
+           ["13-loading-overlay", "17-delayed-stylesheet"].includes(fixture) ? 20_000 : 10_000);
         code = child.code;
         assert.equal(code, 0, child.stderr || "CLI failed");
         if (fixture === "13-loading-overlay") {
           assert.match(child.stderr, /Loading · .*overlay/u);
-          assert.match(child.stderr, /extended to 60s/u);
+          assert.match(child.stderr, /Loading · .*\/ 60s/u);
+          assert.doesNotMatch(child.stderr, /extended to/u);
           assert.match(child.stderr, /Ready · observing/u);
           assert.match(child.stderr, /Scoring \d+ frames · READY_WINDOW/u);
         }

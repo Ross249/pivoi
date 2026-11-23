@@ -1,5 +1,5 @@
 import {
-  arbiterModeSchema, captureOptionsSchema, deviceSchema, score, timestampMs, viewportSchema,
+  arbiterModeSchema, captureOptionsSchema, defaultMaxWaitForLoadMs, deviceSchema, score, timestampMs, viewportSchema,
   type ArbiterMode, type CaptureOptions, type SaliencyModel, type Score, type TimestampMs,
 } from "@peek/contracts";
 
@@ -27,7 +27,8 @@ export type Command =
   | { kind: "self-verify"; suite: "fast" | "full"; directory: string | undefined };
 
 const values = new Set(["viewport", "device", "throttle", "jev-mode", "out", "cassettes", "saliency", "model", "timeout",
-  "quiet-window", "wait-hidden", "wait-for", "max-pcls", "max-ttfa", "max-hijacks", "max-churn", "suite", "port", "corpus", "annotations"]);
+  "max-wait-for-fcp", "max-wait-for-load", "quiet-window", "wait-hidden", "wait-for", "max-pcls", "max-ttfa", "max-hijacks", "max-churn",
+  "suite", "port", "corpus", "annotations"]);
 const booleans = new Set(["offline-jev", "record", "recapture", "open", "no-open", "bundle"]);
 
 function number(value: string | undefined, fallback?: number): number | undefined {
@@ -103,7 +104,9 @@ export function parseArguments(argv: readonly string[]): Command {
   const maxHijacks = number(flags.get("max-hijacks"));
   if (maxHijacks !== undefined && !Number.isSafeInteger(maxHijacks)) throw Error("--max-hijacks requires an integer.");
   const throttle = flags.get("throttle") ?? "none";
-  const timeoutMs = number(flags.get("timeout")) ?? (throttle === "4g" ? 12000 : 8000);
+  const timeoutMs = number(flags.get("timeout")), maxWaitForLoadMs = number(flags.get("max-wait-for-load"));
+  const maxWaitForFcpMs = number(flags.get("max-wait-for-fcp"));
+  const defaultQuiet = Math.min(1150, timeoutMs ?? maxWaitForLoadMs ?? defaultMaxWaitForLoadMs);
   const hidden = flags.get("wait-hidden"), visible = flags.get("wait-for");
   if (hidden && visible) throw Error("Choose one readiness signal: --wait-hidden or --wait-for.");
   return {
@@ -112,8 +115,7 @@ export function parseArguments(argv: readonly string[]): Command {
       bothDevices,
       capture: captureOptionsSchema.parse({
         url, device, viewport: { width: Number(dimensions[1]), height: Number(dimensions[2]) },
-        throttle, quietMs: number(flags.get("quiet-window"), Math.min(1150, timeoutMs)), timeoutMs,
-        ...(!flags.has("timeout") ? { adaptiveTimeout: true } : {}),
+        throttle, quietMs: number(flags.get("quiet-window"), defaultQuiet), timeoutMs, maxWaitForLoadMs, maxWaitForFcpMs,
         ...(hidden || visible ? { wait: { state: hidden ? "hidden" : "visible", selector: hidden ?? visible } } : {}),
       }),
       mode, saliency, model: flags.get("model"), directory: flags.get("out"), cassettes: flags.get("cassettes"),

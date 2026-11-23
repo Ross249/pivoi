@@ -39,12 +39,14 @@ Run options
   --cassettes DIRECTORY      Capture and Jev recordings directory
   --record                   Save capture and validated live Jev responses
   --recapture                In replay mode, fetch the site (Jev still replays)
-  --quiet-window MS          Activity-free window (default 1150)
-  --timeout MS               Hard capture limit, 500–120000 (default 8000, 12000 on 4g;
-                             active loaders/scene downloads can extend the default to 60000)
+  --quiet-window MS          Network/CPU quiet window, 100–5000 (default 1150)
+  --max-wait-for-load MS     Total capture limit, 500–120000 (default 60000)
+  --max-wait-for-fcp MS      First-paint limit, 100–120000 (default 15000;
+                             20000 on 4g without --timeout, always capped at total limit)
+  --timeout MS               Override the total capture limit, 500–120000
   --wait-hidden SELECTOR     Observe a visible loader until it disappears
   --wait-for SELECTOR        Observe until a matching element becomes visible
-                             After readiness, capture 3s of scene activity within the limit
+                             After readiness, observe up to 3s within the total limit
   --out DIRECTORY            Report output directory
   --open | --no-open         Open the HTML report (default on interactive terminals)
   --max-pcls N --max-ttfa MS --max-hijacks N --max-churn N

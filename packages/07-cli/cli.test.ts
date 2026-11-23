@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import sharp from "sharp";
 import {
-  arbiterChoiceSchema, captureBundleSchema, count, failure, frameSchema, saliencyFrameSchema, score,
+  arbiterChoiceSchema, captureBundleSchema, captureFcpLimitMs, captureLimitMs, count, failure, frameSchema, saliencyFrameSchema, score,
   success, timestampMs, type ArbiterPort, type CapturePort, type Clock, type MathPort, type SaliencyPort,
 } from "@peek/contracts";
 import { parseArguments } from "./src/args.ts";
@@ -22,8 +22,8 @@ test("CLI-1 parseArguments handles valid commands and rejects conflicting or mal
   });
   const replay = parseArguments(["run", "https://example.test/", "--jev-mode", "replay", "--recapture"]);
   assert.ok(replay.kind === "run" && replay.options.recapture);
-  assert.equal(replay.options.capture.timeoutMs, 8000);
-  assert.equal(replay.options.capture.adaptiveTimeout, true);
+  assert.equal(captureLimitMs(replay.options.capture), 60_000);
+  assert.equal(captureFcpLimitMs(replay.options.capture), 15_000);
   assert.equal(replay.options.bothDevices, true);
 
   const shorthand = parseArguments(["https://example.test/", "--viewport=1280x720", "--throttle", "4g",
@@ -33,7 +33,8 @@ test("CLI-1 parseArguments handles valid commands and rejects conflicting or mal
     assert.equal(shorthand.options.capture.viewport.width, 1280);
     assert.equal(shorthand.options.bothDevices, false);
     assert.equal(shorthand.options.capture.throttle, "4g");
-    assert.equal(shorthand.options.capture.timeoutMs, 12000);
+    assert.equal(captureLimitMs(shorthand.options.capture), 60_000);
+    assert.equal(captureFcpLimitMs(shorthand.options.capture), 20_000);
     assert.equal(shorthand.options.mode, "offline");
     assert.equal(shorthand.options.open, false);
     assert.equal(shorthand.options.budgets.pCLS, 0.08);
@@ -41,7 +42,15 @@ test("CLI-1 parseArguments handles valid commands and rejects conflicting or mal
   }
   const explicitTimeout = parseArguments(["run", "https://example.test/", "--throttle", "4g", "--timeout", "5000"]);
   assert.ok(explicitTimeout.kind === "run" && explicitTimeout.options.capture.timeoutMs === 5000);
-  assert.ok(!explicitTimeout.options.capture.adaptiveTimeout);
+  assert.equal(captureFcpLimitMs(explicitTimeout.options.capture), 5000);
+  const configured = parseArguments(["run", "https://example.test/", "--max-wait-for-load", "45000", "--max-wait-for-fcp=12000"]);
+  assert.equal(configured.kind, "run");
+  assert.equal(captureLimitMs(configured.options.capture), 45_000);
+  assert.equal(captureFcpLimitMs(configured.options.capture), 12_000);
+  const override = parseArguments(["run", "https://example.test/", "--max-wait-for-load", "45000", "--max-wait-for-fcp", "11000", "--timeout", "8000"]);
+  assert.equal(override.kind, "run");
+  assert.equal(captureLimitMs(override.options.capture), 8000);
+  assert.equal(captureFcpLimitMs(override.options.capture), 8000);
   const manual = parseArguments(["run", "https://example.test/", "--wait-hidden", ".spinner"]);
   assert.ok(manual.kind === "run");
   assert.deepEqual(manual.options.capture.wait, { state: "hidden", selector: ".spinner" });
@@ -62,6 +71,8 @@ test("CLI-1 parseArguments handles valid commands and rejects conflicting or mal
     ["run", "https://example.test/", "--saliency", "heuristic", "--model", "sum.onnx"],
     ["run", "https://example.test/", "--max-hijacks", "1.5"],
     ["run", "https://example.test/", "--out", "a", "--out", "b"],
+    ["run", "https://example.test/", "--max-wait-for-load", "499"],
+    ["run", "https://example.test/", "--max-wait-for-fcp", "120001"],
     ["diff", "only-one.json"],
     ["self-verify", "--suite", "invalid"],
     ["review", "--port", "99999"],
@@ -245,15 +256,15 @@ test("CLI-3 main returns exit code 1 and writes failure diagnostics when runAudi
   }
 });
 
-test("CLI-5 progressPrinter omits empty loading reasons and formats extension and scoring lines cleanly", () => {
+test("CLI-5 progressPrinter reports the fixed total limit and omits empty loading reasons", () => {
   const capture = parseArguments(["run", "https://example.test/"]);
   assert.equal(capture.kind, "run");
   const lines: string[] = [];
   const print = progressPrinter(capture.options.capture, line => lines.push(line));
-  print({ phase: "loading", elapsedMs: timestampMs(4000), limitMs: timestampMs(8000), overlay: false, assets: count(0) });
+  print({ phase: "loading", elapsedMs: timestampMs(4000), limitMs: timestampMs(60_000), overlay: false, assets: count(0) });
   print({ phase: "loading", elapsedMs: timestampMs(8000), limitMs: timestampMs(60_000), overlay: true, assets: count(2) });
   print({ phase: "scoring", frames: count(15), endedBy: "READY_WINDOW" });
-  assert.equal(lines[0], "Loading · 4s / 8s");
-  assert.equal(lines[1], "Loading · full-screen overlay + 2 scene downloads · 8s / 60s · extended to 60s");
+  assert.equal(lines[0], "Loading · 4s / 60s");
+  assert.equal(lines[1], "Loading · full-screen overlay + 2 scene downloads · 8s / 60s");
   assert.equal(lines[2], "Scoring 15 frames · READY_WINDOW");
 });

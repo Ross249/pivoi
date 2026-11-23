@@ -1,106 +1,157 @@
-import { captureLimitMs, count, readyWindowMs, timestampMs, type CaptureBundle, type CaptureOptions, type CaptureProgress, type Clock, type TimestampMs } from "@peek/contracts";
-import { waitForCdpQuietWindow } from "./barriers.ts";
+import {
+  captureFcpLimitMs, captureLimitMs, count, readyWindowMs, timestampMs,
+  type CaptureBundle, type CaptureOptions, type CaptureProgress, type Clock, type TimestampMs,
+} from "@peek/contracts";
+import { networkQuiet, type RequestKind } from "./barriers.ts";
+
+const loadFallbackMs = 3000;
 
 export function captureWindow(clock: Clock, started: TimestampMs, options: CaptureOptions, signal: AbortSignal,
-  progress?: (event: CaptureProgress) => void) {
-  const cleanup = new AbortController();
-  const quiet = waitForCdpQuietWindow(clock, options.quietMs, cleanup.signal);
+  progress?: (event: CaptureProgress) => void, confirmCpuQuiet?: (ms: TimestampMs, signal: AbortSignal) => Promise<boolean>) {
+  const loadLimit = captureLimitMs(options), fcpLimit = captureFcpLimitMs(options);
+  const network = networkQuiet();
   const { promise: settled, resolve } = Promise.withResolvers<CaptureBundle["endedBy"]>();
-  const scenes = new Set<string>();
-  let overlay = false, seenOverlay = false, match = false, seenMatch = false, committed = false;
-  let tracking = Boolean(options.wait), ended = false;
-  let readyAtMs: TimestampMs | undefined;
-  let lastSceneEnd = timestampMs(0);
-  let cancelTail: (() => void) | undefined;
-  let cancelProgress: (() => void) | undefined;
-  let lastPhase: CaptureProgress["phase"] | undefined;
-  let limit = options.timeoutMs;
+  let committed = false, overlay = false, seenMatch = false, tracking = Boolean(options.wait);
+  let paintedAt: TimestampMs | undefined, dclAt: TimestampMs | undefined, loadAt: TimestampMs | undefined;
+  let loaderClearAt: TimestampMs | undefined, readyAtMs: TimestampMs | undefined, cutoff: TimestampMs | undefined;
+  let lastTaskEnd = 0, lastVisual = 0, retryAt = 0;
+  let confirmation: AbortController | undefined;
+  let cancelTick: (() => void) | undefined, tickAt: number | undefined;
+  let cancelProgress: (() => void) | undefined, lastPhase: CaptureProgress["phase"] | undefined;
   const elapsed = () => timestampMs(clock.now() - started);
-  const abort = () => finish("HARD_TIMEOUT");
-  const remaining = (end: TimestampMs) => timestampMs(Math.max(0, end - elapsed()));
-  let cancelDeadline = clock.after(remaining(limit), deadline);
+  const hardLimit = () => paintedAt === undefined ? fcpLimit : loadLimit;
+  const abort = () => finish("HARD_TIMEOUT", timestampMs(Math.min(elapsed(), hardLimit())));
 
   function publish(force = false) {
-    if (!progress || ended) return;
+    if (!progress || cutoff !== undefined) return;
     const phase = readyAtMs !== undefined ? "ready" : tracking ? "loading" : "capturing";
     if (!force && phase === lastPhase) return;
     lastPhase = phase;
-    progress({ phase, elapsedMs: elapsed(), limitMs: limit, overlay, assets: count(scenes.size) });
+    progress({ phase, elapsedMs: elapsed(), limitMs: loadLimit, overlay, assets: count(network.scenes) });
     cancelProgress?.();
     cancelProgress = clock.after(timestampMs(4000), () => publish(true));
   }
-  function finish(reason: CaptureBundle["endedBy"]) {
-    if (ended) return;
-    ended = true;
-    cancelDeadline();
-    cancelTail?.();
+
+  function finish(reason: CaptureBundle["endedBy"], at: TimestampMs) {
+    if (cutoff !== undefined) return;
+    cutoff = at;
+    cancelTick?.();
     cancelProgress?.();
+    confirmation?.abort();
     signal.removeEventListener("abort", abort);
-    cleanup.abort();
     resolve(reason);
   }
-  function deadline() {
-    const max = captureLimitMs(options);
-    if (readyAtMs !== undefined && readyAtMs + readyWindowMs <= limit) finish("READY_WINDOW");
-    else if (limit < max && (overlay || scenes.size || readyAtMs !== undefined || Boolean(options.wait))) {
-      limit = max;
-      cancelDeadline = clock.after(remaining(limit), deadline);
-      publish(true);
-    } else finish("HARD_TIMEOUT");
+
+  function wakeAt(at: number) {
+    if (tickAt === at) return;
+    cancelTick?.();
+    tickAt = at;
+    cancelTick = clock.after(timestampMs(Math.max(0, at - elapsed())), () => {
+      tickAt = undefined;
+      update();
+    });
   }
-  function update(observedAt?: TimestampMs) {
-    if (ended) return;
-    const pending = overlay || scenes.size > 0;
-    tracking ||= pending;
-    quiet.hold(tracking);
-    if (!options.wait && (overlay || !seenOverlay && pending) && readyAtMs !== undefined) {
-      cancelTail?.();
-      readyAtMs = undefined;
+
+  // @invariant: READY-3 Evaluate all five live gates together; previous quiet windows can expire before load.
+  function eligibleAt() {
+    if (!committed || paintedAt === undefined || loaderClearAt === undefined || network.quietSince === undefined) return Infinity;
+    const quietAt = Math.max(network.quietSince, lastTaskEnd) + options.quietMs;
+    if (loadAt !== undefined) return Math.max(retryAt, quietAt, paintedAt, loadAt, loaderClearAt);
+    if (dclAt === undefined || network.fallbackSince === undefined) return Infinity;
+    const fallbackAt = Math.max(dclAt, paintedAt, loaderClearAt, network.fallbackSince, lastTaskEnd) + loadFallbackMs;
+    return Math.max(retryAt, quietAt, fallbackAt);
+  }
+
+  function update(cpuConfirmed = false) {
+    if (cutoff !== undefined) return;
+    const now = elapsed(), deadline = hardLimit();
+    if (readyAtMs !== undefined) {
+      const quietAt = Math.max(lastVisual, readyAtMs) + options.quietMs;
+      const tailAt = readyAtMs + readyWindowMs;
+      const end = Math.min(quietAt, tailAt, deadline);
+      if (now < end) wakeAt(end);
+      else finish(end === quietAt ? "QUIET" : end === tailAt ? "READY_WINDOW" : "HARD_TIMEOUT", timestampMs(end));
+      return;
     }
-    const ready = options.wait ? (options.wait.state === "visible" ? match : seenMatch && !match) : !pending;
-    if (committed && tracking && readyAtMs === undefined && ready) {
-      readyAtMs = timestampMs(Math.max(observedAt ?? elapsed(), options.wait ? 0 : lastSceneEnd));
-      cancelTail = clock.after(remaining(timestampMs(readyAtMs + readyWindowMs)), () => finish("READY_WINDOW"));
+    if (now >= deadline) { finish("HARD_TIMEOUT", deadline); return; }
+    const eligible = eligibleAt();
+    if (now < eligible || confirmation) { wakeAt(confirmation ? deadline : Math.min(eligible, deadline)); return; }
+    if (confirmCpuQuiet && !cpuConfirmed) {
+      const current = confirmation = new AbortController();
+      const minimum = loadAt === undefined ? Math.max(options.quietMs, loadFallbackMs) : options.quietMs;
+      const complete = (quiet: boolean) => {
+        if (confirmation !== current || cutoff !== undefined) return;
+        confirmation = undefined;
+        if (!quiet) retryAt = elapsed() + 150;
+        update(quiet);
+      };
+      void confirmCpuQuiet(timestampMs(minimum), current.signal).then(complete, () => complete(false));
+      wakeAt(deadline);
+      return;
     }
+    readyAtMs = now;
+    if (!tracking && now - lastVisual >= options.quietMs) { finish("QUIET", now); return; }
+    tracking = true;
     publish();
+    update();
   }
-  quiet.hold(tracking);
-  void quiet.settled.then(value => { if (value) finish("QUIET"); });
+
   if (signal.aborted) abort();
-  else { signal.addEventListener("abort", abort, { once: true }); publish(); }
+  else { signal.addEventListener("abort", abort, { once: true }); update(); publish(); }
   return {
     settled,
     get readyAtMs() { return readyAtMs; },
     get tracking() { return tracking; },
-    get limitMs() { return limit; },
-    activity: quiet.activity,
-    navigationCommitted() { committed = true; update(); quiet.navigationCommitted(); },
-    resetDocument() {
-      scenes.clear();
-      overlay = seenOverlay = match = seenMatch = false;
-      tracking = Boolean(options.wait);
-      readyAtMs = undefined;
-      lastSceneEnd = timestampMs(0);
-      cancelTail?.();
-      quiet.resetRequests();
-      quiet.hold(tracking);
+    get limitMs() { return cutoff ?? hardLimit(); },
+    get hasPaint() { return paintedAt !== undefined; },
+    get needsVisualPaint() { return cutoff === undefined && loadAt !== undefined && paintedAt === undefined; },
+    navigationCommitted(loader: string) {
+      if (cutoff !== undefined) return;
+      committed = true;
+      confirmation?.abort();
+      confirmation = undefined;
+      network.reset(loader, elapsed());
+      overlay = seenMatch = false;
+      tracking = Boolean(options.wait) || network.scenes > 0;
+      paintedAt = dclAt = loadAt = loaderClearAt = readyAtMs = undefined;
+      lastTaskEnd = lastVisual = elapsed();
+      retryAt = 0;
+      update();
       publish();
     },
-    domState(hasOverlay: boolean, hasMatch: boolean, observedAt?: TimestampMs) {
-      overlay = hasOverlay;
-      seenOverlay ||= overlay;
-      match = hasMatch;
-      seenMatch ||= match;
-      update(observedAt);
-    },
-    sceneRequest(id: string, active: boolean) {
-      if (active) scenes.add(id);
-      else if (!scenes.delete(id)) return;
-      else if (!scenes.size) lastSceneEnd = elapsed();
+    firstPaint() {
+      if (cutoff === undefined && paintedAt === undefined && elapsed() < fcpLimit) paintedAt = elapsed();
       update();
     },
-    requestStarted: quiet.requestStarted,
-    requestFinished: quiet.requestFinished,
+    domContentLoaded() { dclAt ??= elapsed(); update(); },
+    load() { loadAt ??= elapsed(); update(); },
+    longTask(end: TimestampMs) {
+      if (readyAtMs !== undefined || cutoff !== undefined) return;
+      lastTaskEnd = Math.max(lastTaskEnd, Math.min(end, elapsed()));
+      update();
+    },
+    visualChange() {
+      if (cutoff !== undefined) return;
+      lastVisual = elapsed();
+      if (readyAtMs !== undefined) update();
+    },
+    domState(hasOverlay: boolean, match: boolean) {
+      if (readyAtMs !== undefined || cutoff !== undefined) return;
+      overlay = hasOverlay;
+      seenMatch ||= match;
+      tracking ||= overlay;
+      const clear = options.wait ? (options.wait.state === "visible" ? match : seenMatch && !match) : !overlay;
+      loaderClearAt = clear ? loaderClearAt ?? elapsed() : undefined;
+      update();
+      publish();
+    },
+    request(id: string, kind: RequestKind, loader = "") {
+      if (readyAtMs !== undefined || cutoff !== undefined) return;
+      network.request(id, kind, loader, elapsed());
+      tracking ||= network.scenes > 0;
+      update();
+      publish();
+    },
     dispose: abort,
   };
 }
