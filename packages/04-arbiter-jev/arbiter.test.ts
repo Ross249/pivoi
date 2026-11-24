@@ -595,3 +595,141 @@ test("JEV-9 local arbiter resists micro-change jitter on near-still frames and s
   assert.equal(injectedBanner.index, 1);
   assert.equal(injectedBanner.attribution, "CLS_HIJACK");
 });
+
+test("JEV-10 V2-tuned local arbiter retains focus on active reflow, localized media updates, and weak settled views", () => {
+  const activeReflow = localChoice(arbiterStateSchema.parse({
+    transition: "layout",
+    observation: { beforeBlank: false, change: 0.5, peak: 1 },
+    candidates: [
+      {
+        label: "Headline",
+        role: "heading",
+        position: "center",
+        weight: "strong",
+        motion: false,
+        interactive: false,
+        displacement: 0.25,
+        visualChange: { mean: 0.75, peak: 1, share: 0.5, changedArea: 1 },
+      },
+      {
+        label: "Product photo",
+        role: "image",
+        position: "center",
+        weight: "moderate",
+        motion: false,
+        interactive: false,
+        displacement: 0.25,
+        visualChange: { mean: 0.5, peak: 1, share: 0.75, changedArea: 1 },
+      },
+    ],
+  }));
+  assert.notEqual(activeReflow.index, null, "Active reflow with real visual change must keep focus on a changed candidate.");
+
+  const localizedMedia = localChoice(arbiterStateSchema.parse({
+    transition: "steady",
+    priorFocus: { label: "Static headline", role: "heading", currentIndex: 0, stationary: true },
+    observation: { beforeBlank: false, change: 0, peak: 0.5 },
+    candidates: [
+      {
+        label: "Static headline",
+        role: "heading",
+        position: "center",
+        weight: "strong",
+        motion: false,
+        interactive: false,
+        displacement: 0,
+        visualChange: { mean: 0, peak: 0, share: 0, changedArea: 0 },
+      },
+      {
+        label: "Hero graphic",
+        role: "image",
+        position: "center",
+        weight: "moderate",
+        motion: false,
+        interactive: false,
+        displacement: 0,
+        visualChange: { mean: 0.5, peak: 1, share: 1, changedArea: 1 },
+      },
+    ],
+  }));
+  assert.equal(localizedMedia.index, 1, "Substantial localized media update on frameChange=0 must draw focus.");
+
+  const newlyAppeared = localChoice(arbiterStateSchema.parse({
+    transition: "steady",
+    observation: { beforeBlank: false, change: 0.25, peak: 0.5 },
+    candidates: [
+      {
+        label: "Fixed promo",
+        role: "banner",
+        position: "center",
+        weight: "strong",
+        motion: false,
+        interactive: false,
+        displacement: 0,
+        visualChange: { mean: 0.25, peak: 0.5, share: 0.75, changedArea: 0.75 },
+      },
+      {
+        label: "Product hero",
+        role: "image",
+        position: "center",
+        weight: "moderate",
+        motion: false,
+        interactive: false,
+        visualChange: { mean: 0.75, peak: 1, share: 0.5, changedArea: 1 },
+      },
+    ],
+  }));
+  assert.equal(newlyAppeared.index, 1, "Newly appeared hero media must beat a fixed banner.");
+
+  const weakSettled = localChoice(arbiterStateSchema.parse({
+    transition: "steady",
+    observation: { beforeBlank: false, change: 0, peak: 0 },
+    candidates: [
+      {
+        label: "Scene canvas",
+        role: "image",
+        position: "center",
+        weight: "moderate",
+        motion: false,
+        interactive: false,
+        visualChange: { mean: 0, peak: 0, share: 0, changedArea: 0 },
+      },
+      {
+        label: "Caption",
+        role: "link",
+        position: "center",
+        weight: "weak",
+        motion: false,
+        interactive: true,
+        visualChange: { mean: 0, peak: 0, share: 0, changedArea: 0 },
+      },
+    ],
+  }));
+  assert.equal(weakSettled.index, null, "Zero-change settled view without strong candidates yields no clear focus.");
+
+  const strongSettled = localChoice(arbiterStateSchema.parse({
+    transition: "steady",
+    observation: { beforeBlank: false, change: 0, peak: 0 },
+    candidates: [
+      {
+        label: "Primary headline",
+        role: "heading",
+        position: "center",
+        weight: "strong",
+        motion: false,
+        interactive: false,
+        visualChange: { mean: 0, peak: 0, share: 0, changedArea: 0 },
+      },
+      {
+        label: "Sign up",
+        role: "button",
+        position: "center",
+        weight: "moderate",
+        motion: false,
+        interactive: true,
+        visualChange: { mean: 0, peak: 0, share: 0, changedArea: 0 },
+      },
+    ],
+  }));
+  assert.equal(strongSettled.index, 0, "Zero-change settled view with a strong headline retains focus.");
+});
