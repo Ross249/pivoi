@@ -5,6 +5,7 @@ import { mkdir, open, readFile, readdir, rename, rm, writeFile } from "node:fs/p
 import { arch, platform, release } from "node:os";
 import { delimiter, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { autoPruneRunDir, formatBytes } from "./clean-artifacts.ts";
 
 const project = fileURLToPath(new URL("../", import.meta.url));
 const suite = process.argv[2] ?? "full";
@@ -45,7 +46,7 @@ const scripts = [
   ["replay-protocol", ["test", "packages/04-arbiter-jev/arbiter.test.ts",
     "packages/05-orchestrator/protocol.test.ts", "verification/fixtures-server/capture-race.test.ts", "verification/fixtures-server/loading-window.test.ts", "verification/fixtures-server/grounding.test.ts", "verification/fixtures-server/visual-evidence.test.ts", "verification/fixtures-server/replay.test.ts"]],
   ["engine-cli", ["test", "packages/03-engine-saliency/saliency.test.ts",
-    "packages/06-reporter/reporter.test.ts", "packages/07-cli/cli.test.ts", "verification/fixtures-server/pivoi-cli.test.ts"]],
+    "packages/06-reporter/reporter.test.ts", "packages/07-cli/cli.test.ts", "verification/fixtures-server/pivoi-cli.test.ts", "verification/fixtures-server/clean-artifacts.test.ts"]],
   ["golden-corpus", ["test", "verification/golden-eval/score.test.ts", "verification/golden-eval/review.test.ts", "verification/fixtures-server/review-progress.test.ts", "verification/fixtures-server/paint-annotation.test.ts", "verification/fixtures-server/annotation-audit.test.ts", "verification/fixtures-server/annotation-ui.test.ts", "verification/fixtures-server/annotation-eval.test.ts", "verification/fixtures-server/optimization.test.ts"]],
   ["fixtures", ["verification/fixtures-server/verify.ts", root, suite]],
   ["report-fuzz", ["test", "./verification/report-ui-fuzz/report.spec.ts"]],
@@ -119,6 +120,17 @@ try {
   snapshot.durationMs = Math.round(performance.now() - start);
   await save();
   await rm(lock, { force: true });
+  const pruned = await autoPruneRunDir({
+    categoryDir: join(project, "artifacts", "verify"),
+    categoryName: "verify",
+    artifactsRoot: join(project, "artifacts"),
+    currentRunDir: root,
+  });
+  if (pruned.removed.length > 0) {
+    process.stdout.write(
+      `Pruned ${pruned.removed.length} old verify artifact(s) (${formatBytes(pruned.bytesReclaimed)} reclaimed).\n`,
+    );
+  }
   process.stdout.write(`\n${snapshot.passed ? "PASS" : "FAIL"} ${join(root, "verification-manifest.json")}\n`);
   if (!snapshot.passed) process.exitCode = 1;
 }

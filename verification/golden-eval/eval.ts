@@ -1,5 +1,6 @@
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
+import { autoPruneRunDir, formatBytes } from "../../tooling/clean-artifacts.ts";
 import { evaluate, defaultThresholds, type EvaluationMode } from "./evaluation.ts";
 const { values } = parseArgs({
   options: {
@@ -46,4 +47,16 @@ process.stdout.write(
     destination +
     "\n",
 );
+const pruned = await autoPruneRunDir({
+  categoryDir: resolve("artifacts", "eval"),
+  categoryName: "eval",
+  artifactsRoot: resolve("artifacts"),
+  currentRunDir: destination,
+  preserveCassettes: true,
+});
+if (pruned.removed.length > 0) {
+  process.stderr.write(
+    `Pruned ${pruned.removed.length} old eval artifact(s) (${formatBytes(pruned.bytesReclaimed)} reclaimed).\n`,
+  );
+}
 if (!["pass", "offline-complete", "replay-complete"].includes(result.status)) process.exitCode = 1;

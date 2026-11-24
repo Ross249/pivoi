@@ -56,7 +56,7 @@
       },
       "review": {
         "usage": "pivoi review [--annotations FILE] [--corpus DIRECTORY] [--port 4173] [--no-open] | pivoi review --bundle [--annotations FILE] [--out FILE]",
-        "purpose": "Draw freehand regions on blinded before/after screenshots, mark attention transfers and export screenshot-bound annotations."
+        "purpose": "Drag rectangular focus boxes on blinded before/after screenshots, mark attention transfers and export screenshot-bound annotations. Existing freehand annotations remain editable and importable."
       }
     }
   },
@@ -83,7 +83,8 @@
     "setup:formal": "Install the pinned TLC and Lean prerequisites",
     "setup:sum": "Export a pinned SUM checkpoint and verify numerical parity",
     "corpus:build": "Build a review corpus from consecutive report frames and quarantine low-quality samples.",
-    "review:synthesize": "Validate painted JSONL and produce geometry/DOM associations without changing human annotations."
+    "review:synthesize": "Validate painted JSONL and produce geometry/DOM associations without changing human annotations.",
+    "clean:artifacts": "Prune stale files under artifacts/ while preserving active .verifying locks, the latest N verify/eval runs (--keep), and recorded cassettes unless --include-cassettes or --all is passed."
   },
   "schema": "packages/00-contracts/src/index.ts",
   "layers": [
@@ -144,7 +145,7 @@
     "defaultP95Ms": 1800,
     "quarantine": "verification/golden-eval/quarantine.jsonl",
     "annotationSchema": "pivoi-review/4",
-    "humanGroundTruth": "AFTER-frame current focus, independent of whether it changed. Even-odd freehand polygons; focus-point hits or aligned innermost large semantic-unit containment. Raw human geometry is immutable.",
+    "humanGroundTruth": "AFTER-frame current focus, independent of whether it changed. Drag boxes are stored as four-corner normalized polygons; legacy freehand geometry is preserved. Annotation source records rectangle, freehand or mixed input. Focus-point hits or aligned innermost large semantic-unit containment. Raw human geometry is immutable.",
     "arbiterSchema": "pivoi-jev/5",
     "hijackPrecisionMin": 0.8,
     "hijackFalsePositiveRateMax": 0.1,

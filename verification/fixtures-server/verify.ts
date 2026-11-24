@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import sharp from "sharp";
 import { auditReportSchema, type AuditReport } from "@pivoi/contracts";
 import { CaptureProtocol } from "@pivoi/orchestrator";
+import { autoPruneRunDir, formatBytes } from "../../tooling/clean-artifacts.ts";
 import { fixtures } from "./scenes.ts";
 import { startFixtures } from "./server.ts";
 
@@ -328,7 +329,21 @@ export async function verifyFixtures(destination: string, options: Options): Pro
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const destination = resolve(process.argv[2] ?? join("artifacts", "verify", `fixtures-${Date.now()}-${process.pid}`));
-  process.exitCode = await verifyFixtures(destination, {
+  const ok = await verifyFixtures(destination, {
     cli: [resolve("pivoi.mjs")], cassettes: resolve("verification/cassettes"), fast: process.argv[3] === "fast",
-  }) ? 0 : 1;
+  });
+  process.exitCode = ok ? 0 : 1;
+  if (!process.env.PIVOI_VERIFY_DIR) {
+    const pruned = await autoPruneRunDir({
+      categoryDir: resolve("artifacts", "verify"),
+      categoryName: "verify",
+      artifactsRoot: resolve("artifacts"),
+      currentRunDir: destination,
+    });
+    if (pruned.removed.length > 0) {
+      process.stdout.write(
+        `Pruned ${pruned.removed.length} old verify artifact(s) (${formatBytes(pruned.bytesReclaimed)} reclaimed).\n`,
+      );
+    }
+  }
 }
