@@ -2,23 +2,191 @@ import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
+import { createRequire } from "node:module";
 import { join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 
 const exec = promisify(execFile);
 const [consumer, output] = process.argv.slice(2);
 assert.ok(consumer && output, "Supply an installed npm consumer directory and an audit evidence directory.");
-const root = resolve(consumer, "node_modules/@jimluo/pivoi");
-const bin = resolve(consumer, "node_modules/.bin/pivoi");
+
+const consumerDir = resolve(consumer);
+const root = resolve(consumerDir, "node_modules/@jimluo/pivoi");
+const bin = resolve(consumerDir, "node_modules/.bin/pivoi");
 const manifest = JSON.parse(await readFile(join(root, "package.json"), "utf8"));
 assert.equal(manifest.name, "@jimluo/pivoi");
-const env = { ...process.env, JEV_API_KEY: "", PIVOI_SUM_ONNX: "", PIVOI_UMSI_ONNX: "" };
-const cli = args => exec(process.execPath, [bin, ...args], { env, cwd: consumer, timeout: 45000 });
+
+const consumerRequire = createRequire(join(consumerDir, "package.json"));
+const { chromium } = consumerRequire("playwright-core");
+const sharp = consumerRequire("sharp");
+
+const hasLiveKey = Boolean(process.env.JEV_API_KEY?.trim());
+const hasMockEndpoint = Boolean(process.env.PIVOI_JEV_MOCK_ENDPOINT?.trim());
+assert.ok(
+  hasLiveKey || hasMockEndpoint,
+  "Set JEV_API_KEY (or PIVOI_JEV_MOCK_ENDPOINT for offline local testing) to run the --jev-mode=ON E2E check.",
+);
+
+const noJevEnv = {
+  ...process.env,
+  JEV_API_KEY: "",
+  PIVOI_JEV_MOCK_ENDPOINT: "",
+  PIVOI_SUM_ONNX: "",
+  PIVOI_UMSI_ONNX: "",
+};
+const jevEnv = {
+  ...process.env,
+  PIVOI_SUM_ONNX: "",
+  PIVOI_UMSI_ONNX: "",
+};
+const cli = (args, env = noJevEnv) =>
+  exec(process.execPath, [bin, ...args], { env, cwd: consumerDir, timeout: 60_000 });
 
 assert.equal((await cli(["--version"])).stdout.trim(), manifest.version);
 assert.match((await cli(["--help"])).stdout, /--jev-mode=OFF\|ON/u);
-console.log((await cli(["check", "--plain"])).stdout.trim());
+const offlineCheck = (await cli(["check", "--plain"], noJevEnv)).stdout.trim();
+console.log(offlineCheck);
+assert.match(offlineCheck, /chromium/u);
+if (hasLiveKey) {
+  const liveCheck = (await cli(["check", "--plain"], jevEnv)).stdout.trim();
+  assert.match(liveCheck, /JEV_API_KEY.*exported/u);
+}
+
+async function assertReportHtmlUsable(browser, reportDir, report) {
+  const context = await browser.newContext({
+    offline: true,
+    viewport: { width: 1440, height: 900 },
+    serviceWorkers: "block",
+  });
+  const page = await context.newPage();
+  const errors = [];
+  const external = [];
+  const fileUrl = pathToFileURL(join(reportDir, "report.html")).href;
+  try {
+    await context.route("**/*", route => {
+      const url = route.request().url();
+      if (url === fileUrl && route.request().isNavigationRequest()) return route.continue();
+      external.push(url);
+      return route.abort();
+    });
+    page.on("pageerror", error => errors.push(error.message));
+    page.on("console", message => {
+      if (message.type() === "error") errors.push(message.text());
+    });
+    await page.goto(fileUrl);
+
+    async function assertVisibleState() {
+      await page.locator("#shot").evaluate(img => {
+        if (!(img instanceof HTMLImageElement)) throw Error("Expected captured #shot image.");
+        return img.decode();
+      });
+      const state = await page.evaluate(() => {
+        const stage = document.querySelector("#stage");
+        const shot = document.querySelector("#shot");
+        const overlay = document.querySelector("#overlay");
+        const timeline = document.querySelector("#timeline");
+        const box = overlay?.viewBox?.baseVal;
+        if (!stage || !shot || !overlay || !timeline || !box) throw Error("Report viewer DOM missing.");
+        const circles = [...overlay.querySelectorAll("circle")];
+        const validCoordinates = circles.every(circle => {
+          const cx = Number(circle.getAttribute("cx"));
+          const cy = Number(circle.getAttribute("cy"));
+          return Number.isFinite(cx) && Number.isFinite(cy) && cx >= 0 && cx <= box.width && cy >= 0 && cy <= box.height;
+        });
+        const chart = document.querySelector("#plot");
+        const finite = [...overlay.querySelectorAll("*"), ...(chart?.querySelectorAll("*") ?? [])].every(node =>
+          [...node.attributes].every(attribute => !/NaN|Infinity/u.test(attribute.value)),
+        );
+        return {
+          mounted: shot.naturalWidth > 0 && stage.clientWidth > 0 && stage.clientHeight > 0,
+          overflow: document.documentElement.scrollWidth > window.innerWidth + 1,
+          validCoordinates,
+          finite,
+          naturalWidth: shot.naturalWidth,
+          naturalHeight: shot.naturalHeight,
+          value: Number(timeline.value),
+          label: document.getElementById("focus")?.textContent,
+          time: document.getElementById("time")?.textContent,
+        };
+      });
+      assert.equal(state.mounted, true, "Report screenshot and stage must mount.");
+      assert.equal(state.overflow, false, "Report page must not overflow horizontally.");
+      assert.equal(state.validCoordinates && state.finite, true, "Report SVG overlays must be finite.");
+      assert.equal(state.naturalWidth, report.viewport.width);
+      assert.equal(state.naturalHeight, report.viewport.height);
+      const frame = report.frames[state.value];
+      assert.ok(frame, "Timeline slider must point to a captured frame.");
+      assert.equal(state.label, frame.focus?.label ?? "No focus observed");
+      assert.equal(state.time, `${Math.round(frame.timestampMs)} ms`);
+      assert.deepEqual(errors, [], `Report viewer emitted errors: ${errors.join("; ")}`);
+      assert.deepEqual(external, [], `Report viewer attempted external requests: ${external.join(", ")}`);
+    }
+
+    await assertVisibleState();
+    if (report.frames.length > 1) {
+      await page.locator("#timeline").fill(String(report.frames.length - 1));
+      await page.locator("#timeline").dispatchEvent("input");
+      await assertVisibleState();
+    }
+    for (const selector of ["#heat-switch", "#dom-switch", "#gaze-switch"]) {
+      await page.locator(selector).click();
+      await assertVisibleState();
+    }
+    const play = page.locator("#play");
+    await play.click();
+    if ((await play.textContent()) === "Pause") await play.click();
+    await assertVisibleState();
+  } finally {
+    await context.close();
+  }
+}
+
+async function assertUsableArtifacts(browser, reportDir, expected) {
+  const report = JSON.parse(await readFile(join(reportDir, "report.json"), "utf8"));
+  assert.equal(report.mode, expected.mode);
+  assert.equal(report.saliencyModel, expected.saliencyModel, JSON.stringify(report.degradations));
+  assert.deepEqual(report.degradations.filter(error => error.code.startsWith("SALIENCY_")), []);
+  assert.ok(report.frames.length >= 2, `Expected >= 2 captured frames, got ${report.frames.length}.`);
+  assert.equal(report.viewport.width, 640);
+  assert.equal(report.viewport.height, 480);
+  assert.ok(Number.isFinite(report.metrics.pCLS), "Expected finite pCLS metric.");
+  assert.ok(Number.isFinite(report.metrics.churn), "Expected finite churn metric.");
+  if (expected.mode === "offline") {
+    assert.equal(report.modelId, "local-saliency");
+  } else {
+    assert.match(report.modelId, /^jev-/u, `Expected Jev modelId, got ${report.modelId}`);
+    assert.deepEqual(
+      report.degradations.filter(error => error.code.startsWith("JEV_")),
+      [],
+      `Live Jev mode degraded instead of completing cleanly: ${JSON.stringify(report.degradations)}`,
+    );
+    assert.ok(
+      report.frames.some(frame => frame.source === "live"),
+      "Expected at least one frame arbitrated by live Jev.",
+    );
+  }
+
+  const filmstrip = await sharp(join(reportDir, "scanpath-filmstrip.png")).metadata();
+  assert.equal(filmstrip.format, "png");
+  assert.ok((filmstrip.width ?? 0) > 0 && (filmstrip.height ?? 0) > 0, "Expected valid filmstrip dimensions.");
+
+  const statechart = await readFile(join(reportDir, "statechart.mmd"), "utf8");
+  assert.match(statechart, /stateDiagram/u);
+  assert.match(statechart, /DONE/u);
+
+  const trace = (await readFile(join(reportDir, "state-trace.jsonl"), "utf8"))
+    .trim()
+    .split("\n")
+    .map(line => JSON.parse(line));
+  assert.ok(trace.length >= 4, "Expected non-trivial capture state trace.");
+  assert.equal(trace.at(-1)?.phase, "DONE");
+  assert.equal(trace.at(-1)?.action, "complete");
+
+  if (expected.verifyHtml) {
+    await assertReportHtmlUsable(browser, reportDir, report);
+  }
+}
 
 const server = createServer((_req, res) => {
   res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", Connection: "close" });
@@ -30,21 +198,36 @@ const server = createServer((_req, res) => {
       document.body.append(banner);
     }, 450)</script>`);
 });
+
+const browser = await chromium.launch({ headless: true });
 try {
-  await new Promise((done, reject) => { server.once("error", reject); server.listen(0, "127.0.0.1", done); });
-  for (const [kind, file] of [["heuristic"], ["sum", "saliency-probe.onnx"], ["umsi", "saliency-image-probe.onnx"]]) {
-    const out = resolve(output, kind);
-    const model = file ? ["--saliency", kind, "--model", fileURLToPath(new URL(file, import.meta.url))] : [];
-    await cli([`127.0.0.1:${server.address().port}`, "--jev-mode=OFF", "--viewport", "640x480",
-      "--plain", "--no-open", "--out", out, ...model]);
-    const report = JSON.parse(await readFile(join(out, "report.json"), "utf8"));
-    assert.equal(report.modelId, "local-saliency");
-    assert.equal(report.mode, "offline");
-    assert.equal(report.saliencyModel, kind, JSON.stringify(report.degradations));
-    assert.deepEqual(report.degradations.filter(error => error.code.startsWith("SALIENCY_")), []);
-    console.log(`${process.versions.bun ? "Bun " + process.versions.bun : "Node " + process.versions.node} · ${kind} · ${out}`);
+  await new Promise((done, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", done);
+  });
+  const target = `127.0.0.1:${server.address().port}`;
+  const runs = [
+    { name: "no-jev-heuristic", jevMode: "OFF", mode: "offline", saliency: "heuristic", env: noJevEnv, verifyHtml: true },
+    { name: "no-jev-sum-onnx", jevMode: "OFF", mode: "offline", saliency: "sum", file: "saliency-probe.onnx", env: noJevEnv, verifyHtml: false },
+    { name: "no-jev-umsi-onnx", jevMode: "OFF", mode: "offline", saliency: "umsi", file: "saliency-image-probe.onnx", env: noJevEnv, verifyHtml: false },
+    { name: "live-jev-heuristic", jevMode: "ON", mode: "live", saliency: "heuristic", env: jevEnv, verifyHtml: true },
+  ];
+  for (const spec of runs) {
+    const out = resolve(output, spec.name);
+    const model = spec.file ? ["--saliency", spec.saliency, "--model", fileURLToPath(new URL(spec.file, import.meta.url))] : [];
+    await cli(
+      [target, `--jev-mode=${spec.jevMode}`, "--viewport", "640x480", "--plain", "--no-open", "--out", out, ...model],
+      spec.env,
+    );
+    await assertUsableArtifacts(browser, out, {
+      mode: spec.mode,
+      saliencyModel: spec.saliency,
+      verifyHtml: spec.verifyHtml,
+    });
+    console.log(`Node ${process.versions.node} · ${spec.name} · PASS · ${out}`);
   }
 } finally {
+  await browser.close();
   server.closeAllConnections();
   await new Promise(done => server.close(done));
 }

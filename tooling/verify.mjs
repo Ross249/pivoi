@@ -8,9 +8,22 @@ import { fileURLToPath } from "node:url";
 import { autoPruneRunDir, formatBytes } from "./clean-artifacts.ts";
 
 const project = fileURLToPath(new URL("../", import.meta.url));
-const suite = process.argv[2] ?? "full";
+const rawArgs = process.argv.slice(2);
+const flags = new Set();
+const positional = [];
+for (const arg of rawArgs) {
+  if (arg.startsWith("--")) flags.add(arg);
+  else positional.push(arg);
+}
+const allowedFlags = new Set(["--no-formal", "--no-review-ui"]);
+for (const flag of flags) {
+  if (!allowedFlags.has(flag)) throw Error(`Unknown verification flag: ${flag}`);
+}
+const suite = positional[0] ?? "full";
 if (!["fast", "full"].includes(suite)) throw Error("Choose fast or full.");
-const root = resolve(process.argv[3] ?? join("artifacts", "verify", `${new Date().toISOString().replace(/[:.]/gu, "-")}-${process.pid}`));
+const includeFormal = suite === "full" && !flags.has("--no-formal");
+const includeReviewUi = !flags.has("--no-review-ui");
+const root = resolve(positional[1] ?? join("artifacts", "verify", `${new Date().toISOString().replace(/[:.]/gu, "-")}-${process.pid}`));
 const seed = Number(process.env.PIVOI_PBT_SEED ?? 20261119);
 if (!Number.isSafeInteger(seed)) throw Error("PIVOI_PBT_SEED must be an integer.");
 await mkdir(root, { recursive: true });
@@ -41,19 +54,21 @@ async function sourceDigest() {
 const scripts = [
   ["static", ["tooling/static.mjs"]],
   ["build", ["tooling/build.mjs"]],
-  ...(suite === "full" ? [["tla", ["tooling/formal.mjs", "tla"]], ["lean", ["tooling/formal.mjs", "lean"]]] : []),
+  ...(includeFormal ? [["tla", ["tooling/formal.mjs", "tla"]], ["lean", ["tooling/formal.mjs", "lean"]]] : []),
   ["pbt", ["test", "./packages/01-core-math/metrics.test.ts"]],
   ["replay-protocol", ["test", "packages/04-arbiter-jev/arbiter.test.ts",
     "packages/05-orchestrator/protocol.test.ts", "verification/fixtures-server/capture-race.test.ts", "verification/fixtures-server/loading-window.test.ts", "verification/fixtures-server/grounding.test.ts", "verification/fixtures-server/visual-evidence.test.ts", "verification/fixtures-server/replay.test.ts"]],
   ["engine-cli", ["test", "packages/03-engine-saliency/saliency.test.ts",
     "packages/06-reporter/reporter.test.ts", "packages/07-cli/cli.test.ts", "verification/fixtures-server/pivoi-cli.test.ts", "verification/fixtures-server/clean-artifacts.test.ts"]],
-  ["golden-corpus", ["test", "verification/golden-eval/score.test.ts", "verification/golden-eval/review.test.ts", "verification/fixtures-server/review-progress.test.ts", "verification/fixtures-server/paint-annotation.test.ts", "verification/fixtures-server/annotation-audit.test.ts", "verification/fixtures-server/annotation-ui.test.ts", "verification/fixtures-server/annotation-eval.test.ts", "verification/fixtures-server/optimization.test.ts"]],
+  ["eval-unit", ["test", "verification/golden-eval/score.test.ts", "verification/fixtures-server/paint-annotation.test.ts", "verification/fixtures-server/annotation-audit.test.ts", "verification/fixtures-server/annotation-eval.test.ts", "verification/fixtures-server/optimization.test.ts"]],
+  ...(includeReviewUi ? [["review-ui", ["test", "verification/golden-eval/review.test.ts", "verification/fixtures-server/review-progress.test.ts", "verification/fixtures-server/annotation-ui.test.ts"]]] : []),
   ["fixtures", ["verification/fixtures-server/verify.ts", root, suite]],
   ["report-fuzz", ["test", "./verification/report-ui-fuzz/report.spec.ts"]],
 ];
 
 const snapshot = {
-  schemaVersion: 1, project: "pivoi", suite, startedAt: new Date().toISOString(), passed: false, seed,
+  schemaVersion: 1, project: "pivoi", suite, options: { formal: includeFormal, reviewUi: includeReviewUi },
+  startedAt: new Date().toISOString(), passed: false, seed,
   environment: {
     bun: process.versions.bun, platform: platform(), architecture: arch(), osRelease: release(),
     packageManager: JSON.parse(await readFile(join(project, "package.json"), "utf8")).packageManager,
@@ -106,7 +121,12 @@ try {
     && Object.values(snapshot.gates).every(result => result.exitCode === 0);
   if (snapshot.gates.fixtures) snapshot.fixtures = JSON.parse(await readFile(join(root, "fixtures.json"), "utf8"));
   if (snapshot.passed) {
-    for (const name of ["report.html", "scanpath-filmstrip.png", "statechart.mmd", "state-trace.jsonl", "fixtures.json", "report-375.png", "report-1440.png", "paint-1440.png", "paint-412.png"]) {
+    const requiredEvidence = [
+      "report.html", "scanpath-filmstrip.png", "statechart.mmd", "state-trace.jsonl",
+      "fixtures.json", "report-375.png", "report-1440.png",
+      ...(includeReviewUi ? ["paint-1440.png", "paint-412.png"] : []),
+    ];
+    for (const name of requiredEvidence) {
       const data = await readFile(join(root, name));
       if (!data.length) throw Error(`Missing evidence in ${name}`);
       snapshot.evidence[name] = { bytes: data.length, sha256: sha(data) };
