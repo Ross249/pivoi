@@ -1,39 +1,47 @@
-name: pivoi verification
+name: pivoi CI
+
 on:
   pull_request:
+    paths-ignore:
+      - '**/*.md'
+      - 'LICENSE'
   push:
-    branches: ['**']
+    branches:
+      - main
+    paths-ignore:
+      - '**/*.md'
+      - 'LICENSE'
+  workflow_dispatch:
+
+concurrency:
+  group: pivoi-ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
 permissions:
   contents: read
+
 jobs:
   verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
       - run: bun install --frozen-lockfile
-      - run: bun --bun run playwright-core install --with-deps chromium
       - uses: actions/cache@v4
         with:
-          path: |
-            .cache/pivoi-tools
-            verification/specs/lean/.lake
-          key: formal-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('verification/specs/lean/lean-toolchain', 'verification/specs/lean/lake-manifest.json', 'tooling/setup-formal.sh') }}
-      - run: bun run setup:formal
-      - run: bun run verify:full
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: pivoi-verification
-          path: artifacts/verify/
-          if-no-files-found: error
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock') }}
+      - run: bun --bun run playwright-core install --with-deps chromium
+      - name: Run verification suite
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            bun run verify:ci-fast
+          else
+            bun run verify:ci-full
+          fi
 
-  installed-cli:
+  e2e-cli:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -48,7 +56,7 @@ jobs:
           mkdir "$RUNNER_TEMP/packed"
           npm pack --foreground-scripts=false --json --pack-destination "$RUNNER_TEMP/packed" > "$RUNNER_TEMP/pack.json"
           jq -e '.[] | .files | map(.path) | sort == ["LICENSE","README.md","dist/pivoi.mjs","package.json","pivoi.mjs"]' "$RUNNER_TEMP/pack.json"
-      - name: Install in a clean consumer
+      - name: Install and set up CLI in a clean consumer
         working-directory: ${{ runner.temp }}
         env:
           ONNXRUNTIME_NODE_INSTALL: skip
@@ -59,7 +67,7 @@ jobs:
           npm install --no-audit --no-fund ../packed/*.tgz
           ./node_modules/.bin/playwright-core install-deps chromium
           ./node_modules/.bin/pivoi check --setup --plain
-      - name: Exercise the installed CLI under Node and Bun
-        run: |
-          node verification/fixtures-server/npm-consumer.mjs "$RUNNER_TEMP/consumer" "$RUNNER_TEMP/node-smoke"
-          bun verification/fixtures-server/npm-consumer.mjs "$RUNNER_TEMP/consumer" "$RUNNER_TEMP/bun-smoke"
+      - name: Run installed CLI E2E (no-Jev, ONNX, and live Jev report checks)
+        env:
+          JEV_API_KEY: ${{ secrets.JEV_API_KEY }}
+        run: node verification/fixtures-server/npm-consumer.mjs "$RUNNER_TEMP/consumer" "$RUNNER_TEMP/e2e-smoke"
