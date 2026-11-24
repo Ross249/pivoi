@@ -13,6 +13,26 @@ export async function reviewAssets(
   reviewedFile?: string
 ) {
   const sheet = publicSheet(await readCorpus(root));
+  let plan: unknown;
+  try {
+    plan = JSON.parse(await readFile(join(root, "review-plan.json"), "utf8"));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+  }
+  if (plan !== undefined) {
+    if (!Array.isArray(plan) || !plan.length) throw Error("Review plan must contain case slots.");
+    sheet.plannedCases = plan.map((item: unknown) => {
+      if (!item || typeof item !== "object") throw Error("Invalid review plan case.");
+      const row = item as Record<string, unknown>;
+      for (const key of ["id", "site", "url", "device"])
+        if (typeof row[key] !== "string" || !(row[key] as string).trim())
+          throw Error("Missing review plan field: " + key);
+      return { id: row.id as string, site: row.site as string, url: row.url as string, device: row.device as string };
+    });
+    const ids = new Set(sheet.plannedCases.map((s) => s.id));
+    if (ids.size !== sheet.plannedCases.length || sheet.samples.some((s) => !ids.has(s.id)))
+      throw Error("Review plan must contain every ready sample exactly once.");
+  }
   const annotations = reviewedFile
     ? (await readFile(reviewedFile, "utf8"))
         .trim()

@@ -1,14 +1,19 @@
 import { emptyRecord, parseAnnotation, type Annotation, type ReviewSheet } from "./annotation.ts";
-import { polygonArea, simplifyStroke, type PaintPoint } from "./regions.ts";
+import { polygonArea, type PaintPoint } from "./regions.ts";
 const el = <T extends Element = HTMLElement>(id: string) => document.getElementById(id) as unknown as T;
 const input = (id: string) => el<HTMLInputElement>(id);
 const sheet: ReviewSheet = JSON.parse(el("corpus").textContent!);
+const plannedCases = sheet.plannedCases ?? sheet.samples;
+const awaitingCapture = plannedCases.length - sheet.samples.length;
 const initial: Annotation[] = JSON.parse(el("initial-annotations").textContent ?? "[]").map((r: unknown) =>
   parseAnnotation(r, sheet),
 );
 const prefix = "pivoi-paint-" + sheet.id;
+let noticeTimer: ReturnType<typeof setTimeout> | undefined;
 const notice = (text: string) => {
   el("notice").textContent = text;
+  clearTimeout(noticeTimer);
+  noticeTimer = setTimeout(() => { el("notice").textContent = ""; }, 6500);
 };
 let reviewer = "",
   current = 0,
@@ -20,10 +25,10 @@ let tool: "paint" | "shift-from" | "shift-to" = "paint",
 let started = performance.now(),
   playing = 0,
   diffGeneration = 0;
-let stroke: { pointer: number; target: SVGSVGElement; points: PaintPoint[] } | null = null;
+let stroke: { pointer: number; target: SVGSVGElement; start: PaintPoint; end: PaintPoint } | null = null;
 const histories = new Map<string, Annotation[]>();
 const sample = () => sheet.samples[current]!;
-const record = () => (answers[sample().id] ??= emptyRecord(sheet.id, sample(), reviewer));
+const record = () => (answers[sample().id] ??= { ...emptyRecord(sheet.id, sample(), reviewer), source: "rectangle" });
 const userKey = () => prefix + ":reviewer:" + encodeURIComponent(reviewer);
 const rowKey = (id: string) => userKey() + ":sample:" + encodeURIComponent(id);
 function readStored(key: string): unknown {
@@ -31,7 +36,7 @@ function readStored(key: string): unknown {
     const text = localStorage.getItem(key);
     return text ? JSON.parse(text) : null;
   } catch {
-    notice("無法讀取瀏覽器暫存，可匯入 JSONL 續標。");
+    notice("Browser storage is unavailable. Import JSONL to resume.");
     return null;
   }
 }
@@ -41,7 +46,7 @@ function storeRecord(a: Annotation) {
     localStorage.setItem(rowKey(a.sampleId), JSON.stringify(a));
   } catch {
     storageFailed = true;
-    notice("瀏覽器無法暫存，答案仍在本頁，請匯出 JSONL 保留進度。");
+    notice("Storage is unavailable. Your answers are still in this page. Export JSONL to save them.");
   }
 }
 function persist(changed = false) {
@@ -61,7 +66,7 @@ function persist(changed = false) {
     localStorage.setItem(prefix + ":active", JSON.stringify(reviewer));
   } catch {
     storageFailed = true;
-    notice("瀏覽器無法暫存，請匯出 JSONL 保留進度。");
+    notice("Storage is unavailable. Export JSONL to save completed answers.");
   }
 }
 function clock() {
@@ -94,13 +99,13 @@ function restore(id: string) {
     const a = parseAnnotation(value, sheet, "draft");
     if (a.reviewer === reviewer && a.sampleId === id) answers[id] = a;
   } catch {
-    notice("有一筆草稿無法套用到這組截圖。");
+    notice("A saved draft does not match this screenshot pair.");
   }
 }
 function switchReviewer(name: string) {
   clock();
   persist();
-  reviewer = name.trim() || reviewer || "本機-" + crypto.randomUUID().slice(0, 8);
+  reviewer = name.trim() || reviewer || "local-" + crypto.randomUUID().slice(0, 8);
   input("reviewer").value = reviewer;
   answers = Object.create(null);
   histories.clear();
@@ -150,7 +155,7 @@ function navigate(index: number) {
 function updateMode() {
   el<HTMLElement>("pair").dataset.mode = mode;
   el<HTMLElement>("pair").dataset.side = side;
-  el("mode").textContent = mode === "side" ? "原位閃切" : "左右並排";
+  el("mode").textContent = mode === "side" ? "Flip view" : "Side by side";
 }
 function flip() {
   cancelStroke();
@@ -210,9 +215,9 @@ function paint(target: SVGSVGElement, which: "before" | "after") {
   const a = record();
   if (which === "after") {
     for (const region of a.regions) polygon(target, region.points);
-    if (stroke) polygon(target, stroke.points, true);
-    if (a.attentionShift) marker(target, a.attentionShift.to, "終點");
-  } else if (a.attentionShift || shiftFrom) marker(target, a.attentionShift?.from ?? shiftFrom!, "起點");
+    if (stroke) polygon(target, rectanglePoints(stroke.start, stroke.end), true);
+    if (a.attentionShift) marker(target, a.attentionShift.to, "B");
+  } else if (a.attentionShift || shiftFrom) marker(target, a.attentionShift?.from ?? shiftFrom!, "A");
 }
 function paintAll() {
   paint(el("before-paint"), "before");
@@ -222,51 +227,61 @@ function paintAll() {
 function sync() {
   const a = record(),
     completed = Object.values(answers).filter((r) => r.reviewedAt).length;
-  el("progress").textContent = `已審 ${completed} / ${sheet.samples.length}`;
+  el("progress").textContent = `${completed} / ${plannedCases.length}`;
   const valid = Object.values(answers).filter((r) => r.reviewedAt && r.focusType !== "invalid_sample").length;
-  el("valid-count").textContent = `有效 ${valid} · 無法判讀 ${completed - valid}（至少需要 30 題有效答案）`;
+  el("valid-count").textContent = `${valid} usable · ${completed - valid} invalid · ${sheet.samples.length - completed} pending` +
+    (awaitingCapture ? ` · ${awaitingCapture} awaiting capture` : "");
   el("answer-status").textContent = a.reviewedAt
-    ? `本題已完成 · ${a.focusType === "regions" ? a.regions.length + " 個圈選區域" : a.focusType === "no_clear_focus" ? "畫面無明確焦點" : "無法判讀"}`
+    ? `Completed · ${a.focusType === "regions" ? a.regions.length + " focus regions" : a.focusType === "no_clear_focus" ? "No clear focus" : "Invalid sample"}`
     : a.regions.length
-      ? `已圈 ${a.regions.length} 個區域，確認後按「完成本題」。`
-      : "尚未完成";
+      ? `${a.regions.length} regions · Ready to complete`
+      : "Awaiting judgment";
   el("drawing-hint").textContent =
     tool === "shift-from"
-      ? "請點轉場前的視線起點。"
+      ? "Click your starting point in Before"
       : tool === "shift-to"
-        ? "再點轉場後的視線終點。"
-        : "按住畫筆圈選；B 回到畫筆、Z 復原。";
+        ? "Click the destination in After"
+        : "Drag on After to draw a focus box";
   el("draw-tool").setAttribute("aria-pressed", String(tool === "paint"));
   el("shift-tool").setAttribute("aria-pressed", String(tool !== "paint"));
   el<HTMLButtonElement>("shift-tool").disabled = sample().beforeIsBlank || a.regions.length === 0;
   el<HTMLButtonElement>("clear-shift").hidden = !a.attentionShift;
   el("shift-status").textContent = sample().beforeIsBlank
-    ? "前幀空白 · 轉移不適用"
+    ? "Blank before · Shift not applicable"
     : a.attentionShift
-      ? "已標記轉移起點與終點"
+      ? "Attention shift marked · A to B"
       : a.regions.length
-        ? "未標記視線轉移"
-        : "先圈選後幀的焦點，再標記轉移";
+        ? "No attention shift marked"
+        : "Draw an after-frame focus before marking a shift";
   el<HTMLButtonElement>("undo").disabled = !histories.get(sample().id)?.length;
   el<HTMLButtonElement>("complete").disabled = !a.focusType || tool !== "paint";
   el<HTMLButtonElement>("clear").disabled = !a.regions.length;
   for (const [i, option] of [...el<HTMLSelectElement>("sample").options].entries()) {
     const s = sheet.samples[i]!;
-    option.textContent = `${s.id} · ${s.site} · ${answers[s.id]?.reviewedAt ? "已完成" : "待審"}`;
+    option.textContent = `${s.id} · ${s.site} · ${answers[s.id]?.reviewedAt ? "Completed" : "Pending"}`;
   }
   el<HTMLButtonElement>("next-unreviewed").disabled = completed === sheet.samples.length;
   el<SVGSVGElement>("before-paint").classList.toggle("readonly", tool === "paint");
   paintAll();
+  el("export-count").textContent = String(completed);
+  el("region-count").textContent = `${a.regions.length}/12`;
+  el("save-status").textContent = storageFailed ? "Storage unavailable · Export your answers" : "Saved in this browser";
+  renderRegions();
+  if (el<HTMLDialogElement>("queue").open) renderQueue();
+  if (el<HTMLDialogElement>("json").open) el("json-record").textContent = JSON.stringify(a, null, 2);
 }
 function draw() {
   const s = sample(),
     a = record(),
     dt = Math.round(s.after.ms - s.before.ms);
   el<HTMLSelectElement>("sample").value = String(current);
-  el("title").textContent = `${s.id} · ${s.site}`;
-  el("source").textContent = s.url;
+  el("title").textContent = s.id;
+  el("source").textContent = new URL(s.url).hostname.replace(/^www\./u, "");
+  el("source").title = s.url;
   el("context").textContent =
-    `Δt = +${dt} ms · ${s.device} · ${s.viewport.width} × ${s.viewport.height} · ${s.before.id} → ${s.after.id}`;
+    `${s.device} · ${s.viewport.width}×${s.viewport.height}`;
+  el("blank-status").textContent = s.beforeIsBlank ? "Blank start" : "";
+  document.documentElement.style.setProperty("--frame-ratio", String(s.viewport.width / s.viewport.height));
   document.documentElement.style.setProperty(
     "--flip-width",
     (78 * s.viewport.width) / s.viewport.height + "vh",
@@ -277,11 +292,10 @@ function draw() {
   );
   for (const which of ["before", "after"] as const) {
     el<HTMLImageElement>(which).src = s[which].image;
-    el(which + "-caption").textContent =
-      (which === "before" ? "轉場前" : "轉場後 · 在此圈選") + ` · ${Math.round(s[which].ms)} ms`;
+    el(which + "-caption").textContent = `${Math.round(s[which].ms)} ms`;
   }
   el<HTMLImageElement>("zoom-img").src = s.after.image;
-  el("replay").textContent = `慢速重播（${Math.max(300, Math.min(3000, dt))} ms）`;
+  el("replay").title = `Replay the pair at ${Math.max(300, Math.min(3000, dt))} ms`;
   el<HTMLTextAreaElement>("note").disabled = !reviewer;
   el<HTMLTextAreaElement>("note").value = a.note;
   el<HTMLButtonElement>("prev").disabled = current === 0;
@@ -289,6 +303,71 @@ function draw() {
   sync();
   updateMode();
   void difference();
+}
+function renderQueue() {
+  const query = input("queue-search").value.trim().toLowerCase();
+  const filter = el<HTMLSelectElement>("queue-filter").value;
+  const list = el("queue-list");
+  list.replaceChildren();
+  for (const item of plannedCases) {
+    const index = sheet.samples.findIndex(s => s.id === item.id);
+    const ready = sheet.samples[index];
+    const answer = answers[item.id];
+    const completed = Boolean(answer?.reviewedAt);
+    const invalid = completed && answer?.focusType === "invalid_sample";
+    if (!`${item.id} ${item.site} ${item.url}`.toLowerCase().includes(query)) continue;
+    if (filter === "pending" && (completed || !ready)) continue;
+    if (filter === "complete" && !completed) continue;
+    if (filter === "invalid" && !invalid) continue;
+    if (filter === "capture" && ready) continue;
+    const button = document.createElement("button");
+    button.className = "queue-case";
+    button.disabled = !ready;
+    button.setAttribute("aria-current", String(index === current));
+    const title = document.createElement("span");
+    title.textContent = item.site;
+    const meta = document.createElement("small");
+    meta.textContent = `${item.id} · ${item.device}` + (ready ? ` · ${Math.round(ready.after.ms - ready.before.ms)} ms` : "");
+    title.append(meta);
+    const status = document.createElement("span");
+    status.className = "queue-state";
+    status.textContent = !ready ? "Awaiting capture" : invalid ? "Invalid" : completed ? "Completed" : answer?.focusType ? "Draft" : "Pending";
+    button.append(title, status);
+    button.addEventListener("click", () => {
+      el<HTMLDialogElement>("queue").close();
+      navigate(index);
+    });
+    list.append(button);
+  }
+  el("queue-summary").textContent = `${list.childElementCount} of ${plannedCases.length} cases · ${sheet.samples.length} available`;
+  if (!list.childElementCount) {
+    const empty = document.createElement("p");
+    empty.className = "dialog-body muted";
+    empty.textContent = "No cases match this filter.";
+    list.append(empty);
+  }
+}
+function renderRegions() {
+  const list = el("region-list");
+  list.replaceChildren();
+  for (const [index, region] of record().regions.entries()) {
+    const button = document.createElement("button");
+    button.textContent = `Region ${index + 1} ×`;
+    button.setAttribute("aria-label", `Remove region ${index + 1}`);
+    button.addEventListener("click", () => {
+      remember();
+      const a = record();
+      a.regions = a.regions.filter(r => r.id !== region.id);
+      if (!a.regions.length) {
+        a.focusType = null;
+        a.attentionShift = null;
+        tool = "paint";
+        shiftFrom = null;
+      }
+      edited();
+    });
+    list.append(button);
+  }
 }
 function position(event: PointerEvent, target: SVGSVGElement): PaintPoint {
   const box = target.getBoundingClientRect();
@@ -298,10 +377,15 @@ function position(event: PointerEvent, target: SVGSVGElement): PaintPoint {
     y: clamp((event.clientY - box.top) / box.height),
   };
 }
+function rectanglePoints(start: PaintPoint, end: PaintPoint): PaintPoint[] {
+  const left = Math.min(start.x, end.x), right = Math.max(start.x, end.x);
+  const top = Math.min(start.y, end.y), bottom = Math.max(start.y, end.y);
+  return [{ x: left, y: top }, { x: right, y: top }, { x: right, y: bottom }, { x: left, y: bottom }];
+}
 function attachCanvas(id: string, which: "before" | "after") {
   const target = el<SVGSVGElement>(id);
   target.addEventListener("pointerdown", (event) => {
-    if (event.button !== 0 || !needName()) return;
+    if (!event.isPrimary || event.button !== 0 || !needName()) return;
     if (which === "before" && tool === "paint") return;
     event.preventDefault();
     const p = position(event, target);
@@ -320,46 +404,45 @@ function attachCanvas(id: string, which: "before" | "after") {
       return;
     }
     if (tool === "shift-from") {
-      notice("請先點前幀的視線起點，再點後幀終點。");
+      notice("Click a starting point in Before, then a destination in After.");
       return;
     }
     if (tool !== "paint" || which !== "after" || stroke) return;
     if (record().regions.length >= 12) {
-      notice("每題最多圈選 12 個區域，可先復原或清除。");
+      notice("A case supports up to 12 regions. Undo or remove a region to continue.");
       return;
     }
     stopPlayback();
-    stroke = { pointer: event.pointerId, target, points: [p] };
+    stroke = { pointer: event.pointerId, target, start: p, end: p };
     target.setPointerCapture(event.pointerId);
     paintAll();
   });
   target.addEventListener("pointermove", (event) => {
     if (!stroke || stroke.pointer !== event.pointerId || stroke.target !== target) return;
-    const p = position(event, target),
-      last = stroke.points.at(-1)!;
-    if (Math.hypot(p.x - last.x, p.y - last.y) < 0.001) return;
-    stroke.points.push(p);
-    if (stroke.points.length > 2048) stroke.points = simplifyStroke(stroke.points, 1024);
+    stroke.end = position(event, target);
     paintAll();
   });
   target.addEventListener("pointerup", (event) => {
     if (!stroke || stroke.pointer !== event.pointerId || stroke.target !== target) return;
-    const points = simplifyStroke([...stroke.points, position(event, target)]);
+    const points = rectanglePoints(stroke.start, position(event, target));
     stroke = null;
     target.releasePointerCapture(event.pointerId);
-    if (points.length < 3 || polygonArea(points) < 0.00001) {
-      notice("請按住拖曳圈出區域，單點不會儲存成答案。");
+    if (polygonArea(points) < 0.00001) {
+      notice("Press and drag to the opposite corner to draw a box with visible area.");
       paintAll();
       return;
     }
     remember();
+    record().source = !record().regions.length || record().source === "rectangle" ? "rectangle" : "mixed";
     record().focusType = "regions";
     record().regions.push({ id: crypto.randomUUID(), points });
     edited();
   });
-  target.addEventListener("pointercancel", cancelStroke);
-  target.addEventListener("lostpointercapture", () => {
-    if (stroke?.target === target) cancelStroke();
+  target.addEventListener("pointercancel", (event) => {
+    if (stroke?.target === target && stroke.pointer === event.pointerId) cancelStroke();
+  });
+  target.addEventListener("lostpointercapture", (event) => {
+    if (stroke?.target === target && stroke.pointer === event.pointerId) cancelStroke();
   });
 }
 function undo() {
@@ -374,7 +457,7 @@ function undo() {
   }
 }
 function complete() {
-  if (!needName() || !record().focusType || tool !== "paint") return;
+  if (!needName() || !record().focusType || tool !== "paint" || stroke) return;
   clock();
   const a = record();
   a.hijacked =
@@ -388,7 +471,7 @@ function complete() {
     parseAnnotation(a, sheet);
     persist(true);
     sync();
-    notice("本題已儲存，可繼續下一題。");
+    notice("Case completed. Continue with Next pending.");
   } catch (error) {
     a.reviewedAt = null;
     notice(String(error));
@@ -431,7 +514,7 @@ async function difference() {
       persist();
     }
   } catch (error) {
-    if (generation === diffGeneration) notice("無法顯示差異圖 · " + String(error));
+    if (generation === diffGeneration) notice("Pixel diff unavailable · " + String(error));
   }
 }
 function exportFile() {
@@ -442,7 +525,7 @@ function exportFile() {
     answers[s.id]?.reviewedAt ? [parseAnnotation(answers[s.id], sheet)] : [],
   );
   if (!rows.length) {
-    notice("請先完成一題；未完成的圈選已儲存為草稿。");
+    notice("Complete a case to export. Unfinished drawings are saved as drafts.");
     return;
   }
   const url = URL.createObjectURL(
@@ -454,10 +537,10 @@ function exportFile() {
   link.click();
   requestAnimationFrame(() => requestAnimationFrame(() => URL.revokeObjectURL(url)));
   notice(
-    `已匯出 ${rows.length} / ${sheet.samples.length} 題。` +
+    `Exported ${rows.length} of ${sheet.samples.length} cases. ` +
       (rows.length < sheet.samples.length
-        ? `尚有 ${sheet.samples.length - rows.length} 題待審。`
-        : "全部完成。"),
+        ? `${sheet.samples.length - rows.length} cases remain pending.`
+        : "All available cases reviewed.") + (awaitingCapture ? ` ${awaitingCapture} planned cases await capture.` : ""),
   );
 }
 async function importFile(file: File) {
@@ -469,7 +552,7 @@ async function importFile(file: File) {
       .map((line) => parseAnnotation(JSON.parse(line), sheet));
     const names = new Set(rows.map((r) => r.reviewer));
     if (names.size !== 1 || new Set(rows.map((r) => r.sampleId)).size !== rows.length)
-      throw Error("需為同一位審核者，且不可有重複題號。");
+      throw Error("Use one reviewer per file and unique sample IDs.");
     switchReviewer(rows[0]!.reviewer);
     for (const a of rows) {
       const old = answers[a.sampleId];
@@ -484,10 +567,10 @@ async function importFile(file: File) {
     draw();
     persist();
     notice(
-      `已匯入 ${rows.length} 筆圈選答案。` + (storageFailed ? "瀏覽器無法暫存，請立即匯出保留進度。" : ""),
+      `Imported ${rows.length} answers. ` + (storageFailed ? "Storage is unavailable. Export immediately to save your answers." : ""),
     );
   } catch (error) {
-    notice("匯入失敗 · " + String(error));
+    notice("Import failed · " + String(error));
   }
   input("import").value = "";
 }
@@ -594,12 +677,14 @@ document.addEventListener("keydown", (event) => {
     event.altKey ||
     event.ctrlKey ||
     event.metaKey ||
+    Boolean(document.querySelector("#help[open], #queue[open], #json[open]")) ||
     (event.target instanceof HTMLElement &&
       event.target.matches("input,textarea,select,[contenteditable=true]"))
   )
     return;
   const key = event.key.toLowerCase();
-  if (key === " ") {
+  if (key === "escape") cancelStroke();
+  else if (key === " ") {
     event.preventDefault();
     flip();
   } else if (key === "z") undo();
@@ -636,5 +721,30 @@ window.addEventListener("storage", (event) => {
     el<HTMLTextAreaElement>("note").value = record().note;
   sync();
 });
+for (const id of ["queue", "help", "json"]) {
+  el(id + "-open").addEventListener("click", () => {
+    clock();
+    cancelStroke();
+    stopPlayback();
+    if (id === "queue") renderQueue();
+    if (id === "json") el("json-record").textContent = JSON.stringify(record(), null, 2);
+    el<HTMLDialogElement>(id).showModal();
+  });
+}
+for (const button of document.querySelectorAll<HTMLButtonElement>("[data-close]")) {
+  button.addEventListener("click", () => el<HTMLDialogElement>(button.dataset.close!).close());
+}
+input("queue-search").addEventListener("input", renderQueue);
+el("queue-filter").addEventListener("change", renderQueue);
+el("details-toggle").addEventListener("click", () => {
+  const details = el("details");
+  details.hidden = !details.hidden;
+  el("details-toggle").setAttribute("aria-expanded", String(!details.hidden));
+});
+setInterval(() => {
+  if (document.hidden) return;
+  const seconds = Math.floor((record().elapsedMs + performance.now() - started) / 1000);
+  el("elapsed").textContent = `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
+}, 1000);
 const active = readStored(prefix + ":active");
 switchReviewer(typeof active === "string" ? active : initial[0]?.reviewer ?? "");

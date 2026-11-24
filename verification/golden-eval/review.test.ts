@@ -46,15 +46,13 @@ async function pick(page: Page, width: number) {
   await page.locator("#after").evaluate(async (el) => (el as HTMLImageElement).decode());
   return index;
 }
-async function circle(page: Page, target = "#after-paint", x = 0.43, y = 0.4) {
+async function drawBox(page: Page, target = "#after-paint", x = 0.43, y = 0.4) {
   await page.locator(target).scrollIntoViewIfNeeded();
   const b = await page.locator(target).boundingBox();
   assert.ok(b);
-  for (let i = 0; i <= 28; i++) {
-    const a = (i * Math.PI * 2) / 28;
-    await page.mouse.move(b.x + b.width * (x + 0.12 * Math.cos(a)), b.y + b.height * (y + 0.1 * Math.sin(a)));
-    if (i === 0) await page.mouse.down();
-  }
+  await page.mouse.move(b.x + b.width * (x - 0.12), b.y + b.height * (y - 0.1));
+  await page.mouse.down();
+  await page.mouse.move(b.x + b.width * (x + 0.12), b.y + b.height * (y + 0.1), { steps: 4 });
   await page.mouse.up();
 }
 async function exported(page: Page, name = "painted.jsonl") {
@@ -70,7 +68,7 @@ async function exported(page: Page, name = "painted.jsonl") {
       .map((line) => JSON.parse(line)),
   };
 }
-test("PAINT-UI1 freehand regions replace candidate choices and survive reload, export and import", async () => {
+test("PAINT-UI1 rectangular regions replace candidate choices and survive reload, export and import", async () => {
   const page = await pageAt();
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
@@ -81,18 +79,19 @@ test("PAINT-UI1 freehand regions replace candidate choices and survive reload, e
     const index = await pick(page, 1440);
     const masked = await page.locator("#corpus").textContent();
     assert.doesNotMatch(masked ?? "", /"(?:candidates|weight|motion|transition|state|dom)"\s*:/u);
-    await circle(page);
-    await circle(page, "#after-paint", 0.72, 0.65);
+    await drawBox(page);
+    await drawBox(page, "#after-paint", 0.72, 0.65);
     assert.equal(await page.locator("#after-paint polygon").count(), 2);
     await page.locator("#undo").click();
     assert.equal(await page.locator("#after-paint polygon").count(), 1);
     await page.locator("#enlarge").click();
-    await circle(page, "#zoom-paint", 0.72, 0.65);
+    await drawBox(page, "#zoom-paint", 0.72, 0.65);
     await page.locator("#close").click();
     assert.equal(await page.locator("#after-paint polygon").count(), 2);
     await page.locator("#shift-tool").click();
     await page.locator("#before-paint").click({ position: { x: 60, y: 55 } });
     await page.locator("#after-paint").click({ position: { x: 150, y: 160 } });
+    if (await page.locator("#details").isHidden()) await page.locator("#details-toggle").click();
     await page.locator("#note").fill("Independent regions");
     await page.locator("#complete").click();
     await page.reload();
@@ -105,7 +104,8 @@ test("PAINT-UI1 freehand regions replace candidate choices and survive reload, e
     assert.equal(a.regions.length, 2);
     assert.equal(a.hijacked, "yes");
     assert.ok(a.attentionShift);
-    assert.ok(a.regions.every((r: { points: unknown[] }) => r.points.length > 3));
+    assert.equal(a.source, "rectangle");
+    assert.ok(a.regions.every((r: { points: unknown[] }) => r.points.length === 4));
     assert.ok(
       a.regions[0].points.every(
         (p: { x: number; y: number }) => p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1,
@@ -115,7 +115,7 @@ test("PAINT-UI1 freehand regions replace candidate choices and survive reload, e
     const second = await pageAt();
     try {
       await second.locator("#import").setInputFiles(path);
-      await second.waitForFunction(() => document.querySelector("#notice")?.textContent?.includes("已匯入"));
+      await second.waitForFunction(() => document.querySelector("#notice")?.textContent?.includes("Imported"));
       await second.locator("#sample").selectOption(String(index));
       assert.equal(await second.locator("#after-paint polygon").count(), 2);
     } finally {
@@ -135,7 +135,7 @@ for (const [width, height] of [
     try {
       await name(page, "Geometry");
       await pick(page, width);
-      await circle(page);
+      await drawBox(page);
       for (const screenWidth of [width, Math.round(width * 0.8)]) {
         await page.setViewportSize({ width: screenWidth, height });
         const error = await page.evaluate(() => {
@@ -161,14 +161,14 @@ for (const [width, height] of [
       await page.locator("#complete").click();
       const { rows } = await exported(page, `geometry-${width}.jsonl`);
       assert.equal(rows[0].viewedDiff, true);
-      assert.ok(Math.abs(rows[0].regions[0].points[0].x - 0.55) < 0.01);
-      assert.ok(Math.abs(rows[0].regions[0].points[0].y - 0.4) < 0.01);
+      assert.ok(Math.abs(rows[0].regions[0].points[0].x - 0.31) < 0.01);
+      assert.ok(Math.abs(rows[0].regions[0].points[0].y - 0.3) < 0.01);
       await page.locator("#mode").click();
-      await circle(page);
+      await drawBox(page);
       await page.locator("#complete").click();
       const flip = await exported(page, `flip-${width}.jsonl`);
-      assert.ok(Math.abs(flip.rows[0].regions.at(-1).points[0].x - 0.55) < 0.01);
-      assert.ok(Math.abs(flip.rows[0].regions.at(-1).points[0].y - 0.4) < 0.01);
+      assert.ok(Math.abs(flip.rows[0].regions.at(-1).points[0].x - 0.31) < 0.01);
+      assert.ok(Math.abs(flip.rows[0].regions.at(-1).points[0].y - 0.3) < 0.01);
       const evidence = process.env.PIVOI_VERIFY_DIR ?? process.env.PIVOI_REVIEW_EVIDENCE;
       if (evidence) await page.screenshot({ path: join(evidence, `paint-${width}.png`), fullPage: true });
     } finally {
@@ -181,13 +181,13 @@ test("PAINT-UI3 no-change, invalid samples and incomplete drawings retain distin
     await name(page, "States");
     await page.locator("#no-focus").click();
     await page.locator("#next").click();
-    await circle(page);
+    await drawBox(page);
     await page.reload();
     assert.equal(await page.locator("#after-paint polygon").count(), 1);
     const result = await exported(page, "partial.jsonl");
     assert.equal(result.rows.length, 1);
     assert.equal(result.rows[0].focusType, "no_clear_focus");
-    assert.match(await page.locator("#notice").innerText(), /尚有 [0-9]+/u);
+    assert.match(await page.locator("#notice").innerText(), /[0-9]+ cases remain pending/u);
     await page.locator("#invalid").click();
     const invalid = await exported(page, "invalid.jsonl");
     assert.equal(invalid.rows[1].focusType, "invalid_sample");
@@ -245,11 +245,11 @@ test("PAINT-UI5 separate tabs preserve separate samples and a changed reviewer h
     await b.locator("#next").click();
     await b.locator("#invalid").click();
     await a.reload();
-    assert.match(await a.locator("#progress").innerText(), /已審 2/u);
+    assert.match(await a.locator("#progress").innerText(), /2 \//u);
     await name(a, "another");
-    assert.match(await a.locator("#progress").innerText(), /已審 0/u);
+    assert.match(await a.locator("#progress").innerText(), /0 \//u);
     await name(a, "active");
-    assert.match(await a.locator("#progress").innerText(), /已審 2/u);
+    assert.match(await a.locator("#progress").innerText(), /2 \//u);
   } finally {
     await context.close();
   }

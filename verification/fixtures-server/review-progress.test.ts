@@ -35,7 +35,7 @@ test("PAINT-PROGRESS completed freehand records can seed a continuation page wit
     ]);
     const page = await browser.newPage({ offline: true });
     await page.goto(pathToFileURL(html).href);
-    assert.match(await page.locator("#progress").innerText(), /已審 1/u);
+    assert.match(await page.locator("#progress").innerText(), /1 \//u);
     await page.locator("#next-unreviewed").click();
     await page.locator("#no-focus").click();
     const download = page.waitForEvent("download");
@@ -50,7 +50,7 @@ test("PAINT-PROGRESS completed freehand records can seed a continuation page wit
     assert.equal(rows[0].focusType, record.focusType);
     assert.equal(rows[0].images.after, record.images.after);
     await page.reload();
-    assert.match(await page.locator("#progress").innerText(), /已審 2/u);
+    assert.match(await page.locator("#progress").innerText(), /2 \//u);
   } finally {
     await browser.close();
     await rm(dir, { recursive: true, force: true });

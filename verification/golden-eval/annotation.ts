@@ -19,6 +19,7 @@ export interface PublicSample {
 export interface ReviewSheet {
   id: string;
   samples: PublicSample[];
+  plannedCases?: Pick<PublicSample, "id" | "site" | "url" | "device">[];
 }
 export interface Annotation {
   schemaVersion: typeof annotationVersion;
@@ -31,7 +32,7 @@ export interface Annotation {
   attentionShift: { from: PaintPoint; to: PaintPoint } | null;
   hijacked: Hijacked | null;
   elapsedMs: number;
-  source: "freehand";
+  source: "freehand" | "rectangle" | "mixed";
   viewedDiff: boolean;
   note: string;
   reviewedAt: string | null;
@@ -120,7 +121,7 @@ export function parseAnnotation(
       Object.keys(a.images).length === 2,
     "screenshot hashes",
   );
-  check(a.source === "freehand" && typeof a.viewedDiff === "boolean", "source / viewedDiff");
+  check(["freehand", "rectangle", "mixed"].includes(a.source) && typeof a.viewedDiff === "boolean", "source / viewedDiff");
   check(
     a.focusType === null || ["regions", "no_clear_focus", "invalid_sample"].includes(a.focusType),
     "focusType",
@@ -145,7 +146,7 @@ export function parseAnnotation(
       "polygon points",
     );
     region.points.forEach(point);
-    check(polygonArea(region.points) >= 0.00001, "圈選範圍太小，請圈出一個區域");
+    check(polygonArea(region.points) >= 0.00001, "標註範圍太小，請框選一個區域");
   }
   check((a.focusType === "regions") === a.regions.length > 0, "focusType / regions");
   if (a.attentionShift !== null) {
