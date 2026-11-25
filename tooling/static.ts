@@ -165,6 +165,84 @@ async function verifyLint(): Promise<void> {
   console.log(`${examples.length + 1} negative lint examples rejected with repair guidance`);
 }
 
+interface PackageManifest {
+  name?: string;
+  version?: string;
+  private?: boolean;
+  dependencies?: Record<string, string>;
+  devDependencies?: Record<string, string>;
+  optionalDependencies?: Record<string, string>;
+  peerDependencies?: Record<string, string>;
+}
+
+const dependencyFields = ["dependencies", "devDependencies", "optionalDependencies", "peerDependencies"] as const;
+
+function validateWorkspaceManifests(entries: readonly { path: string; isWorkspace: boolean; manifest: PackageManifest }[]): void {
+  const seen = new Map<string, { version: string; source: string }>();
+  for (const { path, isWorkspace, manifest } of entries) {
+    if (isWorkspace) {
+      assert.equal(manifest.private, true, `Workspace package ${path} must declare "private": true`);
+      assert.equal(manifest.version, "0.0.0", `Workspace package ${path} must pin "version": "0.0.0"`);
+    }
+    for (const field of dependencyFields) {
+      const deps = manifest[field];
+      if (!deps) continue;
+      for (const [name, version] of Object.entries(deps)) {
+        const source = `${path}#${field}`;
+        const existing = seen.get(name);
+        if (!existing) {
+          seen.set(name, { version, source });
+        } else {
+          assert.equal(
+            version,
+            existing.version,
+            `Dependency version mismatch for "${name}": ${existing.version} (${existing.source}) vs ${version} (${source})`,
+          );
+        }
+      }
+    }
+  }
+}
+
+async function verifyWorkspaceManifests(): Promise<void> {
+  const rootManifest = JSON.parse(await readFile("package.json", "utf8")) as PackageManifest;
+  const manifests: { path: string; isWorkspace: boolean; manifest: PackageManifest }[] = [
+    { path: "package.json", isWorkspace: false, manifest: rootManifest },
+  ];
+  const entries = (await readdir("packages", { withFileTypes: true }))
+    .filter(entry => entry.isDirectory())
+    .sort((a, b) => a.name.localeCompare(b.name, "en"));
+  for (const entry of entries) {
+    const manifestPath = join("packages", entry.name, "package.json");
+    const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as PackageManifest;
+    manifests.push({ path: manifestPath, isWorkspace: true, manifest });
+  }
+  validateWorkspaceManifests(manifests);
+
+  assert.throws(
+    () =>
+      validateWorkspaceManifests([
+        { path: "package.json", isWorkspace: false, manifest: { dependencies: { sharp: "0.34.5" } } },
+        { path: "packages/sample/package.json", isWorkspace: true, manifest: { private: true, version: "0.0.0", dependencies: { sharp: "0.34.4" } } },
+      ]),
+    /Dependency version mismatch for "sharp"/u,
+  );
+  assert.throws(
+    () =>
+      validateWorkspaceManifests([
+        { path: "packages/sample/package.json", isWorkspace: true, manifest: { private: true, version: "0.1.0" } },
+      ]),
+    /must pin "version": "0\.0\.0"/u,
+  );
+  assert.throws(
+    () =>
+      validateWorkspaceManifests([
+        { path: "packages/sample/package.json", isWorkspace: true, manifest: { private: false, version: "0.0.0" } },
+      ]),
+    /must declare "private": true/u,
+  );
+}
+
 async function verifyArchitecture(): Promise<void> {
   const result = await runDependencyCruise(["packages"], { outputType: "err" });
   if (typeof result.output === "string" && result.output.length > 0) {
@@ -188,6 +266,7 @@ function run(command: string, args: string[]): Promise<void> {
 
 const results = await Promise.allSettled([
   verifyTypeScriptOnly(),
+  verifyWorkspaceManifests(),
   run(process.execPath, ["--bun", "run", "tsc", "--noEmit"]),
   run(process.execPath, ["--bun", "run", "knip"]),
   verifyArchitecture(),
