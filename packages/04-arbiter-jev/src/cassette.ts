@@ -14,7 +14,7 @@ export function canonicalJson(value: unknown): string {
       .map(([key, item]) => `${JSON.stringify(key)}:${canonicalJson(item)}`).join(",")}}`;
   }
   const json = JSON.stringify(value);
-  if (json === undefined) throw Error("Cassette keys require JSON-compatible values.");
+  if (json === undefined) throw new Error("Cassette keys require JSON-compatible values.");
   return json;
 }
 

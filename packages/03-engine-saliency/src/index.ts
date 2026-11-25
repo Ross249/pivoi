@@ -160,7 +160,7 @@ export function createSaliencyEngine(options: Options): SaliencyPort {
         if (options.kind !== "heuristic") {
           try {
             if (!options.path)
-              throw Error(
+              throw new Error(
                 `Supply a local ${options.kind.toUpperCase()} ONNX graph to enable model inference.`,
               );
             const model = await loadStaticModel(options.path, options.kind);

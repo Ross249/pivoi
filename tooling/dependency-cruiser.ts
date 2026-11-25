@@ -20,7 +20,7 @@ const layers: readonly LayerSpec[] = [
 
 const pathFor = (index: number): string => {
   const layer = layers[index];
-  if (!layer) throw Error(`Unknown layer index ${index}`);
+  if (!layer) throw new Error(`Unknown layer index ${index}`);
   return layer.directory;
 };
 

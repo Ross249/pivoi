@@ -6,12 +6,16 @@ import { mountPlayer } from "./studio-player.ts";
 import styles from "./studio.css" with { type: "text" };
 
 function mountStudio(player: typeof mountPlayer, panels: typeof mountPanels, tips: typeof bindStudioTips, heat: typeof heatPixels) {
-  const byId = (id: string) => document.getElementById(id)!;
+  function requireElement<T extends Element>(element: T | null, selector: string): T {
+    if (!element) throw new Error(`Missing studio element: ${selector}`);
+    return element;
+  }
+  const byId = (id: string) => requireElement(document.getElementById(id), "#" + id);
   const devices = document.querySelectorAll<HTMLButtonElement>("button[data-device]");
   const themes = document.querySelectorAll<HTMLButtonElement>("button[data-theme]");
   const alternate = document.querySelector<HTMLTemplateElement>("#alternate-panels");
   const reports = new Map<string, AuditReport>();
-  const shell = document.querySelector<HTMLElement>(".device-shell")!;
+  const shell = requireElement(document.querySelector<HTMLElement>(".device-shell"), ".device-shell");
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
   let stop: (() => void) | undefined;
   let current: string | undefined;
@@ -25,7 +29,8 @@ function mountStudio(player: typeof mountPlayer, panels: typeof mountPanels, tip
     const fallback = () => {
       img.remove();
       badge.classList.remove("has-icon");
-      badge.querySelector("span")!.hidden = false;
+      const fallbackSpan = badge.querySelector("span");
+      if (fallbackSpan) fallbackSpan.hidden = false;
     };
     img.onerror = fallback;
     if (img.complete && !img.naturalWidth) fallback();
@@ -36,18 +41,23 @@ function mountStudio(player: typeof mountPlayer, panels: typeof mountPanels, tip
     document.documentElement.classList.toggle("dark", theme === "dark");
     for (const button of themes) button.setAttribute("aria-pressed", String(button.dataset.theme === theme));
   }
-  for (const button of themes) button.onclick = () => applyTheme(button.dataset.theme!);
+  for (const button of themes) {
+    button.onclick = () => {
+      if (button.dataset.theme) applyTheme(button.dataset.theme);
+    };
+  }
   applyTheme("light");
   tips();
 
   function read(device: string) {
     const cached = reports.get(device);
     if (cached) return cached;
-    const source = document.querySelector<HTMLScriptElement>('script[type="application/json"][data-device="' + device + '"]')!;
-    const report: AuditReport = JSON.parse(source.textContent!);
+    const sourceSelector = 'script[type="application/json"][data-device="' + device + '"]';
+    const source = requireElement(document.querySelector<HTMLScriptElement>(sourceSelector), sourceSelector);
+    const report: AuditReport = JSON.parse(source.textContent ?? "");
     for (const [index, frame] of report.frames.entries()) {
       const image = byId(source.id + "-shot-" + index);
-      frame.screenshot = image.textContent!;
+      frame.screenshot = image.textContent ?? "";
       image.remove();
     }
     source.remove();
@@ -99,8 +109,13 @@ function mountStudio(player: typeof mountPlayer, panels: typeof mountPanels, tip
     transition = undefined;
     if (!stop) show(selected);
   });
-  for (const button of devices) button.onclick = () => select(button.dataset.device!);
-  select(byId("data").dataset.device!);
+  for (const button of devices) {
+    button.onclick = () => {
+      if (button.dataset.device) select(button.dataset.device);
+    };
+  }
+  const initialDevice = byId("data").dataset.device;
+  if (initialDevice) select(initialDevice);
 }
 
 function payload(report: AuditReport, id: string, device: string): string {

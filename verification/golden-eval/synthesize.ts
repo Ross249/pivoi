@@ -162,7 +162,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     options: { annotations: { type: "string" }, corpus: { type: "string" }, out: { type: "string" } },
   });
   if (!values.annotations || !values.out)
-    throw Error("Use --annotations FILE --out DIRECTORY [--corpus DIRECTORY]");
+    throw new Error("Use --annotations FILE --out DIRECTORY [--corpus DIRECTORY]");
   console.log(
     await synthesize(resolve(values.annotations), resolve(values.corpus ?? corpusRoot), resolve(values.out)),
   );

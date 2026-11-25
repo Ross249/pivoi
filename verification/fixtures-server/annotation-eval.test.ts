@@ -172,7 +172,7 @@ test("AUDIT-EVAL3 live orchestration respects its concurrency limit and records 
     const reused = (await evaluate(
       { annotations: file, destination: join(dir, "retry"), mode: "live", concurrency: 3, cassettes },
       () => {
-        throw Error("An existing recording must be rejected before any live calls");
+        throw new Error("An existing recording must be rejected before any live calls");
       },
     )) as { status: string; onlineRequests: number; error: string };
     assert.equal(reused.status, "incomplete");
@@ -187,7 +187,7 @@ test("AUDIT-EVAL3 live orchestration respects its concurrency limit and records 
         cassettes,
       },
       () => {
-        throw Error("Replay must not call provider");
+        throw new Error("Replay must not call provider");
       },
     )) as { status: string; onlineRequests: number };
     assert.equal(replay.status, "replay-complete");

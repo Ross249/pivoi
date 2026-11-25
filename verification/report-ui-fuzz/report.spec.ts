@@ -46,7 +46,7 @@ test("50 interactions preserve a self-contained, responsive, error-free report",
 
     async function invariant(): Promise<void> {
       await page.locator("#shot").evaluate(img => {
-        if (!(img instanceof HTMLImageElement)) throw Error("Expected a captured image.");
+        if (!(img instanceof HTMLImageElement)) throw new Error("Expected a captured image.");
         return img.decode();
       });
       const visible = await page.evaluate(() => {
@@ -55,7 +55,7 @@ test("50 interactions preserve a self-contained, responsive, error-free report",
         const overlay = document.querySelector<SVGSVGElement>("#overlay");
         const timeline = document.querySelector<HTMLInputElement>("#timeline");
         const box = overlay?.viewBox.baseVal;
-        if (!stage || !shot || !overlay || !timeline || !box) throw Error("Report player missing");
+        if (!stage || !shot || !overlay || !timeline || !box) throw new Error("Report player missing");
         const circles = [...overlay.querySelectorAll("circle")];
         const validCoordinates = circles.every(circle => {
           const cx = Number(circle.getAttribute("cx")), cy = Number(circle.getAttribute("cy"));

@@ -38,7 +38,7 @@ const signal = new AbortController().signal;
 
 test("JEV-1 all eight fixture inputs replay their recorded provider decisions without network access", async (context) => {
   const http = context.mock.method(globalThis, "fetch", () => {
-    throw Error("Replay attempted an HTTP request.");
+    throw new Error("Replay attempted an HTTP request.");
   });
   const arbiter = createArbiter({ directory: committed });
   assert.equal(new Set(stored.map((item) => item.fixture)).size, 8);
@@ -397,7 +397,7 @@ test("JEV-7 settled-view with >=2 candidates omits none from criteria and append
 
 test("JEV-8 local no-Jev arbiter scores frames deterministically without network, handles overlays and static reflows", async (context) => {
   const http = context.mock.method(globalThis, "fetch", () => {
-    throw Error("Local no-Jev arbiter must never call fetch.");
+    throw new Error("Local no-Jev arbiter must never call fetch.");
   });
   const local = createLocalArbiter();
   assert.equal(local.modelId, localModelId);

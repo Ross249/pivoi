@@ -107,6 +107,8 @@ async function verifyLint(): Promise<void> {
     ["06-reporter", "export function render(x: number): string { return String(x); }", "gaze(branded-domain-primitives)"],
     ["07-cli", "// TODO workaround\nexport const sample = true;", "gaze(no-comment-slop)"],
     ["07-cli", "export const runtime = Bun.version;", "eslint(no-restricted-globals)"],
+    ["07-cli", "export function fail(): never { throw Error('boom'); }", "unicorn(throw-new-error)"],
+    ["07-cli", "export function first(items: readonly string[]): string { return items[0]!; }", "typescript(no-non-null-assertion)"],
   ];
 
   const negativeDir = await mkdtemp(join(tmpdir(), "pivoi-negative-lint-"));
@@ -126,8 +128,13 @@ async function verifyLint(): Promise<void> {
       await writeFile(file, `${code}\n`);
       written.push({ file, expected });
     }
+    const toolingDir = join(negativeDir, "tooling");
+    await mkdir(toolingDir, { recursive: true });
+    const toolingSlop = join(toolingDir, "negative-slop.ts");
+    await writeFile(toolingSlop, "// TODO workaround\nexport const sample = true;\n");
+    written.push({ file: toolingSlop, expected: "gaze(no-comment-slop)" });
     const { diagnostics } = await runOxlintJson(
-      ["--config", negativeConfigPath, join(negativeDir, "packages")],
+      ["--config", negativeConfigPath, join(negativeDir, "packages"), toolingDir],
       negativeDir,
     );
     for (const { file, expected } of written) {
@@ -162,7 +169,7 @@ async function verifyLint(): Promise<void> {
   } finally {
     await rm(weakDir, { recursive: true, force: true });
   }
-  console.log(`${examples.length + 1} negative lint examples rejected with repair guidance`);
+  console.log(`${examples.length + 2} negative lint examples rejected with repair guidance`);
 }
 
 interface PackageManifest {
@@ -249,7 +256,7 @@ async function verifyArchitecture(): Promise<void> {
     process.stdout.write(result.output);
   }
   if (result.exitCode !== 0) {
-    throw Error(`dependency-cruiser exited with ${result.exitCode}`);
+    throw new Error(`dependency-cruiser exited with ${result.exitCode}`);
   }
 }
 
@@ -259,7 +266,7 @@ function run(command: string, args: string[]): Promise<void> {
     child.once("error", reject);
     child.once("exit", (code, signal) => {
       if (code === 0) resolveDone();
-      else reject(Error(`${command} exited with ${code ?? signal}`));
+      else reject(new Error(`${command} exited with ${code ?? signal}`));
     });
   });
 }

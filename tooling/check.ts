@@ -107,7 +107,7 @@ async function installChromium(): Promise<void> {
     child.once("close", (code) => resolveCode(code ?? 1));
   });
   if (exitCode !== 0) {
-    throw Error(`playwright-core install chromium exited with status ${exitCode}.`);
+    throw new Error(`playwright-core install chromium exited with status ${exitCode}.`);
   }
 }
 

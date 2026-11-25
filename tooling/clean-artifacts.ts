@@ -82,13 +82,13 @@ function assertSafeArtifactsDir(resolvedDir: string): void {
     resolvedDir === projectRoot ||
     projectRoot.startsWith(resolvedDir + sep)
   ) {
-    throw Error(`Refusing to clean unsafe directory: ${resolvedDir}`);
+    throw new Error(`Refusing to clean unsafe directory: ${resolvedDir}`);
   }
 }
 
 function validateNonNegativeInt(value: number, label: string): number {
   if (!Number.isInteger(value) || value < 0) {
-    throw Error(`${label} must be a non-negative integer.`);
+    throw new Error(`${label} must be a non-negative integer.`);
   }
   return value;
 }
@@ -99,11 +99,11 @@ export function parseKeepEnv(raw: string | undefined, fallback = defaultAutoKeep
   if (raw === undefined || raw.trim() === "") return fallback;
   const trimmed = raw.trim();
   if (!/^\d+$/u.test(trimmed)) {
-    throw Error(`Invalid keep count "${raw}": expected a non-negative integer.`);
+    throw new Error(`Invalid keep count "${raw}": expected a non-negative integer.`);
   }
   const parsed = Number(trimmed);
   if (!Number.isSafeInteger(parsed)) {
-    throw Error(`Invalid keep count "${raw}": value is too large.`);
+    throw new Error(`Invalid keep count "${raw}": value is too large.`);
   }
   return parsed;
 }
@@ -264,7 +264,6 @@ async function removeIfEmptyDir(dir: string, dryRun: boolean): Promise<void> {
   }
 }
 
-/** Prune expired run directories inside a managed artifacts category directory. */
 async function pruneCategoryRuns(options: PruneCategoryOptions): Promise<CleanArtifactsReport> {
   const keep = validateNonNegativeInt(options.keep, "keep");
   const all = options.all ?? false;

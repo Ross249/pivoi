@@ -67,7 +67,7 @@ function sampleGrid(data: ArrayLike<number>, width: number, height: number, grid
     const x = Math.min(width - 1, Math.floor((index % grid.columns + 0.5) * width / grid.columns));
     const y = Math.min(height - 1, Math.floor((Math.floor(index / grid.columns) + 0.5) * height / grid.rows));
     const observed = Number(data[y * width + x] ?? 0);
-    if (!Number.isFinite(observed)) throw Error("ONNX produced non-finite saliency.");
+    if (!Number.isFinite(observed)) throw new Error("ONNX produced non-finite saliency.");
     const value = Math.max(0, observed);
     max = Math.max(max, value);
     return value;
@@ -97,9 +97,9 @@ async function runWorkerPool(
       settled = true;
       signal.removeEventListener("abort", onAbort);
       terminateAll();
-      reject(error instanceof Error ? error : Error(String(error)));
+      reject(error instanceof Error ? error : new Error(String(error)));
     };
-    const onAbort = () => fail(signal.reason ?? Error("ONNX inference was aborted."));
+    const onAbort = () => fail(signal.reason ?? new Error("ONNX inference was aborted."));
     if (signal.aborted) {
       onAbort();
       return;
@@ -113,7 +113,9 @@ async function runWorkerPool(
         return;
       }
       const id = nextIndex++;
-      const buffer = inputs[id]!.buffer;
+      const input = inputs[id];
+      if (!input) return;
+      const buffer = input.buffer;
       worker.postMessage({ id, buffer }, [buffer]);
     };
 
@@ -128,15 +130,20 @@ async function runWorkerPool(
           return;
         }
         if (message.error) {
-          fail(Error(message.error));
+          fail(new Error(message.error));
           return;
         }
         if (message.id === undefined || !message.buffer || !message.width || !message.height) {
-          fail(Error("ONNX worker returned an invalid message."));
+          fail(new Error("ONNX worker returned an invalid message."));
           return;
         }
         try {
-          outputs[message.id] = sampleGrid(new Float32Array(message.buffer), message.width, message.height, items[message.id]!.grid);
+          const item = items[message.id];
+          if (!item) {
+            fail(new Error("ONNX worker returned an unknown frame id."));
+            return;
+          }
+          outputs[message.id] = sampleGrid(new Float32Array(message.buffer), message.width, message.height, item.grid);
           completed++;
           if (completed === items.length) {
             settled = true;
@@ -152,7 +159,7 @@ async function runWorkerPool(
       });
       worker.on("error", fail);
       worker.on("exit", code => {
-        if (!settled && code !== 0) fail(Error(`ONNX worker exited with status ${code}.`));
+        if (!settled && code !== 0) fail(new Error(`ONNX worker exited with status ${code}.`));
       });
     }
   });
@@ -163,17 +170,17 @@ export async function loadStaticModel(path: string, kind: ModelKind): Promise<St
   const session = await InferenceSession.create(path, { executionProviders: ["cpu"], intraOpNumThreads: 2 });
   try {
     const image = session.inputMetadata.find(input => input.isTensor && input.type === "float32" && input.shape.length === 4);
-    if (!image?.isTensor) throw Error("ONNX graph needs a float32 NCHW image input.");
+    if (!image?.isTensor) throw new Error("ONNX graph needs a float32 NCHW image input.");
     const [, channels, h, w] = image.shape;
     if (channels !== 3 || typeof h !== "number" || typeof w !== "number" || h < 1 || w < 1 || h * w > 1_048_576) {
-      throw Error("ONNX graph needs a fixed, valid RGB input shape.");
+      throw new Error("ONNX graph needs a fixed, valid RGB input shape.");
     }
     const condition = session.inputMetadata.find(input => input.isTensor && input.type === "float32"
       && input.shape.length === 2 && input.shape[1] === 4);
-    if (kind === "sum" && !condition) throw Error("SUM needs a float32 [1,4] input for UI condition 3.");
-    if (session.inputMetadata.length !== (condition ? 2 : 1)) throw Error("ONNX graph has unsupported extra inputs.");
+    if (kind === "sum" && !condition) throw new Error("SUM needs a float32 [1,4] input for UI condition 3.");
+    if (session.inputMetadata.length !== (condition ? 2 : 1)) throw new Error("ONNX graph has unsupported extra inputs.");
     const outputName = session.outputNames[0];
-    if (!outputName || session.outputNames.length !== 1) throw Error("ONNX graph must expose one saliency map.");
+    if (!outputName || session.outputNames.length !== 1) throw new Error("ONNX graph must expose one saliency map.");
     const imageName = image.name;
     const conditionName = condition?.name ?? null;
     const outName = outputName;
@@ -185,10 +192,10 @@ export async function loadStaticModel(path: string, kind: ModelKind): Promise<St
       const feeds: Record<string, InstanceType<typeof Tensor>> = { [imageName]: new Tensor("float32", input, [1, 3, inputHeight, inputWidth]) };
       if (conditionName) feeds[conditionName] = new Tensor("float32", new Float32Array([0, 0, 0, 1]), [1, 4]);
       const result = (await session.run(feeds))[outName];
-      if (!result || result.type !== "float32") throw Error("ONNX output is missing a float32 saliency map.");
+      if (!result || result.type !== "float32") throw new Error("ONNX output is missing a float32 saliency map.");
       const width = result.dims.at(-1) ?? 0, height = result.dims.at(-2) ?? 0;
       if (width < 1 || height < 1 || width * height !== result.data.length || result.dims.length < 2) {
-        throw Error("ONNX output must contain a single 2D saliency map.");
+        throw new Error("ONNX output must contain a single 2D saliency map.");
       }
       return sampleGrid(result.data as Float32Array, width, height, grid);
     }
@@ -204,7 +211,9 @@ export async function loadStaticModel(path: string, kind: ModelKind): Promise<St
           const outputs: SaliencyWeight[][] = [];
           for (const [index, input] of inputs.entries()) {
             signal.throwIfAborted();
-            outputs.push(await predictOne(input, items[index]!.grid));
+            const item = items[index];
+            if (!item) continue;
+            outputs.push(await predictOne(input, item.grid));
           }
           return outputs;
         }

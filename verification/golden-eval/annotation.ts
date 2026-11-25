@@ -69,7 +69,7 @@ export function parseAnnotation(
   format: "jsonl" | "draft" = "jsonl",
 ): Annotation {
   function check(condition: unknown, message: string): asserts condition {
-    if (!condition) throw Error("標註格式錯誤 · " + message);
+    if (!condition) throw new Error("標註格式錯誤 · " + message);
   }
   function point(p: unknown) {
     check(p && typeof p === "object", "point");

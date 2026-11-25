@@ -78,7 +78,7 @@ export async function main(argv: readonly string[], env: Environment): Promise<E
       return 0;
     }
     if (command.kind === "check") {
-      if (!env.check) throw Error("Environment check is unavailable.");
+      if (!env.check) throw new Error("Environment check is unavailable.");
       const report = await env.check(command.setup);
       env.stdout(
         renderCheckReport(report, {
@@ -93,7 +93,7 @@ export async function main(argv: readonly string[], env: Environment): Promise<E
     if (command.kind === "diff") {
       const [baseline, current] = await Promise.all([readReport(command.baseline), readReport(command.current)]);
       if (!baseline.ok || !current.ok) {
-        throw Error(!baseline.ok ? baseline.error.message : current.ok ? "" : current.error.message);
+        throw new Error(!baseline.ok ? baseline.error.message : current.ok ? "" : current.error.message);
       }
       const diff = (["pCLS", "TTFA", "hijackCount", "churn"] as const).map((metric) => {
         const a = baseline.value.metrics[metric];
@@ -103,7 +103,7 @@ export async function main(argv: readonly string[], env: Environment): Promise<E
       env.stdout(`${JSON.stringify(Object.fromEntries(diff), null, 2)}\n`);
       return 0;
     }
-    if (command.kind !== "run") throw Error("Unrecognized command.");
+    if (command.kind !== "run") throw new Error("Unrecognized command.");
 
     const { options } = command;
     const directory = options.directory ?? env.directory();
@@ -166,7 +166,7 @@ export async function main(argv: readonly string[], env: Environment): Promise<E
       ui.stop();
     }
 
-    if (!saved.ok) throw Error(`${saved.error.code} ${saved.error.message}`);
+    if (!saved.ok) throw new Error(`${saved.error.code} ${saved.error.message}`);
 
     let code: ExitCode = 0;
     const summaryRows: SummaryRow[] = [];

@@ -121,15 +121,16 @@ export async function runAudit(
       while (!controller.signal.aborted) {
         const index = cursor++;
         const frame = frames[index],
-          captured = bundle.frames[index];
-        if (!frame || !captured) return;
-        const candidates = grounded[index]!;
+          captured = bundle.frames[index],
+          candidates = grounded[index];
+        if (!frame || !captured || !candidates) return;
+        const previousFocus = grounded[index - 1]?.[0];
         protocol.record("request", now(), frame.frameId);
         try {
           const result = await ports.arbiter.choose(
             {
               candidates,
-              ...(grounded[index - 1]?.[0] ? {previousFocus: grounded[index - 1]![0]} : {}),
+              ...(previousFocus ? { previousFocus } : {}),
               viewport: bundle.viewport,
               observation: {
                 beforeBlank: index === 0 || (frames[index - 1]?.staticPeak ?? 0) < 0.014,

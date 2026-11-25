@@ -126,13 +126,13 @@ function parseJevMode(raw: string | undefined): ArbiterMode {
   if (normalized === "off" || normalized === "offline") return "offline";
   if (normalized === "on" || normalized === "live") return "live";
   if (normalized === "replay") return "replay";
-  throw Error(`Invalid --jev-mode value ${raw}. Use ON or OFF.`);
+  throw new Error(`Invalid --jev-mode value ${raw}. Use ON or OFF.`);
 }
 
 function number(value: string | undefined, fallback?: number): number | undefined {
   if (value === undefined) return fallback;
   if (!/^(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/iu.test(value) || !Number.isFinite(Number(value))) {
-    throw Error(`Expected a finite nonnegative number, received ${value}.`);
+    throw new Error(`Expected a finite nonnegative number, received ${value}.`);
   }
   return Number(value);
 }
@@ -154,7 +154,7 @@ export function parseArguments(argv: readonly string[]): Command {
     : normalizeTargetUrl(first) !== undefined
       ? "run"
       : undefined;
-  if (!kind) throw Error(`Unknown command ${first}. Run pivoi --help.`);
+  if (!kind) throw new Error(`Unknown command ${first}. Run pivoi --help.`);
   const flags = new Map<string, string>();
   const positional: string[] = [];
   while (input.length) {
@@ -165,22 +165,22 @@ export function parseArguments(argv: readonly string[]): Command {
     }
     const separator = argument.indexOf("=");
     const flag = argument.slice(2, separator === -1 ? undefined : separator);
-    if (flags.has(flag)) throw Error(`Duplicate option --${flag}.`);
+    if (flags.has(flag)) throw new Error(`Duplicate option --${flag}.`);
     if (booleans.has(flag) && separator === -1) {
       flags.set(flag, "true");
       continue;
     }
-    if (!values.has(flag)) throw Error(`Unknown option --${flag}.`);
+    if (!values.has(flag)) throw new Error(`Unknown option --${flag}.`);
     const value = separator === -1 ? input.shift() : argument.slice(separator + 1);
     if (!value || (separator === -1 && value.startsWith("--"))) {
-      throw Error(`Missing value for --${flag}.`);
+      throw new Error(`Missing value for --${flag}.`);
     }
     flags.set(flag, value);
   }
   if (kind === "check") {
     const allowed = ["setup", "plain"];
     if (positional.length || [...flags.keys()].some((key) => !allowed.includes(key))) {
-      throw Error("Usage: pivoi check [--setup] [--plain]");
+      throw new Error("Usage: pivoi check [--setup] [--plain]");
     }
     return {
       kind,
@@ -189,7 +189,7 @@ export function parseArguments(argv: readonly string[]): Command {
     };
   }
   if (flags.has("setup")) {
-    throw Error("Use --setup with pivoi check.");
+    throw new Error("Use --setup with pivoi check.");
   }
   if (kind === "review") {
     const bundle = flags.has("bundle");
@@ -201,10 +201,10 @@ export function parseArguments(argv: readonly string[]): Command {
       [...flags.keys()].some((k) => !allowed.includes(k)) ||
       (flags.has("open") && flags.has("no-open"))
     ) {
-      throw Error("Usage: pivoi review [--port N] or pivoi review --bundle [--out FILE]");
+      throw new Error("Usage: pivoi review [--port N] or pivoi review --bundle [--out FILE]");
     }
     const port = number(flags.get("port"), 4173) ?? 4173;
-    if (!Number.isSafeInteger(port) || port > 65535) throw Error("Invalid review port.");
+    if (!Number.isSafeInteger(port) || port > 65535) throw new Error("Invalid review port.");
     return {
       kind,
       bundle,
@@ -216,12 +216,12 @@ export function parseArguments(argv: readonly string[]): Command {
     };
   }
   if (flags.has("port") || flags.has("bundle") || flags.has("corpus") || flags.has("annotations")) {
-    throw Error("Use --port, --bundle, --corpus and --annotations with pivoi review.");
+    throw new Error("Use --port, --bundle, --corpus and --annotations with pivoi review.");
   }
   if (kind === "diff") {
     const [baseline, current] = positional;
     if (positional.length !== 2 || !baseline || !current || flags.size) {
-      throw Error("Usage: pivoi diff <baseline.json> <current.json>");
+      throw new Error("Usage: pivoi diff <baseline.json> <current.json>");
     }
     return { kind, baseline, current };
   }
@@ -232,7 +232,7 @@ export function parseArguments(argv: readonly string[]): Command {
       [...flags.keys()].some((flag) => flag !== "suite" && flag !== "out") ||
       (suite !== "fast" && suite !== "full")
     ) {
-      throw Error("Usage: pivoi self-verify [--suite fast|full] [--out directory]");
+      throw new Error("Usage: pivoi self-verify [--suite fast|full] [--out directory]");
     }
     return { kind, suite, directory: flags.get("out") };
   }
@@ -240,7 +240,7 @@ export function parseArguments(argv: readonly string[]): Command {
   const [rawUrl] = positional;
   const url = rawUrl ? normalizeTargetUrl(rawUrl) : undefined;
   if (!url || positional.length !== 1 || flags.has("suite")) {
-    throw Error("Usage: pivoi <url> [options]");
+    throw new Error("Usage: pivoi <url> [options]");
   }
   const requestedDevice = flags.get("device") ?? (flags.has("viewport") ? "desktop" : "both");
   const bothDevices = requestedDevice === "both";
@@ -248,17 +248,17 @@ export function parseArguments(argv: readonly string[]): Command {
   const dimensions = /^(\d+)x(\d+)$/iu.exec(
     flags.get("viewport") ?? (device === "mobile" ? `${mobileViewport.width}x${mobileViewport.height}` : "1440x900"),
   );
-  if (!dimensions) throw Error("Viewport must be WIDTHxHEIGHT, for example 1440x900.");
+  if (!dimensions) throw new Error("Viewport must be WIDTHxHEIGHT, for example 1440x900.");
   const mode = parseJevMode(flags.get("jev-mode"));
   if (flags.has("offline-jev") && flags.has("jev-mode") && mode !== "offline") {
-    throw Error("Conflicting Jev modes.");
+    throw new Error("Conflicting Jev modes.");
   }
-  if (flags.has("open") && flags.has("no-open")) throw Error("Conflicting report opening options.");
+  if (flags.has("open") && flags.has("no-open")) throw new Error("Conflicting report opening options.");
   if (flags.has("filter-tail-noise") && flags.has("no-filter-tail-noise")) {
-    throw Error("Conflicting tail noise filter options.");
+    throw new Error("Conflicting tail noise filter options.");
   }
-  if (flags.has("record") && mode !== "live") throw Error("--record requires --jev-mode=ON.");
-  if (flags.has("recapture") && mode !== "replay") throw Error("--recapture requires --jev-mode replay.");
+  if (flags.has("record") && mode !== "live") throw new Error("--record requires --jev-mode=ON.");
+  if (flags.has("recapture") && mode !== "replay") throw new Error("--recapture requires --jev-mode replay.");
   const explicitSaliency = flags.get("saliency");
   if (
     explicitSaliency !== undefined &&
@@ -266,15 +266,15 @@ export function parseArguments(argv: readonly string[]): Command {
     explicitSaliency !== "umsi" &&
     explicitSaliency !== "heuristic"
   ) {
-    throw Error("Choose sum, umsi, or heuristic saliency.");
+    throw new Error("Choose sum, umsi, or heuristic saliency.");
   }
   const saliency: RequestedSaliency = explicitSaliency ?? (flags.has("model") ? "sum" : "auto");
   if (saliency === "heuristic" && flags.has("model")) {
-    throw Error("--model requires SUM or UMSI++ saliency.");
+    throw new Error("--model requires SUM or UMSI++ saliency.");
   }
   const maxHijacks = number(flags.get("max-hijacks"));
   if (maxHijacks !== undefined && !Number.isSafeInteger(maxHijacks)) {
-    throw Error("--max-hijacks requires an integer.");
+    throw new Error("--max-hijacks requires an integer.");
   }
   const throttle = flags.get("throttle") ?? "none";
   const timeoutMs = number(flags.get("timeout"));
@@ -283,7 +283,7 @@ export function parseArguments(argv: readonly string[]): Command {
   const defaultQuiet = Math.min(1150, timeoutMs ?? maxWaitForLoadMs ?? defaultMaxWaitForLoadMs);
   const hidden = flags.get("wait-hidden");
   const visible = flags.get("wait-for");
-  if (hidden && visible) throw Error("Choose one readiness signal: --wait-hidden or --wait-for.");
+  if (hidden && visible) throw new Error("Choose one readiness signal: --wait-hidden or --wait-for.");
   return {
     kind: "run",
     options: {

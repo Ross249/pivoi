@@ -86,7 +86,7 @@ interface Options {
 export function createArbiter(options: Options): ArbiterPort {
   const temperature = options.temperature ?? 1;
   if (!Number.isFinite(temperature) || temperature <= 0)
-    throw Error("Jev temperature must be finite and positive.");
+    throw new Error("Jev temperature must be finite and positive.");
   const modelId = options.modelId ?? jevModel;
   const endpoint = options.endpoint ?? officialEndpoint;
   const origin = endpoint === officialEndpoint ? "live" : "fixture-mock";
@@ -120,7 +120,7 @@ export function createArbiter(options: Options): ArbiterPort {
       const run = (async (): Promise<Awaited<ReturnType<ArbiterPort["choose"]>>> => {
         const degradations: AuditError[] = [];
         try {
-          if (!options.apiKey) throw Error("JEV_API_KEY is missing.");
+          if (!options.apiKey) throw new Error("JEV_API_KEY is missing.");
           let choice = await requestChoice(
             state,
             {

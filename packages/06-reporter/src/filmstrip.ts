@@ -51,11 +51,11 @@ export async function renderFilmstrip(report: AuditReport): Promise<Buffer> {
         for (let px = 0; px < imageWidth; px++) {
           const col = Math.floor(px * map.columns / imageWidth);
           const cell = 4 * (row * map.columns + col);
-          const alpha = heat[cell + 3]! / 255;
+          const alpha = (heat[cell + 3] ?? 0) / 255;
           if (!alpha) continue;
           const offset = (py * imageWidth + px) * 3;
           for (let c = 0; c < 3; c++) {
-            buffer[offset + c] = Math.round(buffer[offset + c]! * (1 - alpha) + heat[cell + c]! * alpha);
+            buffer[offset + c] = Math.round((buffer[offset + c] ?? 0) * (1 - alpha) + (heat[cell + c] ?? 0) * alpha);
           }
         }
       }
@@ -73,7 +73,9 @@ export async function renderFilmstrip(report: AuditReport): Promise<Buffer> {
     const tileLeft = gutter + index * (tileWidth + gutter);
     const left = tileLeft + Math.floor((tileWidth - imageWidth) / 2);
     const top = gutter + Math.floor((tileHeight - imageHeight) / 2);
-    tiles.push({ input: rawTiles[index]!, raw: { width: imageWidth, height: imageHeight, channels: 3 }, top, left });
+    const rawTile = rawTiles[index];
+    if (!rawTile) continue;
+    tiles.push({ input: rawTile, raw: { width: imageWidth, height: imageHeight, channels: 3 }, top, left });
     const point = frame.focus?.point;
     if (point) {
       focusNumber++;

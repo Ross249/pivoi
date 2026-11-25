@@ -135,8 +135,7 @@ class Canvas {
     let out = "";
     let pen: Style | undefined;
     let writeAt = -1;
-    for (let i = 0; i < this.cells.length; i++) {
-      const cell = this.cells[i]!;
+    for (const [i, cell] of this.cells.entries()) {
       const prev = this.shown?.[i];
       if (prev && prev.ch === cell.ch && prev.style === cell.style) {
         continue;
@@ -221,7 +220,7 @@ export function createProcessUi(config: {
   let stopSignal: (() => void) | undefined;
 
   const findStep = (device: string): StepView =>
-    steps.find((step) => step.key === device) ?? steps[0]!;
+    steps.find((step) => step.key === device) ?? browser;
 
   function renderFrame(): void {
     if (!active || !terminal) return;

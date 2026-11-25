@@ -22,7 +22,7 @@ export async function verifyReportControls(page: Page): Promise<void> {
       await panel.scrollIntoViewIfNeeded();
       for (const open of [true, false]) {
         const actual = await panel.evaluate(async node => {
-          if (!(node instanceof HTMLDetailsElement)) throw Error("Expected native disclosure");
+          if (!(node instanceof HTMLDetailsElement)) throw new Error("Expected native disclosure");
           const arrow = node.querySelector<SVGElement>(".drawer-chevron")!;
           const height = () => node.getBoundingClientRect().height;
           const before = height();

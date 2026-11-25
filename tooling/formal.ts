@@ -9,7 +9,7 @@ function run(command: string, args: string[], cwd: string, env: NodeJS.ProcessEn
   return new Promise((resolveDone, reject) => {
     const child = spawn(command, args, { cwd, env, stdio: "inherit" });
     child.once("error", reject);
-    child.once("close", code => (code === 0 ? resolveDone() : reject(Error(`${command} exited with ${code}`))));
+    child.once("close", code => (code === 0 ? resolveDone() : reject(new Error(`${command} exited with ${code}`))));
   });
 }
 
@@ -20,7 +20,7 @@ try {
       const jar = resolve(process.env.PIVOI_TLC_JAR ?? join(toolCache, "tla2tools.jar"));
       const sha = createHash("sha256").update(await readFile(jar)).digest("hex");
       if (sha !== "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88") {
-        throw Error("TLC 1.7.4 checksum mismatch.");
+        throw new Error("TLC 1.7.4 checksum mismatch.");
       }
       const scratch = await mkdtemp(join(tmpdir(), "pivoi-tlc-"));
       try {
@@ -42,7 +42,7 @@ try {
       const project = resolve("verification/specs/lean");
       const lean = await readFile(join(project, "MetricsInvariants.lean"), "utf8");
       if (/\b(?:sorry|admit|axiom)\b/u.test(lean)) {
-        throw Error("Remove incomplete proofs and axioms before running the Lean gate.");
+        throw new Error("Remove incomplete proofs and axioms before running the Lean gate.");
       }
       const home = join(toolCache, "elan");
       const lake = join(home, "bin/lake");
@@ -51,7 +51,7 @@ try {
       break;
     }
     default:
-      throw Error("Expected tla or lean.");
+      throw new Error("Expected tla or lean.");
   }
 } catch (error) {
   const message = error instanceof Error ? error.message : String(error);

@@ -75,11 +75,11 @@ export function readEffectiveCompilerOptions(
   seen: Set<string> = new Set(),
 ): Record<string, unknown> {
   const fullPath = resolve(configPath);
-  if (seen.has(fullPath)) throw Error(`Circular tsconfig extends detected at ${fullPath}`);
+  if (seen.has(fullPath)) throw new Error(`Circular tsconfig extends detected at ${fullPath}`);
   seen.add(fullPath);
   const raw: unknown = JSON.parse(stripJsonc(readFileSync(fullPath, "utf8")));
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
-    throw Error(`Invalid tsconfig object in ${fullPath}`);
+    throw new Error(`Invalid tsconfig object in ${fullPath}`);
   }
   const record = raw as Record<string, unknown>;
   let merged: Record<string, unknown> = {};

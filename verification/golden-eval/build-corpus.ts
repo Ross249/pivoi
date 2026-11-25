@@ -218,6 +218,6 @@ export async function buildCorpus(manifest: string, destination: string) {
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   const [manifest, output] = process.argv.slice(2);
-  if (!manifest || !output) throw Error("Usage: bun run corpus:build MANIFEST.json OUTPUT_DIRECTORY");
+  if (!manifest || !output) throw new Error("Usage: bun run corpus:build MANIFEST.json OUTPUT_DIRECTORY");
   console.log(await buildCorpus(resolve(manifest), resolve(output)));
 }

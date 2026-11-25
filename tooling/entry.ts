@@ -44,22 +44,22 @@ function auditArbiter(options: RunOptions, directory: string) {
       mockEndpoint.username ||
       mockEndpoint.password)
   ) {
-    throw Error("Fixture Jev endpoint must be HTTP on 127.0.0.1.");
+    throw new Error("Fixture Jev endpoint must be HTTP on 127.0.0.1.");
   }
   const exportedKey = process.env.JEV_API_KEY?.trim();
   if (options.mode === "live" && !mockEndpoint && !exportedKey) {
-    throw Error(
+    throw new Error(
       'JEV_API_KEY is not set.\nRun: export JEV_API_KEY="your-api-key"\nOr run locally without Jev using --jev-mode=OFF (default).',
     );
   }
   const apiKey = mockEndpoint ? "fixture-no-secret" : exportedKey;
   const temperature = Number(process.env.PIVOI_JEV_TEMPERATURE ?? defaultArbiterTemperature);
   if (!Number.isFinite(temperature) || temperature <= 0) {
-    throw Error("PIVOI_JEV_TEMPERATURE must be a positive number.");
+    throw new Error("PIVOI_JEV_TEMPERATURE must be a positive number.");
   }
   const jevTimeoutMs = Number(process.env.PIVOI_JEV_TIMEOUT_MS ?? 6000);
   if (!Number.isFinite(jevTimeoutMs) || jevTimeoutMs < 100 || jevTimeoutMs > 30000) {
-    throw Error("PIVOI_JEV_TIMEOUT_MS must be between 100 and 30000.");
+    throw new Error("PIVOI_JEV_TIMEOUT_MS must be between 100 and 30000.");
   }
   return createArbiter({
     directory,
@@ -147,7 +147,7 @@ process.exitCode = await main(process.argv.slice(2), {
   async review(options) {
     const assets = resolve(root, "verification/golden-eval");
     const reviewModule = new URL("../dist/review-app.mjs", import.meta.url);
-    if (!existsSync(reviewModule)) throw Error("Build the Pivoi source checkout to run review.");
+    if (!existsSync(reviewModule)) throw new Error("Build the Pivoi source checkout to run review.");
     const { writeBundle, serveReview }: typeof import("../verification/golden-eval/review-app.ts") =
       await import(reviewModule.href);
     const folder = options.corpus ? resolve(options.corpus) : assets;
@@ -173,7 +173,7 @@ process.exitCode = await main(process.argv.slice(2), {
   async verify(suite, directory) {
     const destination = directory ? resolve(directory) : artifact("verify");
     const verifyScript = resolve(root, "tooling/verify.ts");
-    if (!existsSync(verifyScript)) throw Error("Run self-verify from the Pivoi source checkout.");
+    if (!existsSync(verifyScript)) throw new Error("Run self-verify from the Pivoi source checkout.");
     return run(process.versions.bun ? process.execPath : "bun", [verifyScript, suite, destination], root);
   },
 });

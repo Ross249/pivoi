@@ -7,7 +7,11 @@ type UpdateFrame = (frameIndex: number) => void;
 export function mountPlayer(report: AuditReport, onFrame: UpdateFrame, colorHeat: typeof heatPixels): () => void {
   const controller = new AbortController();
   const options = { signal: controller.signal };
-  const byId = <T extends Element = HTMLElement>(id: string) => document.getElementById(id) as unknown as T;
+  function requireElement<T extends Element>(element: T | null, selector: string): T {
+    if (!element) throw new Error(`Missing player element: ${selector}`);
+    return element;
+  }
+  const byId = <T extends Element = HTMLElement>(id: string) => requireElement(document.getElementById(id), "#" + id) as unknown as T;
   const stage = byId("stage-card");
   const shot = byId<HTMLImageElement>("shot");
   const heat = byId<HTMLCanvasElement>("heat");
@@ -17,12 +21,12 @@ export function mountPlayer(report: AuditReport, onFrame: UpdateFrame, colorHeat
   const surface = byId("scrub-surface");
   const preview = byId("scrub-preview");
   const hoverGuide = byId("hover-guide");
-  const previewImage = preview.querySelector("img")!;
-  const previewLabel = preview.querySelector("output")!;
-  const previewFocus = preview.querySelector<HTMLElement>(".scrub-focus-mark")!;
+  const previewImage = requireElement(preview.querySelector("img"), "#scrub-preview img");
+  const previewLabel = requireElement(preview.querySelector("output"), "#scrub-preview output");
+  const previewFocus = requireElement(preview.querySelector<HTMLElement>(".scrub-focus-mark"), ".scrub-focus-mark");
   const previewEvent = byId("scrub-event");
   const play = byId<HTMLButtonElement>("play");
-  const playLabel = play.querySelector(".sr-only")!;
+  const playLabel = requireElement(play.querySelector(".sr-only"), "#play .sr-only");
   const screenButton = byId<HTMLButtonElement>("stage-hit");
   const prev = byId<HTMLButtonElement>("previous");
   const next = byId<HTMLButtonElement>("next");
@@ -70,7 +74,8 @@ export function mountPlayer(report: AuditReport, onFrame: UpdateFrame, colorHeat
     const dots = document.createDocumentFragment();
     let previous: Point | undefined;
     for (let i = 0; i <= index; i++) {
-      const entry = frames[i]!;
+      const entry = frames[i];
+      if (!entry) continue;
       const point = entry.focus?.point;
       if (!valid(point)) continue;
       const isHijack = hijacked.has(entry.frameId);
@@ -107,7 +112,8 @@ export function mountPlayer(report: AuditReport, onFrame: UpdateFrame, colorHeat
   }
 
   function drawLayers() {
-    const frame = frames[index]!;
+    const frame = frames[index];
+    if (!frame) return;
     heat.hidden = heatButton.getAttribute("aria-pressed") !== "true";
     if (!heat.hidden && context && paintedHeat !== index) {
       const { columns, rows } = frame.map;
@@ -149,12 +155,15 @@ export function mountPlayer(report: AuditReport, onFrame: UpdateFrame, colorHeat
   const yFor = (entropy: number) => 48 - (entropy - floor) / span * 40;
   const points = frames.map(frame => ({ x: xFor(frame.timestampMs), y: yFor(frame.entropy) }));
   const curve = [...points];
-  if (curve[0]!.x > 0) curve.unshift({ x: 0, y: points[0]!.y });
-  if (curve.at(-1)!.x < 1000) curve.push({ x: 1000, y: curve.at(-1)!.y });
+  const firstPoint = curve[0];
+  if (firstPoint && firstPoint.x > 0) curve.unshift({ x: 0, y: firstPoint.y });
+  const lastPoint = curve.at(-1);
+  if (lastPoint && lastPoint.x < 1000) curve.push({ x: 1000, y: lastPoint.y });
 
   const segments = curve.slice(1).map((point, i) => {
-    const width = Math.max(0.001, point.x - curve[i]!.x);
-    return { width, slope: (point.y - curve[i]!.y) / width };
+    const prev = curve[i] ?? point;
+    const width = Math.max(0.001, point.x - prev.x);
+    return { width, slope: (point.y - prev.y) / width };
   });
   const slopes = curve.map((_, i) => {
     const left = segments[i - 1], right = segments[i];
@@ -164,11 +173,14 @@ export function mountPlayer(report: AuditReport, onFrame: UpdateFrame, colorHeat
     return (a + b) / (a / left.slope + b / right.slope);
   });
   const xy = (x: number, y: number) => x.toFixed(1) + "," + y.toFixed(1);
-  let line = "M" + xy(curve[0]!.x, curve[0]!.y);
+  const startPoint = curve[0] ?? { x: 0, y: 48 };
+  let line = "M" + xy(startPoint.x, startPoint.y);
   for (const [i, segment] of segments.entries()) {
-    const left = curve[i]!, right = curve[i + 1]!, offset = segment.width / 3;
-    line += " C" + xy(left.x + offset, left.y + slopes[i]! * offset) + " " +
-      xy(right.x - offset, right.y - slopes[i + 1]! * offset) + " " + xy(right.x, right.y);
+    const left = curve[i], right = curve[i + 1];
+    if (!left || !right) continue;
+    const offset = segment.width / 3;
+    line += " C" + xy(left.x + offset, left.y + (slopes[i] ?? 0) * offset) + " " +
+      xy(right.x - offset, right.y - (slopes[i + 1] ?? 0) * offset) + " " + xy(right.x, right.y);
   }
   const area = line + " L1000,50 L0,50 Z";
   const defs = svg("defs", {});
@@ -209,8 +221,9 @@ export function mountPlayer(report: AuditReport, onFrame: UpdateFrame, colorHeat
   function display(value: number) {
     const target = Math.min(lastIndex, Math.max(0, value));
     if (index === target) return;
+    const frame = frames[target];
+    if (!frame) return;
     index = target;
-    const frame = frames[index]!;
     const time = timeFormat.format(frame.timestampMs);
     shot.src = "data:image/png;base64," + frame.screenshot;
     timeline.value = String(index);
@@ -229,7 +242,7 @@ export function mountPlayer(report: AuditReport, onFrame: UpdateFrame, colorHeat
     playhead.setAttribute("x1", position);
     playhead.setAttribute("x2", position);
     currentPoint.setAttribute("cx", position);
-    currentPoint.setAttribute("cy", points[index]!.y.toFixed(1));
+    currentPoint.setAttribute("cy", (points[index]?.y ?? yFor(frame.entropy)).toFixed(1));
     drawLayers();
     onFrame(index);
   }
@@ -255,12 +268,13 @@ export function mountPlayer(report: AuditReport, onFrame: UpdateFrame, colorHeat
   }
 
   function scheduleNext() {
+    const currentFrame = frames[index];
     const following = frames[index + 1];
-    if (!following) {
+    if (!currentFrame || !following) {
       pause();
       return;
     }
-    const gap = following.timestampMs - frames[index]!.timestampMs;
+    const gap = following.timestampMs - currentFrame.timestampMs;
     timer = window.setTimeout(() => { display(index + 1); scheduleNext(); }, Math.min(2000, Math.max(40, gap)));
   }
 
@@ -316,10 +330,16 @@ export function mountPlayer(report: AuditReport, onFrame: UpdateFrame, colorHeat
     const fraction = Math.max(0, Math.min(1, (event.clientX - rect.left) / Math.max(1, rect.width)));
     const targetTime = fraction * duration;
     let closest = 0;
+    let closestFrame = frames[0];
+    if (!closestFrame) return 0;
     for (let i = 1; i < frames.length; i++) {
-      if (Math.abs(frames[i]!.timestampMs - targetTime) < Math.abs(frames[closest]!.timestampMs - targetTime)) closest = i;
+      const candidate = frames[i];
+      if (candidate && Math.abs(candidate.timestampMs - targetTime) < Math.abs(closestFrame.timestampMs - targetTime)) {
+        closest = i;
+        closestFrame = candidate;
+      }
     }
-    const frame = frames[closest]!;
+    const frame = closestFrame;
     if (previewIndex !== closest) {
       previewImage.src = "data:image/png;base64," + frame.screenshot;
       const point = frame.focus?.point;

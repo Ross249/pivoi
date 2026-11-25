@@ -161,7 +161,7 @@ export function runCli(cli: readonly string[], args: readonly string[], env: Nod
     child.on("error", error => { clearTimeout(deadline); reject(error); });
     child.on("close", (code, signal) => {
       clearTimeout(deadline);
-      if (signal) reject(Error(`Pivoi exceeded the fixture deadline or was terminated by ${signal}. ${stderr}`));
+      if (signal) reject(new Error(`Pivoi exceeded the fixture deadline or was terminated by ${signal}. ${stderr}`));
       else resolve({ code: code ?? 1, stdout, stderr });
     });
   });

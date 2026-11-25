@@ -552,7 +552,7 @@ async function importFile(file: File) {
       .map((line) => parseAnnotation(JSON.parse(line), sheet));
     const names = new Set(rows.map((r) => r.reviewer));
     if (names.size !== 1 || new Set(rows.map((r) => r.sampleId)).size !== rows.length)
-      throw Error("Use one reviewer per file and unique sample IDs.");
+      throw new Error("Use one reviewer per file and unique sample IDs.");
     switchReviewer(rows[0]!.reviewer);
     for (const a of rows) {
       const old = answers[a.sampleId];

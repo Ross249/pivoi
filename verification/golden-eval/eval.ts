@@ -12,14 +12,14 @@ const { values } = parseArgs({
     cassettes: { type: "string" },
   },
 });
-if (!["offline", "live", "replay"].includes(values.mode)) throw Error("Use --mode offline|live|replay.");
+if (!["offline", "live", "replay"].includes(values.mode)) throw new Error("Use --mode offline|live|replay.");
 const thresholds = {
   ...defaultThresholds,
   tokensPer15Frames: Number(process.env.PIVOI_JEV_MAX_PAGE_TOKENS ?? defaultThresholds.tokensPer15Frames),
   p95LatencyMs: Number(process.env.PIVOI_JEV_P95_MS ?? defaultThresholds.p95LatencyMs),
 };
 if (![thresholds.tokensPer15Frames, thresholds.p95LatencyMs].every((v) => Number.isFinite(v) && v > 0))
-  throw Error("Invalid Jev budget.");
+  throw new Error("Invalid Jev budget.");
 const destination = resolve(values.out ?? join("artifacts", "eval", String(Date.now()) + "-" + process.pid));
 const result = (await evaluate({
   mode: values.mode as EvaluationMode,
