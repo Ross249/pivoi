@@ -1,9 +1,12 @@
-await Promise.all([
+import { chmod } from "node:fs/promises";
+
+const builds = await Promise.all([
   Bun.build({
     entrypoints: ["tooling/entry.ts"],
     outdir: "dist",
     naming: "pivoi.mjs",
     target: "node",
+    banner: "#!/usr/bin/env node",
     external: ["playwright-core", "sharp", "onnxruntime-node"],
   }),
   Bun.build({
@@ -20,3 +23,12 @@ await Promise.all([
     target: "node",
   }),
 ]);
+
+for (const result of builds) {
+  if (!result.success) {
+    const details = result.logs.map(log => log.message).join("\n");
+    throw Error(`Bun.build failed:\n${details}`);
+  }
+}
+
+await chmod("dist/pivoi.mjs", 0o755);

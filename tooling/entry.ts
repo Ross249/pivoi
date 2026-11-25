@@ -172,7 +172,7 @@ process.exitCode = await main(process.argv.slice(2), {
   },
   async verify(suite, directory) {
     const destination = directory ? resolve(directory) : artifact("verify");
-    const verifyScript = resolve(root, "tooling/verify.mjs");
+    const verifyScript = resolve(root, "tooling/verify.ts");
     if (!existsSync(verifyScript)) throw Error("Run self-verify from the Pivoi source checkout.");
     return run(process.versions.bun ? process.execPath : "bun", [verifyScript, suite, destination], root);
   },

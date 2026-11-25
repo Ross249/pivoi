@@ -336,7 +336,7 @@ export async function verifyFixtures(destination: string, options: Options): Pro
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const destination = resolve(process.argv[2] ?? join("artifacts", "verify", `fixtures-${Date.now()}-${process.pid}`));
   const ok = await verifyFixtures(destination, {
-    cli: [resolve("pivoi.mjs")], cassettes: resolve("verification/cassettes"), fast: process.argv[3] === "fast",
+    cli: [resolve("dist/pivoi.mjs")], cassettes: resolve("verification/cassettes"), fast: process.argv[3] === "fast",
   });
   process.exitCode = ok ? 0 : 1;
   if (!process.env.PIVOI_VERIFY_DIR) {

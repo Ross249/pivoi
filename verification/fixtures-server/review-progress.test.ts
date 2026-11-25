@@ -25,7 +25,7 @@ test("PAINT-PROGRESS completed freehand records can seed a continuation page wit
       html = join(dir, "continue.html");
     await writeFile(input, JSON.stringify(record) + "\n");
     await promisify(execFile)(process.execPath, [
-      resolve("pivoi.mjs"),
+      resolve("dist/pivoi.mjs"),
       "review",
       "--bundle",
       "--annotations",

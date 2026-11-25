@@ -13,7 +13,7 @@ before(async () => {
   folder = await mkdtemp(join(tmpdir(), "pivoi-paint-"));
   const file = process.env.PIVOI_REVIEW_HTML ?? join(folder, "review.html");
   if (!process.env.PIVOI_REVIEW_HTML)
-    await promisify(execFile)(process.execPath, [resolve("pivoi.mjs"), "review", "--bundle", "--out", file]);
+    await promisify(execFile)(process.execPath, [resolve("dist/pivoi.mjs"), "review", "--bundle", "--out", file]);
   url = pathToFileURL(file).href;
   browser = await chromium.launch();
 });
@@ -199,7 +199,7 @@ test("PAINT-UI3 no-change, invalid samples and incomplete drawings retain distin
   }
 });
 test("PAINT-UI4 the local review server exposes images and omits model and DOM files", async () => {
-  const proc = spawn(process.execPath, [resolve("pivoi.mjs"), "review", "--port", "0", "--no-open"], {
+  const proc = spawn(process.execPath, [resolve("dist/pivoi.mjs"), "review", "--port", "0", "--no-open"], {
     stdio: ["ignore", "pipe", "pipe"],
   });
   const lines = createInterface({ input: proc.stdout });
