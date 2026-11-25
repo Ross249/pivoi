@@ -38,7 +38,7 @@ function fit(items: Prediction[]): number {
   return [...temperatures].sort((a, b) => loss(a) - loss(b) || Math.abs(a - 1) - Math.abs(b - 1))[0] ?? 1;
 }
 export function scorePredictions(items: Prediction[]) {
-  if (!items.length) throw Error("At least one reviewed prediction is required.");
+  if (!items.length) throw new Error("At least one reviewed prediction is required.");
   const sites = [...new Set(items.map((item) => item.site))];
   const bySite = new Map(sites.map((site) => [site, fit(items.filter((item) => item.site !== site))]));
   const bins = Array.from({ length: 10 }, () => ({ n: 0, hits: 0, confidence: 0 }));
@@ -75,7 +75,7 @@ export function scorePredictions(items: Prediction[]) {
     }
     const confidence = scaled(item.choice.probabilities, bySite.get(item.site) ?? 1)[predicted] ?? 0;
     const bin = bins[Math.min(9, Math.floor(confidence * 10))];
-    if (!bin) throw Error("Invalid confidence.");
+    if (!bin) throw new Error("Invalid confidence.");
     bin.n++;
     bin.hits += hit;
     bin.confidence += confidence;

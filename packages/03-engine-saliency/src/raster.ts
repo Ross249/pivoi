@@ -125,8 +125,10 @@ export function channels(
         const delta = difference(data, i, previous.data, i);
         if (!delta) continue;
         motionSum[j] = (motionSum[j] ?? 0) + delta;
-        const pairLuma = (0.2126 * (r + previous.data[i]!) + 0.7152 * (g + previous.data[i + 1]!)
-          + 0.0722 * (b + previous.data[i + 2]!)) / 2;
+        const prevR = previous.data[i] ?? 0;
+        const prevG = previous.data[i + 1] ?? 0;
+        const prevB = previous.data[i + 2] ?? 0;
+        const pairLuma = (0.2126 * (r + prevR) + 0.7152 * (g + prevG) + 0.0722 * (b + prevB)) / 2;
         const gain = Math.max(1, Math.min(1.5, 64 / (16 + pairLuma)));
         const heat = delta * gain;
         motionHeatSqSum[j] = (motionHeatSqSum[j] ?? 0) + heat * heat;
@@ -167,7 +169,7 @@ export function channels(
       peak = mean;
       peakIndex = index;
     }
-    return saliencyWeight(Math.sqrt(motionHeatSqSum[index]! / 25));
+    return saliencyWeight(Math.sqrt((motionHeatSqSum[index] ?? 0) / 25));
   });
   return {
     staticValues,

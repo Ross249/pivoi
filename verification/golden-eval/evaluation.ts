@@ -71,7 +71,7 @@ export async function evaluate(options: Options, request = requestChoice) {
     ready = readiness(rows),
     thresholds = options.thresholds ?? defaultThresholds;
   if (!Number.isInteger(options.concurrency) || options.concurrency < 1 || options.concurrency > 3)
-    throw Error("Concurrency must be 1–3.");
+    throw new Error("Concurrency must be 1–3.");
   const info = {
     model: options.mode === "offline" ? localModelId : jevModel,
     samples: rows.length,
@@ -93,9 +93,9 @@ export async function evaluate(options: Options, request = requestChoice) {
   let onlineRequests = 0;
   try {
     const apiKey = process.env.JEV_API_KEY;
-    if (options.mode === "live" && !apiKey) throw Error("Set JEV_API_KEY for live calibration.");
+    if (options.mode === "live" && !apiKey) throw new Error("Set JEV_API_KEY for live calibration.");
     if (options.mode === "replay" && !bundled && !options.cassettes)
-      throw Error("Replay of a custom corpus requires --cassettes DIRECTORY.");
+      throw new Error("Replay of a custom corpus requires --cassettes DIRECTORY.");
     let cursor = 0;
     const recordDirectory =
       options.cassettes ?? join(options.mode === "replay" ? corpusRoot : options.destination, "cassettes");
@@ -105,7 +105,7 @@ export async function evaluate(options: Options, request = requestChoice) {
         await mkdir(recordDirectory);
       } catch (error) {
         if (error instanceof Error && "code" in error && error.code === "EEXIST")
-          throw Error("Live calibration requires a new cassette directory.");
+          throw new Error("Live calibration requires a new cassette directory.");
         throw error;
       }
     }
@@ -123,13 +123,13 @@ export async function evaluate(options: Options, request = requestChoice) {
         if (options.mode === "offline") choice = localChoice(row.state);
         else if (options.mode === "replay") {
           const cached = await readCassette(recordDirectory, row.state, jevModel);
-          if (!cached.ok) throw Error(cached.error.message);
+          if (!cached.ok) throw new Error(cached.error.message);
           if (cached.value.origin !== "live")
-            throw Error("Calibration replay requires recorded provider responses.");
+            throw new Error("Calibration replay requires recorded provider responses.");
           choice = cached.value.choice;
           latencyMs = replayTimings[row.id + ":" + key] ?? NaN;
           if (!Number.isFinite(latencyMs) || latencyMs < 0)
-            throw Error("Missing original live latency for " + row.id);
+            throw new Error("Missing original live latency for " + row.id);
         } else {
           onlineRequests++;
           choice = await request(
@@ -145,7 +145,7 @@ export async function evaluate(options: Options, request = requestChoice) {
             choice,
             origin: "live",
           });
-          if (!saved.ok) throw Error(saved.error.message);
+          if (!saved.ok) throw new Error(saved.error.message);
         }
         predictions.push({
           id: row.id,

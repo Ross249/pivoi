@@ -126,7 +126,12 @@ export function decodeDom(snapshot: Snapshot, frame: string, viewport: Viewport,
     const normalized = (value ?? "").replace(/\s+/gu, " ").trim();
     return /\{\s*[\w-]+\s*:|(?:^|[\s;{(])--[\w-]+/u.test(normalized) ? "" : normalized;
   };
-  const ids = new Map(attrs.flatMap((a, i) => (a.get("id") ? [[a.get("id")!, i] as const] : [])));
+  const ids = new Map(
+    attrs.flatMap((a, i) => {
+      const id = a.get("id");
+      return id ? [[id, i] as const] : [];
+    }),
+  );
   const mediaNames = new Map<number, string>();
   for (const index of layout.nodeIndex) {
     const parent = interactiveOwner[index] ?? -1;
@@ -146,10 +151,14 @@ export function decodeDom(snapshot: Snapshot, frame: string, viewport: Viewport,
   const visible: DomNode[] = [];
   const pageUrl = text(document.documentURL);
   const baseUrl = text(document.baseURL) || pageUrl;
+  const contentDoc = nodes.contentDocumentIndex;
   const childDocuments = new Map(
-    nodes.contentDocumentIndex?.index.map(
-      (node, i) => [node, snapshot.documents[nodes.contentDocumentIndex!.value[i]!]] as const,
-    ),
+    contentDoc
+      ? contentDoc.index.flatMap((node, i) => {
+          const docIndex = contentDoc.value[i];
+          return docIndex !== undefined ? [[node, snapshot.documents[docIndex]] as const] : [];
+        })
+      : [],
   );
   for (const [i, index] of layout.nodeIndex.entries()) {
     const tag = tags[index] ?? "";

@@ -254,7 +254,7 @@ test("REP-6 HTML and filmstrip show the same cold, secondary, medium and peak he
     const page = await browser.newPage();
     await page.setContent(renderHtml(report));
     const htmlPixels = await page.locator("canvas#heat").evaluate(canvas => {
-      if (!(canvas instanceof HTMLCanvasElement)) throw Error("Missing heat canvas");
+      if (!(canvas instanceof HTMLCanvasElement)) throw new Error("Missing heat canvas");
       const ctx = canvas.getContext("2d")!;
       ctx.globalCompositeOperation = "destination-over";
       ctx.fillStyle = "white";

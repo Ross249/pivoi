@@ -55,17 +55,17 @@ for (const arg of rawArgs) {
 }
 const allowedFlags = new Set(["--no-formal", "--no-review-ui"]);
 for (const flag of flags) {
-  if (!allowedFlags.has(flag)) throw Error(`Unknown verification flag: ${flag}`);
+  if (!allowedFlags.has(flag)) throw new Error(`Unknown verification flag: ${flag}`);
 }
 const suite = positional[0] ?? "full";
-if (!["fast", "full"].includes(suite)) throw Error("Choose fast or full.");
+if (!["fast", "full"].includes(suite)) throw new Error("Choose fast or full.");
 const includeFormal = suite === "full" && !flags.has("--no-formal");
 const includeReviewUi = !flags.has("--no-review-ui");
 const root = resolve(positional[1] ?? join("artifacts", "verify", `${new Date().toISOString().replace(/[:.]/gu, "-")}-${process.pid}`));
 const seed = Number(process.env.PIVOI_PBT_SEED ?? 20261119);
-if (!Number.isSafeInteger(seed)) throw Error("PIVOI_PBT_SEED must be an integer.");
+if (!Number.isSafeInteger(seed)) throw new Error("PIVOI_PBT_SEED must be an integer.");
 await mkdir(root, { recursive: true });
-if ((await readdir(root)).length) throw Error(`Verification needs an empty destination: ${root}`);
+if ((await readdir(root)).length) throw new Error(`Verification needs an empty destination: ${root}`);
 const lock = join(root, ".verifying");
 await (await open(lock, "wx")).close();
 const start = performance.now();
@@ -196,7 +196,7 @@ try {
     ];
     for (const name of requiredEvidence) {
       const data = await readFile(join(root, name));
-      if (!data.length) throw Error(`Missing evidence in ${name}`);
+      if (!data.length) throw new Error(`Missing evidence in ${name}`);
       snapshot.evidence[name] = { bytes: data.length, sha256: sha(data) };
     }
   }

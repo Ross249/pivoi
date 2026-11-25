@@ -98,7 +98,7 @@ async function assertReportHtmlUsable(browser: Browser, reportDir: string, repor
 
     async function assertVisibleState(): Promise<void> {
       await page.locator("#shot").evaluate(img => {
-        if (!(img instanceof HTMLImageElement)) throw Error("Expected captured #shot image.");
+        if (!(img instanceof HTMLImageElement)) throw new Error("Expected captured #shot image.");
         return img.decode();
       });
       const state = await page.evaluate(() => {
@@ -107,7 +107,7 @@ async function assertReportHtmlUsable(browser: Browser, reportDir: string, repor
         const overlay = document.querySelector<SVGSVGElement>("#overlay");
         const timeline = document.querySelector<HTMLInputElement>("#timeline");
         const box = overlay?.viewBox?.baseVal;
-        if (!stage || !shot || !overlay || !timeline || !box) throw Error("Report viewer DOM missing.");
+        if (!stage || !shot || !overlay || !timeline || !box) throw new Error("Report viewer DOM missing.");
         const circles = [...overlay.querySelectorAll("circle")];
         const validCoordinates = circles.every(circle => {
           const cx = Number(circle.getAttribute("cx"));

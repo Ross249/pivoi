@@ -27,7 +27,7 @@ const builds = await Promise.all([
 for (const result of builds) {
   if (!result.success) {
     const details = result.logs.map(log => log.message).join("\n");
-    throw Error(`Bun.build failed:\n${details}`);
+    throw new Error(`Bun.build failed:\n${details}`);
   }
 }
 

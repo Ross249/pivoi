@@ -161,15 +161,15 @@ function object(value: unknown): Record<string, unknown> | undefined {
 
 function probabilities(answers: Record<string, unknown>, optionIds: string[]): number[] {
   const raw = object(answers.probabilities);
-  if (!raw) throw Error("Jev omitted the choice probabilities.");
+  if (!raw) throw new Error("Jev omitted the choice probabilities.");
   const values = optionIds.map((id) => {
     const value = raw[id];
     if (typeof value !== "number" || !Number.isFinite(value) || value < 0 || value > 1)
-      throw Error("Jev returned an invalid choice probability.");
+      throw new Error("Jev returned an invalid choice probability.");
     return value;
   });
   const total = values.reduce((sum, value) => sum + value, 0);
-  if (total <= 0) throw Error("Jev returned a zero-mass choice distribution.");
+  if (total <= 0) throw new Error("Jev returned a zero-mass choice distribution.");
   return values.map((value) => value / total);
 }
 
@@ -221,10 +221,10 @@ export async function requestChoice(
   });
   if (!reply.ok) {
     await reply.body?.cancel();
-    throw Error(`Jev returned HTTP ${reply.status}.`);
+    throw new Error(`Jev returned HTTP ${reply.status}.`);
   }
   const body = reply.body?.getReader();
-  if (!body) throw Error("Jev returned an empty response.");
+  if (!body) throw new Error("Jev returned an empty response.");
   const decoder = new TextDecoder();
   let raw = "",
     size = 0;
@@ -235,7 +235,7 @@ export async function requestChoice(
       size += part.value.byteLength;
       if (size > 65_536) {
         await body.cancel();
-        throw Error("Jev response exceeded 64 KiB.");
+        throw new Error("Jev response exceeded 64 KiB.");
       }
       raw += decoder.decode(part.value, { stream: true });
     }
@@ -244,7 +244,7 @@ export async function requestChoice(
   }
   const payload = object(JSON.parse(raw + decoder.decode()));
   if (!payload || payload.model !== options.modelId)
-    throw Error("The Jev response model does not match the pinned model.");
+    throw new Error("The Jev response model does not match the pinned model.");
   const answers = object(payload.answers);
   const focus = object(answers?.focus);
   const hijack = object(answers?.hijack);
@@ -260,7 +260,7 @@ export async function requestChoice(
     hijack.noul < 0 ||
     hijack.noul > 1
   )
-    throw Error("Jev returned an invalid closed-set answer.");
+    throw new Error("Jev returned an invalid closed-set answer.");
   const ranked = probabilities(focus, optionIds);
   const fullProbabilities = optionIds.includes("none") ? ranked : [...ranked, 0];
   const selected = optionIds.indexOf(focus.choice);

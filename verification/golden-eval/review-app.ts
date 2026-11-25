@@ -20,18 +20,18 @@ export async function reviewAssets(
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
   }
   if (plan !== undefined) {
-    if (!Array.isArray(plan) || !plan.length) throw Error("Review plan must contain case slots.");
+    if (!Array.isArray(plan) || !plan.length) throw new Error("Review plan must contain case slots.");
     sheet.plannedCases = plan.map((item: unknown) => {
-      if (!item || typeof item !== "object") throw Error("Invalid review plan case.");
+      if (!item || typeof item !== "object") throw new Error("Invalid review plan case.");
       const row = item as Record<string, unknown>;
       for (const key of ["id", "site", "url", "device"])
         if (typeof row[key] !== "string" || !(row[key] as string).trim())
-          throw Error("Missing review plan field: " + key);
+          throw new Error("Missing review plan field: " + key);
       return { id: row.id as string, site: row.site as string, url: row.url as string, device: row.device as string };
     });
     const ids = new Set(sheet.plannedCases.map((s) => s.id));
     if (ids.size !== sheet.plannedCases.length || sheet.samples.some((s) => !ids.has(s.id)))
-      throw Error("Review plan must contain every ready sample exactly once.");
+      throw new Error("Review plan must contain every ready sample exactly once.");
   }
   const annotations = reviewedFile
     ? (await readFile(reviewedFile, "utf8"))
@@ -41,8 +41,8 @@ export async function reviewAssets(
         .map((line) => parseAnnotation(JSON.parse(line), sheet))
     : [];
   if (new Set(annotations.map((a) => a.sampleId)).size !== annotations.length)
-    throw Error("Duplicate annotated sample.");
-  if (new Set(annotations.map((a) => a.reviewer)).size > 1) throw Error("Use one reviewer per continuation page.");
+    throw new Error("Duplicate annotated sample.");
+  if (new Set(annotations.map((a) => a.reviewer)).size > 1) throw new Error("Use one reviewer per continuation page.");
   const names = new Set(sheet.samples.flatMap((s) => [s.before.image, s.after.image]));
   if (bundle) {
     const urls = new Map(
@@ -140,6 +140,6 @@ export async function serveReview(
     });
   });
   const address = server.address();
-  if (!address || typeof address === "string") throw Error("Local review server did not bind.");
+  if (!address || typeof address === "string") throw new Error("Local review server did not bind.");
   return { server, url: "http://127.0.0.1:" + address.port + "/" };
 }

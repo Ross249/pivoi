@@ -15,9 +15,11 @@ function level(value: number) {
 /** Quantize grounded candidates and frame motion into a compact arbiter state. */
 export function stateFor(input: ArbiterInput): ArbiterState {
   const { viewport } = input;
-  const priorIndex = input.previousFocus?.selector
-    ? input.candidates.slice(0, 8).findIndex((c) => c.selector === input.previousFocus!.selector)
+  const priorSelector = input.previousFocus?.selector;
+  const priorIndex = priorSelector
+    ? input.candidates.slice(0, 8).findIndex((c) => c.selector === priorSelector)
     : -1;
+  const matchedPrior = priorIndex >= 0 ? input.candidates[priorIndex] : undefined;
   return arbiterStateSchema.parse({
     transition: input.observation?.beforeBlank ? "initial" : input.transition,
     ...(input.previousFocus && !input.observation?.beforeBlank && input.transition !== "initial"
@@ -27,10 +29,10 @@ export function stateFor(input: ArbiterInput): ArbiterState {
             role: input.previousFocus.role,
             currentIndex: priorIndex < 0 ? null : priorIndex,
             stationary:
-              priorIndex >= 0 &&
+              matchedPrior !== undefined &&
               Math.hypot(
-                input.candidates[priorIndex]!.point.x - input.previousFocus.point.x,
-                input.candidates[priorIndex]!.point.y - input.previousFocus.point.y,
+                matchedPrior.point.x - input.previousFocus.point.x,
+                matchedPrior.point.y - input.previousFocus.point.y,
               ) <= 1,
           },
         }

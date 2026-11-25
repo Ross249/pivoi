@@ -18,9 +18,17 @@
   ],
   "rules": {
     "no-unused-vars": ["error", { "argsIgnorePattern": "^_", "varsIgnorePattern": "^_", "ignoreRestSiblings": true }],
+    "unicorn/throw-new-error": "error",
     "gaze/no-silent-catch": "error"
   },
   "overrides": [
+    {
+      "files": ["packages/*/src/**/*.ts", "tooling/**/*.ts"],
+      "rules": {
+        "gaze/strict-tsconfig-invariants": "error",
+        "gaze/no-comment-slop": "error"
+      }
+    },
     {
       "files": ["packages/*/src/**/*.ts"],
       "rules": {
@@ -31,8 +39,7 @@
             "message": "Packages must remain Node.js >=20.12 compatible; do not use Bun globals."
           }
         ],
-        "gaze/strict-tsconfig-invariants": "error",
-        "gaze/no-comment-slop": "error",
+        "typescript/no-non-null-assertion": "error",
         "gaze/branded-domain-primitives": "error"
       }
     },

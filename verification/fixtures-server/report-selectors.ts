@@ -21,7 +21,7 @@ export async function verifyReportSelectors(page: Page, report: AuditReport): Pr
         const range = document.createRange();
         range.selectNodeContents(node);
         const row = node.closest(".selector-pill, .ev-item");
-        if (!row) throw Error("Missing selector row");
+        if (!row) throw new Error("Missing selector row");
         const bounds = [node.getBoundingClientRect(), row.getBoundingClientRect()];
         const lines = Array.from(range.getClientRects());
         return {

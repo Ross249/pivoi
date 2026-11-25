@@ -237,8 +237,9 @@ export class Screencast {
     if (readyAtMs === undefined || !hadLoader) return;
     const loading = this.frames.filter(frame => frame.timestampMs < readyAtMs);
     if (loading.length <= 4) return;
-    const first = loading[0]!, last = loading.at(-1)!;
-    const painted = this.#firstPaintMs === undefined ? loading[1]! : nearest(loading.slice(1), this.#firstPaintMs);
+    const first = loading[0], second = loading[1], last = loading.at(-1);
+    if (!first || !second || !last) return;
+    const painted = this.#firstPaintMs === undefined ? second : nearest(loading.slice(1), this.#firstPaintMs);
     const middle = nearest(loading, timestampMs((first.timestampMs + last.timestampMs) / 2));
     const keep = new Set([first, painted, middle, last]);
     for (const frame of loading) if (!keep.has(frame)) this.#drop(frame);
@@ -270,7 +271,8 @@ export class Screencast {
       const cost = age * (current.dom ? 2 : 1);
       if (cost < min) { min = cost; index = i; }
     }
-    this.#drop(this.frames[index]!);
+    const victim = this.frames[index];
+    if (victim) this.#drop(victim);
   }
 
   #drop(frame: CapturedFrame): void {

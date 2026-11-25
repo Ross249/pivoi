@@ -178,6 +178,7 @@ export function ground(bundle: CaptureBundle, saliency: SaliencyFrame): Candidat
       existing.saliency = ratio(Math.max(existing.saliency, weight));
       existing.motion = saliency.motionPeak;
     } else {
+      const priorNode = node ? prior.get(node.selector) : undefined;
       unique.push({
         frameId: current.id,
         selector: node?.selector ?? null,
@@ -186,9 +187,7 @@ export function ground(bundle: CaptureBundle, saliency: SaliencyFrame): Candidat
         point: motionPoint,
         ...(node?.fullLabel ? { fullLabel: node.fullLabel } : {}),
         ...(node?.isOpaqueOverlay ? { isOpaqueOverlay: true } : {}),
-        ...(node && prior.has(node.selector)
-          ? { prevRect: clipRect(prior.get(node.selector)!.rect, viewport) }
-          : {}),
+        ...(priorNode ? { prevRect: clipRect(priorNode.rect, viewport) } : {}),
         rect: node
           ? clipRect(node.rect, viewport)
           : clipRect({ x, y, width: pixelSize(76), height: pixelSize(52) }, viewport),

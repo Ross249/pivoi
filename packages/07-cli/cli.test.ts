@@ -336,7 +336,7 @@ test("CLI-7 check command and left-aligned native-styled process UI render witho
   const okCode = await main(["check", "--plain"], {
     version: "0.1.0",
     directory: () => ".",
-    ports: () => { throw Error("unused"); },
+    ports: () => { throw new Error("unused"); },
     stdout: (v) => { checkOut += v; },
     stderr: () => {},
     open: async () => success(true),
