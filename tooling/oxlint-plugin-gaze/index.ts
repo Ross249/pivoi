@@ -1,6 +1,6 @@
 import { statSync } from "node:fs";
 import { dirname } from "node:path";
-import { findTsconfigFile, hasStrictTsconfigInvariants } from "./tsconfig.ts";
+import { findTsconfigFile, hasStrictTsconfigInvariants, strictTsconfigOptions } from "./tsconfig.ts";
 
 interface AstNode {
   type: string;
@@ -152,7 +152,7 @@ export default {
   meta: { name: "gaze" },
   rules: {
     "strict-tsconfig-invariants": rule(
-      "Enable strict, noUncheckedIndexedAccess, exactOptionalPropertyTypes, noImplicitReturns and noFallthroughCasesInSwitch in the effective TypeScript config.",
+      `Enable ${strictTsconfigOptions.join(", ")} in the effective TypeScript config.`,
       (context, report) => ({
         Program(node) {
           const file = findTsconfigFile(dirname(context.filename));
