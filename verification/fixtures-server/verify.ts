@@ -16,7 +16,7 @@ interface Options {
   fast?: boolean;
 }
 
-export interface FixtureCheck {
+interface FixtureCheck {
   name: string;
   exitCode: number;
   durationMs: number;
@@ -167,7 +167,7 @@ export function runCli(cli: readonly string[], args: readonly string[], env: Nod
   });
 }
 
-export async function verifyOfflineReplay(destination: string, cli: readonly string[], env: NodeJS.ProcessEnv): Promise<void> {
+async function verifyOfflineReplay(destination: string, cli: readonly string[], env: NodeJS.ProcessEnv): Promise<void> {
   const server = await startFixtures();
   const cassettes = join(destination, "cassettes");
   const liveDir = join(destination, "live");
@@ -226,7 +226,7 @@ export async function verifyOfflineReplay(destination: string, cli: readonly str
   assert.match(invalid.stderr, /CAPTURE_CASSETTE_INVALID/u);
 }
 
-export async function verifyFixtures(destination: string, options: Options): Promise<boolean> {
+async function verifyFixtures(destination: string, options: Options): Promise<boolean> {
   await mkdir(destination, { recursive: true });
   const server = await startFixtures();
   const run: FixtureCheck[] = [];

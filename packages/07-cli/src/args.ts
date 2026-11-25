@@ -15,7 +15,7 @@ import {
 
 export const mobileViewport = viewportSchema.parse({ width: 412, height: 839 });
 
-export type RequestedSaliency = SaliencyModel | "auto";
+type RequestedSaliency = SaliencyModel | "auto";
 
 export interface RunOptions {
   capture: CaptureOptions;

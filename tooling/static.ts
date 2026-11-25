@@ -189,6 +189,7 @@ function run(command: string, args: string[]): Promise<void> {
 const results = await Promise.allSettled([
   verifyTypeScriptOnly(),
   run(process.execPath, ["--bun", "run", "tsc", "--noEmit"]),
+  run(process.execPath, ["--bun", "run", "knip"]),
   verifyArchitecture(),
   run(process.execPath, ["test", "./packages/00-contracts/roundtrip.test.ts"]),
   run(process.execPath, ["tooling/verify-boundaries.ts"]),

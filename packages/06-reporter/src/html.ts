@@ -5,8 +5,6 @@ import { bindStudioTips, mountPanels, studioPanels } from "./studio-panels.ts";
 import { mountPlayer } from "./studio-player.ts";
 import styles from "./studio.css" with { type: "text" };
 
-export { escapeHtml } from "./escape.ts";
-
 function mountStudio(player: typeof mountPlayer, panels: typeof mountPanels, tips: typeof bindStudioTips, heat: typeof heatPixels) {
   const byId = (id: string) => document.getElementById(id)!;
   const devices = document.querySelectorAll<HTMLButtonElement>("button[data-device]");

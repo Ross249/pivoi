@@ -11,7 +11,7 @@ function area(rect: Rect): number {
   return rect.width * rect.height;
 }
 
-export function visibleShift(shift: LayoutShift, viewport: Viewport): boolean {
+function visibleShift(shift: LayoutShift, viewport: Viewport): boolean {
   return !shift.hadRecentInput && shift.score > 0 &&
     (!shift.sources.length || shift.sources.some(source => area(clipRect(source.current, viewport)) > 0
       || area(clipRect(source.previous, viewport)) > 0));

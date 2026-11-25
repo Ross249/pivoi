@@ -8,7 +8,7 @@ p{max-width:44ch}section{padding:32px clamp(24px,12vw,180px)}
 [hidden]{display:none!important}
 `;
 
-export function document(body: string, style = "", script = "", favicon = "data:,"): string {
+function document(body: string, style = "", script = "", favicon = "data:,"): string {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Pivoi fixture</title><link rel="icon" href="${favicon}"><style>${css}${style}</style></head><body>${body}${script ? `<script>${script}</script>` : ""}</body></html>`;
 }
 
