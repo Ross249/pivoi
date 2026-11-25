@@ -99,9 +99,9 @@ function eventsCard(report: AuditReport): string {
     const [abbr, title, glyph, explanation] = eventLabels[event.code];
     const label = `${event.kind === "hijack" ? "Hijack" : "Anomaly"} · ${title} at ${ms(event.timestampMs)}${event.selector ? ` · ${event.selector}` : ""}`;
     return `<div class="ev-item ev-item--${event.kind}">
-      <span class="ev-icon">${icon(glyph)}</span><span class="ev-main">
+      <span class="ev-icon">${icon(glyph)}</span><span class="ev-main"><span class="ev-time">${ms(event.timestampMs)}</span><span class="ev-kind">
       <button type="button" class="ev-code" data-frame="${event.frameId}" data-time-ms="${event.timestampMs}" data-kind="${event.kind}" title="${escapeHtml(label)}" aria-label="${escapeHtml(label)}">${abbr}</button>
-      ${tip(abbr, title, explanation)}<span class="ev-target">${escapeHtml(event.selector ?? "—")}</span></span><span class="ev-time">${ms(event.timestampMs)}</span></div>`;
+      ${tip(abbr, title, explanation)}</span> <span class="ev-target">${escapeHtml(event.selector ?? "—")}</span></span></div>`;
   });
   return `<section class="insp-card" aria-label="Attention events">
     <div class="card-top"><h2 class="card-heading"><span class="rail-icon">${icon("bolt")}</span>Events</h2><span class="count-pill">${events.length}</span></div>
@@ -138,14 +138,14 @@ function captureCard(report: AuditReport): string {
   return `<section class="insp-card insp-card--flush" aria-label="Capture details">
     <details class="details-accordion"><summary><span class="details-summary-left"><span class="rail-icon">${icon("sliders")}</span><span class="details-summary-label">Capture</span>
     ${warnings.length ? `<span class="deg-indicator" aria-label="${warnings.length} capture warnings"><span class="deg-dot"></span>${warnings.length}</span>` : ""}</span>${icon("chevron", "ic--sm drawer-chevron")}</summary>
-    <div class="details-body"><dl class="kv-grid">
+    <div class="drawer-clip"><div class="details-body"><dl class="kv-grid">
       ${info("Viewport", `${report.viewport.width} × ${report.viewport.height}`)}
       ${info("raw CLS", metrics.rawCLS.toFixed(3), "", tip("raw CLS", "Cumulative layout shift", "Unweighted layout shift recorded through time to interactive."))}
       ${info("TTI", ms(report.ttiMs), "", tip("TTI", "Time to interactive", "Time from capture start to the interaction boundary used for scoring."))}
       ${report.readyAtMs !== undefined && Math.round(report.ttiMs) !== Math.round(report.readyAtMs) ? info("Ready", ms(report.readyAtMs)) : ""}
       ${info("End", report.captureEnd, tip(report.captureEnd, "Capture end condition", endDescriptions[report.captureEnd]))}
       ${info("Model", `${model} · ${mode}`, tip("model", method, `${modeDescription[report.mode]} Model ID: ${report.modelId}`))}
-      </dl>${warnings.length ? `<ul class="deg-list">${warnings.join("")}</ul>` : ""}</div></details></section>`;
+      </dl>${warnings.length ? `<ul class="deg-list">${warnings.join("")}</ul>` : ""}</div></div></details></section>`;
 }
 
 export function studioPanels(report: AuditReport): { kpis: string; inspector: string } {
@@ -153,7 +153,8 @@ export function studioPanels(report: AuditReport): { kpis: string; inspector: st
     <div class="focus-header"><span class="role-icon-pill" id="focus-role" role="img"></span><h2 class="focus-label" id="focus"></h2></div>
     <div class="selector-pill"><code class="selector-text" id="selector"></code><button type="button" id="copy-selector" class="copy-btn" aria-label="Copy CSS selector" data-hover-tip="Copy selector">${icon("copy", "ic--sm")}</button><span class="sr-only" id="copy-status" role="status"></span></div>
     <div class="meta-pills" id="observation"></div>
-    <details class="drawer" id="candidate-drawer"><summary><span class="drawer-title"><span class="rail-icon">${icon("layers")}</span>Candidates <span id="candidate-count" class="drawer-count">0</span></span>${icon("chevron", "ic--sm drawer-chevron")}</summary><div id="candidate-list" class="cand-list"></div></details></section>`;
+    <details class="drawer" id="candidate-drawer"><summary><span class="drawer-title"><span class="rail-icon">${icon("layers")}</span>Candidates <span id="candidate-count" class="drawer-count">0</span></span>${icon("chevron", "ic--sm drawer-chevron")}</summary>
+    <div class="drawer-clip"><div id="candidate-list" class="cand-list"></div></div></details></section>`;
   return { kpis: metricStrip(report), inspector: `<aside id="studio-inspector" class="inspector-col" aria-label="Frame inspector and diagnostics">${focus}${eventsCard(report)}${captureCard(report)}</aside>` };
 }
 
