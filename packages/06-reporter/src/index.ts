@@ -69,8 +69,8 @@ export async function writeAuditReports(directory: string, primary: Evidence, mo
       }, null, 2) + "\n";
     }
     if (first.ok) files["report.html"] = renderHtml(first.value, second?.ok ? second.value : undefined,
-      second && !second.ok ? `Mobile capture failed: ${second.error.message}` : undefined);
-    else if (second?.ok) files["report.html"] = renderHtml(second.value, undefined, `Desktop capture failed: ${first.error.message}`);
+      second && !second.ok ? { device: "mobile", error: second.error } : undefined);
+    else if (second?.ok) files["report.html"] = renderHtml(second.value, undefined, { device: "desktop", error: first.error });
     return await atomicDirectory(directory, files);
   } catch (error) {
     return failure("REPORT_WRITE_FAILED", errorMessage(error));

@@ -78,7 +78,7 @@ test("50 interactions preserve a self-contained, responsive, error-free report",
       const frame = report.frames[visible.value];
       assert.ok(frame, "Slider must point to a captured frame.");
       assert.equal(visible.label, frame.focus?.label ?? "No focus observed");
-      assert.equal(visible.time, `${Math.round(frame.timestampMs)} ms`);
+      assert.equal(visible.time, Math.round(frame.timestampMs).toLocaleString("en-US"));
       assert.deepEqual(errors, []);
       assert.deepEqual(external, []);
     }

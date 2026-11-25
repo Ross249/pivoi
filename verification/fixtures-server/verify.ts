@@ -199,6 +199,8 @@ export async function verifyOfflineReplay(destination: string, cli: readonly str
   const icon = Buffer.from(recorded.favicon.slice("data:image/png;base64,".length), "base64");
   const center = await sharp(icon).extract({ left: 32, top: 32, width: 1, height: 1 }).removeAlpha().raw().toBuffer();
   assert.deepEqual([...center], [237, 240, 247], "Use the icon pixels served by the audited site.");
+  const html = await readFile(join(replayDir, "report.html"), "utf8");
+  assert.ok(html.includes(`src="${recorded.favicon}"`), "Embed the captured icon in the offline report header.");
   const trace = (await readFile(join(replayDir, "state-trace.jsonl"), "utf8")).trim().split("\n").map(line => JSON.parse(line));
   assert.deepEqual(CaptureProtocol.validate(trace), { ok: true, value: "DONE" });
   const missing = await runCli(cli,

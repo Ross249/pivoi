@@ -118,7 +118,7 @@ async function assertReportHtmlUsable(browser, reportDir, report) {
       const frame = report.frames[state.value];
       assert.ok(frame, "Timeline slider must point to a captured frame.");
       assert.equal(state.label, frame.focus?.label ?? "No focus observed");
-      assert.equal(state.time, `${Math.round(frame.timestampMs)} ms`);
+      assert.equal(state.time, Math.round(frame.timestampMs).toLocaleString("en-US"));
       assert.deepEqual(errors, [], `Report viewer emitted errors: ${errors.join("; ")}`);
       assert.deepEqual(external, [], `Report viewer attempted external requests: ${external.join(", ")}`);
     }
