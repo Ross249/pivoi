@@ -1,7 +1,7 @@
 import { polygonArea, type PaintPoint } from "./regions.ts";
-export const annotationVersion = "pivoi-review/4";
-export type FocusType = "regions" | "no_clear_focus" | "invalid_sample";
-export type Hijacked = "yes" | "no" | "not_applicable";
+const annotationVersion = "pivoi-review/4";
+type FocusType = "regions" | "no_clear_focus" | "invalid_sample";
+type Hijacked = "yes" | "no" | "not_applicable";
 export interface Region {
   id: string;
   points: PaintPoint[];
@@ -55,7 +55,7 @@ export function emptyRecord(corpusId: string, sample: PublicSample, reviewer: st
     reviewedAt: null,
   };
 }
-export function answered(record: Annotation): boolean {
+function answered(record: Annotation): boolean {
   return Boolean(
     record.reviewer.trim() &&
       record.focusType &&

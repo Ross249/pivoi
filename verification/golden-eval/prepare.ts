@@ -30,7 +30,7 @@ export function transitionQuality(frame: AuditReport["frames"][number]) {
   return [...new Set([...(frame.qualityFlags ?? []), ...flags])];
 }
 
-export const visualDifferencePolicy = { size: 256, minDelta: 15, minChangedRatio: 0.0025 };
+const visualDifferencePolicy = { size: 256, minDelta: 15, minChangedRatio: 0.0025 };
 export async function imageDifference(before: Buffer, after: Buffer) {
   const decode = (image: Buffer) =>
     sharp(image).removeAlpha().toColourspace("srgb").resize(256, 256, { fit: "fill" }).raw().toBuffer();

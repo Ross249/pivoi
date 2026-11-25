@@ -1,0 +1,21 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "ignoreDependencies": ["@swc/core"],
+  "ignoreBinaries": ["openssl", "pivoi"],
+  "workspaces": {
+    ".": {
+      "entry": [
+        "tooling/verify-boundaries.ts",
+        "verification/fixtures-server/*.test.ts",
+        "verification/golden-eval/review-app.ts",
+        "verification/golden-eval/review-client.ts",
+        "verification/golden-eval/*.test.ts"
+      ],
+      "project": ["tooling/**/*.ts", "verification/**/*.ts"]
+    },
+    "packages/*": {
+      "entry": ["*.test.ts"],
+      "project": ["**/*.ts"]
+    }
+  }
+}

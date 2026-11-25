@@ -69,7 +69,7 @@
   ],
   "compositionRoot": "tooling/entry.ts",
   "verificationScripts": {
-    "verify:static": "TypeScript, dependency-cruiser, Oxlint, schema round trips and negative examples",
+    "verify:static": "TypeScript, dependency-cruiser, Oxlint, Knip, schema round trips and negative examples",
     "verify:pbt": "fast-check metric invariant suite with 1,000 runs per property",
     "verify:tla": "TLC checks CapturePipeline.tla",
     "verify:lean": "Lake builds MetricsInvariants.lean",

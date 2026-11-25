@@ -6,7 +6,6 @@
   "exports": "./src/index.ts",
   "dependencies": {
     "@pivoi/contracts": "workspace:*",
-    "@pivoi/core-math": "workspace:*",
     "sharp": "0.34.5"
   }
 }

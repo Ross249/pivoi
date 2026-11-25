@@ -4,8 +4,8 @@ import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
-export const defaultCliKeepRuns = 1;
-export const defaultAutoKeepRuns = 2;
+const defaultCliKeepRuns = 1;
+const defaultAutoKeepRuns = 2;
 
 const projectRoot = resolve(fileURLToPath(new URL("../", import.meta.url)));
 
@@ -34,7 +34,7 @@ export interface CleanArtifactsReport {
   bytesReclaimed: number;
 }
 
-export interface PruneCategoryOptions {
+interface PruneCategoryOptions {
   categoryDir: string;
   categoryName: string;
   artifactsRoot: string;
@@ -265,7 +265,7 @@ async function removeIfEmptyDir(dir: string, dryRun: boolean): Promise<void> {
 }
 
 /** Prune expired run directories inside a managed artifacts category directory. */
-export async function pruneCategoryRuns(options: PruneCategoryOptions): Promise<CleanArtifactsReport> {
+async function pruneCategoryRuns(options: PruneCategoryOptions): Promise<CleanArtifactsReport> {
   const keep = validateNonNegativeInt(options.keep, "keep");
   const all = options.all ?? false;
   const includeCassettes = options.includeCassettes ?? false;

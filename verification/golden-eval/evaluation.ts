@@ -24,7 +24,7 @@ export const defaultThresholds = {
   tokensPer15Frames: 14000,
   p95LatencyMs: 1800,
 };
-export function readiness(rows: Sample[]) {
+function readiness(rows: Sample[]) {
   const reviewed = rows.filter((row) => row.review !== null),
     valid = reviewed.filter((row) => !row.review?.invalid);
   return {

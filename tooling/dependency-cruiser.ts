@@ -14,7 +14,7 @@ const layers: readonly LayerSpec[] = [
   { directory: "03-engine-saliency", imports: [0, 1], external: ["sharp", "onnxruntime-node"], builtins: ["fs", "fs/promises", "os", "path", "worker_threads"] },
   { directory: "04-arbiter-jev", imports: [0], external: [], builtins: ["crypto", "fs", "fs/promises", "path"] },
   { directory: "05-orchestrator", imports: [0], external: [], builtins: [] },
-  { directory: "06-reporter", imports: [0, 1], external: ["sharp"], builtins: ["fs", "fs/promises", "path"] },
+  { directory: "06-reporter", imports: [0], external: ["sharp"], builtins: ["fs", "fs/promises", "path"] },
   { directory: "07-cli", imports: [0, 5, 6], external: [], builtins: [] },
 ];
 
@@ -24,7 +24,7 @@ const pathFor = (index: number): string => {
   return layer.directory;
 };
 
-export const forbidden: IForbiddenRuleType[] = [
+const forbidden: IForbiddenRuleType[] = [
   { name: "no-circular", severity: "error", from: { path: "^packages/" }, to: { circular: true } },
   { name: "no-unresolved", severity: "error", from: { path: "^packages/" }, to: { couldNotResolve: true } },
   ...layers.flatMap(({ directory, imports, external, builtins }, index): IForbiddenRuleType[] => {
@@ -64,7 +64,7 @@ export const forbidden: IForbiddenRuleType[] = [
   }),
 ];
 
-export const dependencyCruiserOptions: ICruiseOptions = {
+const dependencyCruiserOptions: ICruiseOptions = {
   validate: true,
   ruleSet: { forbidden },
   doNotFollow: { path: "(^|/)node_modules/" },

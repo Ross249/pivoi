@@ -89,6 +89,7 @@ async function sourceDigest(): Promise<string> {
     "bunfig.toml",
     "tsconfig.json",
     ".oxlintrc.json",
+    "knip.json",
     "README.md",
     "AGENTS.md",
   ]) {
