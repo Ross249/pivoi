@@ -18,6 +18,17 @@
   ],
   "rules": {
     "no-unused-vars": ["error", { "argsIgnorePattern": "^_", "varsIgnorePattern": "^_", "ignoreRestSiblings": true }],
+    "no-restricted-imports": [
+      "error",
+      {
+        "paths": [
+          {
+            "name": "node:test",
+            "message": "Use \"bun:test\" instead of \"node:test\"."
+          }
+        ]
+      }
+    ],
     "unicorn/throw-new-error": "error",
     "gaze/no-silent-catch": "error"
   },
@@ -64,7 +75,7 @@
       }
     },
     {
-      "files": ["**/*.test.ts", "**/*.spec.ts"],
+      "files": ["**/*.test.ts"],
       "rules": {
         "no-control-regex": "off"
       }

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { before, after, test } from "node:test";
+import { afterAll, beforeAll, test } from "bun:test";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { mkdtemp, readFile, writeFile, rm, cp } from "node:fs/promises";
@@ -11,14 +11,14 @@ import { emptyRecord } from "../golden-eval/annotation.ts";
 import { readCorpus, publicSheet } from "../golden-eval/corpus.ts";
 import { reviewAssets } from "../golden-eval/review-app.ts";
 let browser: Browser, dir: string, url: string;
-before(async () => {
+beforeAll(async () => {
   dir = await mkdtemp(join(tmpdir(), "pivoi-audit-ui-"));
   const file = join(dir, "review.html");
   await promisify(execFile)(process.execPath, [resolve("dist/pivoi.mjs"), "review", "--bundle", "--out", file]);
   url = pathToFileURL(file).href;
   browser = await chromium.launch();
 });
-after(async () => {
+afterAll(async () => {
   await browser?.close();
   if (dir) await rm(dir, { recursive: true, force: true });
 });

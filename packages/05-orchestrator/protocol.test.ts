@@ -1,5 +1,5 @@
 import { strict as assert } from "node:assert";
-import { test } from "node:test";
+import { test } from "bun:test";
 import {
   arbiterChoiceSchema, captureBundleSchema, captureOptionsSchema, count, failure, frameSchema,
   saliencyFrameSchema, success, timestampMs, type ArbiterPort, type CaptureBundle, type CapturePort,

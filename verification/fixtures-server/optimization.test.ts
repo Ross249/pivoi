@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { afterEach, mock, spyOn, test } from "bun:test";
 import { scorePredictions, type Prediction } from "../golden-eval/score.ts";
 import { localChoice } from "@pivoi/arbiter-jev";
 import { arbiterStateSchema } from "@pivoi/contracts";
@@ -269,7 +269,11 @@ test("OPT-14 late dominant media injection into an already-fixed layout classifi
     })), "active");
 });
 
-test("OPT-13 the cassette key commits to the exact outbound Jev request as well as the local state", async (context) => {
+afterEach(() => {
+    mock.restore();
+});
+
+test("OPT-13 the cassette key commits to the exact outbound Jev request as well as the local state", async () => {
     const { createHash } = await import("node:crypto");
     const { arbiterSchemaVersion, arbiterStateSchema, timestampMs } = await import("@pivoi/contracts");
     const { canonicalJson, cassetteKey, jevModel, officialEndpoint, requestChoice } = await import("@pivoi/arbiter-jev");
@@ -278,13 +282,13 @@ test("OPT-13 the cassette key commits to the exact outbound Jev request as well 
         candidates: [{ label: "Headline", role: "heading", position: "center", weight: "strong", motion: false, interactive: false }],
     });
     let body: string | undefined;
-    context.mock.method(globalThis, "fetch", async (_url: string, init: RequestInit) => {
+    spyOn(globalThis, "fetch").mockImplementation((async (_url: string, init: RequestInit) => {
         body = String(init.body);
         return Response.json({
             model: jevModel,
             answers: { focus: { type: "choice", choice: "c0", probabilities: { c0: 0.9, none: 0.1 } }, hijack: { type: "noul", noul: 0 } },
         });
-    });
+    }) as unknown as typeof fetch);
     await requestChoice(state, { apiKey: "fixture", endpoint: officialEndpoint, modelId: jevModel, timeoutMs: timestampMs(500) }, new AbortController().signal);
     assert.ok(body);
     assert.equal(cassetteKey(state, jevModel), createHash("sha256")

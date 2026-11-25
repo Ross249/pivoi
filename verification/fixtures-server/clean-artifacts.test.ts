@@ -3,7 +3,7 @@ import { execFile } from "node:child_process";
 import { lstat, mkdir, mkdtemp, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { test } from "node:test";
+import { test } from "bun:test";
 import { promisify } from "node:util";
 import {
   autoPruneRunDir,

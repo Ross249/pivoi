@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { test } from "node:test";
+import { afterEach, mock, spyOn, test } from "bun:test";
 import {
   arbiterStateSchema,
   candidateFocusSchema,
@@ -36,10 +36,14 @@ const sample = stored[0];
 assert.ok(sample);
 const signal = new AbortController().signal;
 
-test("JEV-1 all eight fixture inputs replay their recorded provider decisions without network access", async (context) => {
-  const http = context.mock.method(globalThis, "fetch", () => {
+afterEach(() => {
+  mock.restore();
+});
+
+test("JEV-1 all eight fixture inputs replay their recorded provider decisions without network access", async () => {
+  const http = spyOn(globalThis, "fetch").mockImplementation((() => {
     throw new Error("Replay attempted an HTTP request.");
-  });
+  }) as unknown as typeof fetch);
   const arbiter = createArbiter({ directory: committed });
   assert.equal(new Set(stored.map((item) => item.fixture)).size, 8);
   for (const { input, key } of stored) {
@@ -62,7 +66,7 @@ test("JEV-1 all eight fixture inputs replay their recorded provider decisions wi
       value: { choice: constrainAttribution(state, expected.choice), source: "replay", degradations: [] },
     });
   }
-  assert.equal(http.mock.callCount(), 0);
+  assert.equal(http.mock.calls.length, 0);
 });
 
 test("JEV-2 changed inputs fail replay and corrupted cassettes never silently degrade", async () => {
@@ -200,7 +204,7 @@ test("JEV-4 offline ruleChoice handles all five transition types and empty candi
   }
 });
 
-test("JEV-5 live mode degrades with registered error codes on HTTP 503, timeout, bad model, oversized body, and respects AbortSignal", async (context) => {
+test("JEV-5 live mode degrades with registered error codes on HTTP 503, timeout, bad model, oversized body, and respects AbortSignal", async () => {
   const noKey = await createArbiter({ directory: committed }).choose(
     { ...sample.input, mode: "live" },
     signal,
@@ -212,7 +216,7 @@ test("JEV-5 live mode degrades with registered error codes on HTTP 503, timeout,
   }
 
   let mode: "503" | "timeout" | "bad-model" | "oversized" = "503";
-  context.mock.method(globalThis, "fetch", async () => {
+  spyOn(globalThis, "fetch").mockImplementation((async () => {
     if (mode === "503") return new Response("unavailable", { status: 503 });
     if (mode === "timeout") {
       const error = new Error("The operation was aborted due to timeout");
@@ -223,7 +227,7 @@ test("JEV-5 live mode degrades with registered error codes on HTTP 503, timeout,
       return new Response(JSON.stringify({ model: "other-model", answers: {} }), { status: 200 });
     }
     return new Response("x".repeat(70_000), { status: 200 });
-  });
+  }) as unknown as typeof fetch);
 
   const arbiter = createArbiter({ directory: committed, apiKey: "test-key", timeoutMs: timestampMs(500) });
   for (const current of ["503", "bad-model", "oversized"] as const) {
@@ -255,10 +259,10 @@ test("JEV-5 live mode degrades with registered error codes on HTTP 503, timeout,
   if (!aborted.ok) assert.equal(aborted.error.code, "AUDIT_DEADLINE");
 });
 
-test("JEV-6 live System One protocol sends readable text with choice+noul and validates noul bounds", async (context) => {
+test("JEV-6 live System One protocol sends readable text with choice+noul and validates noul bounds", async () => {
   let capturedBody: Record<string, unknown> | undefined;
   let badNoul = false;
-  context.mock.method(globalThis, "fetch", async (_url: unknown, init?: RequestInit) => {
+  spyOn(globalThis, "fetch").mockImplementation((async (_url: unknown, init?: RequestInit) => {
     capturedBody = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
     return new Response(
       JSON.stringify({
@@ -271,7 +275,7 @@ test("JEV-6 live System One protocol sends readable text with choice+noul and va
       }),
       { status: 200 },
     );
-  });
+  }) as unknown as typeof fetch);
 
   const arbiter = createArbiter({ directory: committed, apiKey: "test-key", timeoutMs: timestampMs(500) });
   const layoutInput: ArbiterInput = {
@@ -335,9 +339,9 @@ test("JEV-6 live System One protocol sends readable text with choice+noul and va
   }
 });
 
-test("JEV-7 settled-view with >=2 candidates omits none from criteria and appends zero none probability", async (context) => {
+test("JEV-7 settled-view with >=2 candidates omits none from criteria and appends zero none probability", async () => {
   const capturedBodies: Record<string, unknown>[] = [];
-  context.mock.method(globalThis, "fetch", async (_url: unknown, init?: RequestInit) => {
+  spyOn(globalThis, "fetch").mockImplementation((async (_url: unknown, init?: RequestInit) => {
     const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
     capturedBodies.push(body);
     const questions = body.questions as Record<string, { criteria?: Record<string, string> }>;
@@ -355,7 +359,7 @@ test("JEV-7 settled-view with >=2 candidates omits none from criteria and append
       }),
       { status: 200 },
     );
-  });
+  }) as unknown as typeof fetch);
 
   const arbiter = createArbiter({ directory: committed, apiKey: "test-key", timeoutMs: timestampMs(500) });
   const twoCandidates: ArbiterInput = {
@@ -395,10 +399,10 @@ test("JEV-7 settled-view with >=2 candidates omits none from criteria and append
   assert.equal("none" in (secondQuestions.focus?.criteria ?? {}), true, "Single-candidate settled view must keep none so choice has >=2 options.");
 });
 
-test("JEV-8 local no-Jev arbiter scores frames deterministically without network, handles overlays and static reflows", async (context) => {
-  const http = context.mock.method(globalThis, "fetch", () => {
+test("JEV-8 local no-Jev arbiter scores frames deterministically without network, handles overlays and static reflows", async () => {
+  const http = spyOn(globalThis, "fetch").mockImplementation((() => {
     throw new Error("Local no-Jev arbiter must never call fetch.");
-  });
+  }) as unknown as typeof fetch);
   const local = createLocalArbiter();
   assert.equal(local.modelId, localModelId);
 
@@ -506,7 +510,7 @@ test("JEV-8 local no-Jev arbiter scores frames deterministically without network
     assert.equal(res.value.source, "local");
     assert.deepEqual(res.value.degradations, []);
   }
-  assert.equal(http.mock.callCount(), 0);
+  assert.equal(http.mock.calls.length, 0);
 });
 
 test("JEV-9 local arbiter resists micro-change jitter on near-still frames and separates shifted headers from new layout banners", () => {

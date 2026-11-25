@@ -3,7 +3,7 @@ import { mkdir, readFile, rm, mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { test } from "node:test";
+import { test } from "bun:test";
 import { chromium } from "playwright-core";
 import fc from "fast-check";
 import { auditReportSchema } from "@pivoi/contracts";
@@ -12,7 +12,7 @@ import { verifyReportControls } from "../fixtures-server/report-controls.ts";
 import { verifyReportSelectors } from "../fixtures-server/report-selectors.ts";
 import { startFixtures } from "../fixtures-server/server.ts";
 
-test("50 interactions preserve a self-contained, responsive, error-free report", { timeout: 45_000 }, async () => {
+test("50 interactions preserve a self-contained, responsive, error-free report", async () => {
   const directory = process.env.PIVOI_VERIFY_DIR;
   const scratch = directory ? undefined : await mkdtemp(join(tmpdir(), "pivoi-report-fuzz-"));
   const root = resolve(directory ?? scratch ?? ".");
@@ -135,4 +135,4 @@ test("50 interactions preserve a self-contained, responsive, error-free report",
     if (fixtures) await fixtures.close();
     if (scratch) await rm(scratch, { recursive: true, force: true });
   }
-});
+}, 45_000);

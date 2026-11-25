@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { test } from "bun:test";
 import { chromium, devices } from "playwright-core";
 import { captureBundleSchema, pageScale, saliencyFrameSchema, viewportSchema } from "@pivoi/contracts";
 import { coreMath } from "@pivoi/core-math";
