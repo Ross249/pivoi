@@ -2,7 +2,7 @@ import type { Browser, CDPSession, Page } from "playwright-core";
 import {
   captureBundleSchema, captureEventSchema, captureLimitMs, errorMessage, failure, isLoopbackHost, success, timestampMs,
   type AuditError, type CaptureBundle, type CaptureEvent, type CaptureNotification, type CaptureOptions,
-  type CapturePort, type CaptureProgress, type Clock, type FrameDelta, type Result, type TimestampMs,
+  type CapturePort, type CaptureProgress, type Clock, type FrameDelta, type Result,
 } from "@pivoi/contracts";
 import { classifyRequest, isDevServerBackgroundRequest } from "./barriers.ts";
 import { captureWindow } from "./capture-window.ts";

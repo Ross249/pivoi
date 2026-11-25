@@ -37,7 +37,7 @@
     "pivoi": "bun tooling/entry.ts",
     "audit": "bun tooling/entry.ts run",
     "typecheck": "bun --bun run tsc --noEmit",
-    "lint": "bun --bun run eslint packages verification tooling",
+    "lint": "bun --bun run oxlint packages verification tooling",
     "verify:static": "bun tooling/static.mjs",
     "verify:fixtures": "bun run build && bun verification/fixtures-server/verify.ts",
     "verify:pbt": "bun test ./packages/01-core-math/metrics.test.ts",
@@ -69,19 +69,18 @@
     "onnxruntime-node": "1.24.3"
   },
   "devDependencies": {
+    "@pivoi/arbiter-jev": "workspace:*",
+    "@pivoi/cli": "workspace:*",
     "@pivoi/contracts": "workspace:*",
     "@pivoi/core-math": "workspace:*",
     "@pivoi/driver-cdp": "workspace:*",
     "@pivoi/engine-saliency": "workspace:*",
-    "@pivoi/arbiter-jev": "workspace:*",
     "@pivoi/orchestrator": "workspace:*",
     "@pivoi/reporter": "workspace:*",
-    "@pivoi/cli": "workspace:*",
     "@types/node": "^24.12.0",
-    "@typescript-eslint/parser": "8.57.0",
     "dependency-cruiser": "^17.3.8",
-    "eslint": "^9.39.4",
     "fast-check": "^4.6.0",
+    "oxlint": "1.95.0",
     "typescript": "5.9.3"
   },
   "workspaces": [
