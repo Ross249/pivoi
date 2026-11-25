@@ -22,6 +22,7 @@ import {
   cssSelectorSchema,
   domNodeSchema,
   domSnapshotSchema,
+  faviconSchema,
   focusFrameSchema,
   frameIdSchema,
   frameSchema,
@@ -177,6 +178,7 @@ const samples = [
   [countSchema, 0],
   [frameIdSchema, 1],
   [urlSchema, url],
+  [faviconSchema, "data:image/png;base64," + png],
   [pointSchema, point],
   [rectSchema, rect],
   [viewportSchema, viewport],
@@ -289,6 +291,7 @@ test("Brands reject invalid values and schemas reject fabricated evidence", () =
   for (const input of [NaN, Infinity, -Infinity])
     assert.equal(pixelCoordSchema.safeParse(input).success, false);
   assert.equal(timestampMsSchema.safeParse(-1).success, false);
+  assert.equal(faviconSchema.safeParse("https://example.com/favicon.ico").success, false);
   assert.equal(normalizedRatioSchema.safeParse(1.1).success, false);
   assert.equal(frameSchema.safeParse({ ...frame, dom: null }).success, false);
   assert.equal(

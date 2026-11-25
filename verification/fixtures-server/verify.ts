@@ -195,6 +195,10 @@ export async function verifyOfflineReplay(destination: string, cli: readonly str
     ...recorded, mode: "replay",
     frames: recorded.frames.map(frame => ({ ...frame, source: frame.source === "live" ? "replay" : frame.source })),
   });
+  assert.ok(recorded.favicon, "Record the website icon so it can be rendered during offline replay.");
+  const icon = Buffer.from(recorded.favicon.slice("data:image/png;base64,".length), "base64");
+  const center = await sharp(icon).extract({ left: 32, top: 32, width: 1, height: 1 }).removeAlpha().raw().toBuffer();
+  assert.deepEqual([...center], [237, 240, 247], "Use the icon pixels served by the audited site.");
   const trace = (await readFile(join(replayDir, "state-trace.jsonl"), "utf8")).trim().split("\n").map(line => JSON.parse(line));
   assert.deepEqual(CaptureProtocol.validate(trace), { ok: true, value: "DONE" });
   const missing = await runCli(cli,

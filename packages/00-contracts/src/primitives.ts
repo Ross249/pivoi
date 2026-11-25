@@ -30,6 +30,7 @@ export const urlSchema = z.url({ protocol: /^https?$/ }).refine((value) => {
   const url = new URL(value);
   return url.username === "" && url.password === "";
 }, "URLs must omit credentials");
+export const faviconSchema = z.string().max(32_768).regex(/^data:image\/png;base64,iVBORw0KGgo[A-Za-z0-9+/]*={0,2}$/u);
 export const pointSchema = z.strictObject({ x: pixelCoordSchema, y: pixelCoordSchema });
 export const rectSchema = pointSchema.extend({ width: pixelSizeSchema, height: pixelSizeSchema });
 export const viewportSchema = z.strictObject({

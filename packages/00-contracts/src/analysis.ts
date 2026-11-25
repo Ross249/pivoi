@@ -13,6 +13,7 @@ import {
   saliencyMapSchema,
   scoreSchema,
   timestampMsSchema,
+  faviconSchema,
   urlSchema,
   viewportSchema,
 } from "./primitives.ts";
@@ -192,6 +193,7 @@ export const auditReportSchema = z
   .strictObject({
     schemaVersion: z.literal(schemaVersion),
     url: urlSchema,
+    favicon: faviconSchema.optional(),
     viewport: viewportSchema,
     device: deviceSchema.optional(),
     durationMs: timestampMsSchema,

@@ -1,7 +1,7 @@
 import * as z from "zod";
 import { auditErrorSchema } from "./errors.ts";
 import {
-  cssSelectorSchema, frameIdSchema, pixelSizeSchema, rectSchema, scoreSchema, timestampMs, timestampMsSchema,
+  cssSelectorSchema, faviconSchema, frameIdSchema, pixelSizeSchema, rectSchema, scoreSchema, timestampMs, timestampMsSchema,
   urlSchema, viewportSchema, type TimestampMs,
 } from "./primitives.ts";
 
@@ -88,6 +88,7 @@ export const captureEventSchema = z.discriminatedUnion("kind", [
 ]);
 export const captureBundleSchema = z.strictObject({
   url: urlSchema,
+  favicon: faviconSchema.optional(),
   viewport: viewportSchema,
   frames: z.array(frameSchema).min(1).max(maxKeyframes),
   events: z.array(captureEventSchema).max(2048),
