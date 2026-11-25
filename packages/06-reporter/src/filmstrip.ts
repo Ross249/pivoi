@@ -1,7 +1,7 @@
 import type { OverlayOptions } from "sharp";
 import type { AuditReport } from "@pivoi/contracts";
 import { heatPixels } from "./heat.ts";
-import { escapeHtml } from "./html.ts";
+import { escapeHtml } from "./escape.ts";
 
 function isWideCodePoint(code: number): boolean {
   return (code >= 0x1100 && code <= 0x11ff)

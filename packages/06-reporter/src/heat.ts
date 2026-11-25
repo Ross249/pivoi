@@ -15,9 +15,9 @@ export function heatPixels(map: SaliencyMap): Uint8ClampedArray {
     if (ratio <= 0.07) continue;
     const high = ratio > 0.65;
     const from = high ? yellow : cyan, to = high ? red : yellow;
-    const t = high ? (ratio - 0.65) / 0.35 : Math.max(0, (ratio - 0.30) / 0.35);
+    const t = high ? (ratio - 0.65) / 0.35 : (ratio - 0.07) / 0.58;
     for (let c = 0; c < 3; c++) pixels[4 * i + c] = from[c]! + (to[c]! - from[c]!) * t;
-    pixels[4 * i + 3] = 255 * 0.58 * ((ratio - 0.07) / 0.93) ** 0.6;
+    pixels[4 * i + 3] = 255 * 0.58 * (ratio - 0.07) / 0.93;
   }
   return pixels;
 }

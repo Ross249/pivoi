@@ -107,14 +107,22 @@ const sampleTrace: TraceEntry[] = [
 test("REP-1 renderHtml exposes degradation codes, deduplicates same-frame hijack anomalies, and escapes untrusted text", async () => {
   const report = await sampleReport();
   const html = renderHtml(report);
-  assert.ok(html.includes('<span class="brand">Pivoi</span>'));
   assert.ok(html.includes('heuristic saliency · local (no Jev)'));
   assert.ok(html.includes("default-src 'none'"));
   assert.ok(!html.includes("<script>alert(1)</script>"));
   assert.ok(!html.includes("<img src=x onerror=alert(1)>"));
   assert.ok(html.includes("<code>JEV_TIMEOUT_FALLBACK_USED</code>"), "Degradation code must be rendered in report.html.");
-  const buttons = html.match(/<button type="button" data-frame="1">/gu) ?? [];
-  assert.equal(buttons.length, 2, "Overlapping hijack and anomaly on the same frame and category must not duplicate buttons.");
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    await page.setContent(html);
+    assert.match(await page.title(), /Pivoi/u);
+    assert.equal(await page.locator("#focus").textContent(), report.frames[0]!.focus!.label);
+    assert.equal(await page.locator('[onerror]').count(), 0);
+    assert.equal(await page.locator('button[data-frame="1"]').count(), 2,
+      "Overlapping hijack and anomaly on the same frame and category must not duplicate events.");
+    assert.equal(await page.locator(".seek-pip").count(), 2);
+  } finally { await browser.close(); }
 });
 
 test("REP-2 renderStatechart and renderFilmstrip produce valid evidence artifacts", async () => {
@@ -131,20 +139,27 @@ test("REP-2 renderStatechart and renderFilmstrip produce valid evidence artifact
 
 test("REP-7 the offline device switch changes metrics, viewport and playback data together", async () => {
   const desktop = await sampleReport();
-  const mobile = auditReportSchema.parse({ ...desktop, device: "mobile", viewport: { width: 412, height: 839 },
+  const mobile = auditReportSchema.parse({ ...desktop, device: "mobile", url: "https://m.example.test/report", viewport: { width: 412, height: 839 },
     metrics: { ...desktop.metrics, TTFA: 37 }, frames: desktop.frames.map(frame => ({ ...frame, focus: null })) });
   const browser = await chromium.launch();
   try {
     const context = await browser.newContext({ offline: true });
     const page = await context.newPage();
     await page.setContent(renderHtml(desktop, mobile));
-    for (const [name, expected] of [["Mobile", mobile], ["Desktop", desktop]] as const) {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.getByRole("button", { name: "Dark", exact: true }).click();
+    await page.locator("#heat-switch").click();
+    for (const [name, expected] of [["Mobile", mobile], ["Desktop", desktop], ["Mobile", mobile]] as const) {
       const button = page.getByRole("button", { name: new RegExp(name, "u") });
       await button.click();
       assert.equal(await button.getAttribute("aria-pressed"), "true");
+      assert.equal(await page.locator("#audited-url").getAttribute("href"), expected.url);
       assert.equal(await page.locator(".stat dd").first().textContent(), `${expected.metrics.TTFA} ms`);
       assert.equal(await page.locator("#focus").textContent(), expected.frames[0]?.focus?.label ?? "No focus observed");
       assert.equal(await page.locator("#overlay").getAttribute("viewBox"), `0 0 ${expected.viewport.width} ${expected.viewport.height}`);
+      assert.equal(await page.locator(".device-shell").evaluate(shell => shell.getAnimations().length), 0);
+      assert.equal(await page.locator("html").getAttribute("data-theme"), "dark");
+      assert.equal(await page.locator("#heat").isHidden(), true);
     }
   } finally { await browser.close(); }
 });
@@ -273,8 +288,7 @@ test("REP-6 HTML and filmstrip show the same cold, secondary, medium and peak he
       return [d[3]!, d[7]!, d[11]!];
     });
     assert.equal(alphas[0], 0, "Cold cell <=0.07 stays transparent.");
-    assert.ok(alphas[1]! >= 23, `Secondary ratio 0.12 should stay legible (alpha >= 23/255), got ${alphas[1]}.`);
-    assert.ok(alphas[2]! > alphas[1]! * 4, "Peak heat must remain strongly dominant over secondary tint.");
+    assert.deepEqual(alphas, [0, 8, 148], "Studio heat opacity rises linearly from the noise floor to its 58% peak.");
   } finally {
     await browser.close();
   }
