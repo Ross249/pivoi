@@ -84,6 +84,7 @@ const booleans = new Set([
   "record",
   "recapture",
   "filter-tail-noise",
+  "no-filter-tail-noise",
   "attention-decay",
   "open",
   "no-open",
@@ -253,6 +254,9 @@ export function parseArguments(argv: readonly string[]): Command {
     throw Error("Conflicting Jev modes.");
   }
   if (flags.has("open") && flags.has("no-open")) throw Error("Conflicting report opening options.");
+  if (flags.has("filter-tail-noise") && flags.has("no-filter-tail-noise")) {
+    throw Error("Conflicting tail noise filter options.");
+  }
   if (flags.has("record") && mode !== "live") throw Error("--record requires --jev-mode=ON.");
   if (flags.has("recapture") && mode !== "replay") throw Error("--recapture requires --jev-mode replay.");
   const explicitSaliency = flags.get("saliency");
@@ -302,7 +306,7 @@ export function parseArguments(argv: readonly string[]): Command {
       cassettes: flags.get("cassettes"),
       record: flags.has("record"),
       recapture: flags.has("recapture"),
-      filterTailNoise: flags.has("filter-tail-noise"),
+      filterTailNoise: !flags.has("no-filter-tail-noise"),
       attentionDecay: flags.has("attention-decay"),
       open: flags.has("open") || (!flags.has("no-open") && process.stdout.isTTY === true),
       plain: flags.has("plain"),

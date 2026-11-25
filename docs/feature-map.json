@@ -31,7 +31,7 @@
           "--timeout": "500–120000 ms hard per capture; overrides --max-wait-for-load",
           "--wait-hidden": "CSS selector: require a visible match to disappear instead of automatic loader detection",
           "--wait-for": "CSS selector: require a visible match instead of automatic loader detection",
-          "--filter-tail-noise": "optional (default off): drop post-ready micro-flicker frames (mean < 0.00025 and peak < 0.04)",
+          "--filter-tail-noise / --no-filter-tail-noise": "drop post-ready micro-flicker frames (mean < 0.00025 and peak < 0.04); enabled by default",
           "--attention-decay": "optional (default off): apply bounded temporal habituation (IOR) to prolonged static hotspots after 350 ms dwell",
           "--open / --no-open": "HTML viewer",
           "--out": "report directory (default ~/Downloads/pivoi/<timestamp>-<pid>)",

@@ -23,7 +23,7 @@ test("CLI-1 parseArguments handles valid commands and rejects conflicting or mal
   });
   const replay = parseArguments(["run", "https://example.test/", "--jev-mode", "replay", "--recapture"]);
   assert.ok(replay.kind === "run" && replay.options.recapture);
-  assert.equal(replay.options.filterTailNoise, false);
+  assert.equal(replay.options.filterTailNoise, true);
   assert.equal(replay.options.attentionDecay, false);
   assert.equal(captureLimitMs(replay.options.capture), 60_000);
   assert.equal(captureFcpLimitMs(replay.options.capture), 15_000);
@@ -31,6 +31,9 @@ test("CLI-1 parseArguments handles valid commands and rejects conflicting or mal
 
   const optedIn = parseArguments(["run", "https://example.test/", "--filter-tail-noise", "--attention-decay"]);
   assert.ok(optedIn.kind === "run" && optedIn.options.filterTailNoise && optedIn.options.attentionDecay);
+
+  const optedOut = parseArguments(["run", "https://example.test/", "--no-filter-tail-noise"]);
+  assert.ok(optedOut.kind === "run" && optedOut.options.filterTailNoise === false);
 
   const shorthand = parseArguments(["https://example.test/", "--viewport=1280x720", "--throttle", "4g",
     "--offline-jev", "--saliency", "heuristic", "--no-open", "--max-pcls", "0.08", "--max-hijacks", "0"]);
@@ -72,6 +75,7 @@ test("CLI-1 parseArguments handles valid commands and rejects conflicting or mal
     ["run", "https://example.test/", "--wait-hidden", ".spinner", "--wait-for", "#hud"],
     ["run", "https://example.test/", "--offline-jev", "--jev-mode", "live"],
     ["run", "https://example.test/", "--open", "--no-open"],
+    ["run", "https://example.test/", "--filter-tail-noise", "--no-filter-tail-noise"],
     ["run", "https://example.test/", "--record"],
     ["run", "https://example.test/", "--recapture"],
     ["run", "https://example.test/", "--saliency", "heuristic", "--model", "sum.onnx"],
@@ -83,6 +87,7 @@ test("CLI-1 parseArguments handles valid commands and rejects conflicting or mal
     ["diff", "a.json", "b.json", "--attention-decay"],
     ["self-verify", "--suite", "invalid"],
     ["self-verify", "--filter-tail-noise"],
+    ["self-verify", "--no-filter-tail-noise"],
     ["review", "--port", "99999"],
     ["review", "--attention-decay"],
   ]) {

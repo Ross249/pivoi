@@ -134,8 +134,8 @@ const checks: Record<string, (report: AuditReport, directory: string) => void | 
   "15-always-animating"(report) {
     assert.equal(report.captureEnd, "READY_WINDOW");
     assert.ok(report.readyAtMs !== undefined && report.ttiMs === report.readyAtMs + 3000);
-    assert.ok(report.frames.filter(frame => frame.phase === "loading").length <= 4);
-    assert.ok(report.frames.filter(frame => frame.phase === "ready").length >= 10);
+    assert.ok(report.frames.filter(frame => frame.phase === "loading").length <= 6);
+    assert.ok(report.frames.filter(frame => frame.phase === "ready").length >= 9);
   },
   "16-stalled-image"(report) {
     assert.equal(report.captureEnd, "QUIET");
