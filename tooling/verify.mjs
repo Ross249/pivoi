@@ -45,7 +45,7 @@ async function sourceDigest() {
     }
   }
   for (const directory of ["packages", "tooling", "verification", "docs", ".github/workflows"]) await walk(directory);
-  for (const file of ["package.json", "bun.lock", "bunfig.toml", "tsconfig.json", "eslint.config.mjs", "pivoi.mjs", "README.md", "AGENTS.md"]) {
+  for (const file of ["package.json", "bun.lock", "bunfig.toml", "tsconfig.json", ".oxlintrc.json", "pivoi.mjs", "README.md", "AGENTS.md"]) {
     hash.update(file).update(await readFile(join(project, file)));
   }
   return hash.digest("hex");

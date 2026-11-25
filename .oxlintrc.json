@@ -1,0 +1,66 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "ignorePatterns": ["artifacts/**", "dist/**", ".cache/**", "verification/specs/**"],
+  "plugins": ["typescript", "unicorn", "oxc"],
+  "categories": {
+    "correctness": "error"
+  },
+  "options": {
+    "denyWarnings": true,
+    "reportUnusedDisableDirectives": "error",
+    "respectEslintDisableDirectives": false
+  },
+  "jsPlugins": [
+    {
+      "name": "gaze",
+      "specifier": "./tooling/oxlint-plugin-gaze/index.ts"
+    }
+  ],
+  "rules": {
+    "no-unused-vars": ["error", { "argsIgnorePattern": "^_", "varsIgnorePattern": "^_", "ignoreRestSiblings": true }],
+    "gaze/no-silent-catch": "error"
+  },
+  "overrides": [
+    {
+      "files": ["packages/*/src/**/*.ts"],
+      "rules": {
+        "no-restricted-globals": [
+          "error",
+          {
+            "name": "Bun",
+            "message": "Packages must remain Node.js >=20.12 compatible; do not use Bun globals."
+          }
+        ],
+        "gaze/strict-tsconfig-invariants": "error",
+        "gaze/no-comment-slop": "error",
+        "gaze/branded-domain-primitives": "error"
+      }
+    },
+    {
+      "files": ["packages/02-driver-cdp/src/**/*.ts", "packages/05-orchestrator/src/**/*.ts"],
+      "excludeFiles": ["packages/02-driver-cdp/src/clock-primitive.ts"],
+      "rules": {
+        "gaze/no-imperative-timers-in-capture": "error"
+      }
+    },
+    {
+      "files": ["packages/01-core-math/src/**/*.ts"],
+      "rules": {
+        "gaze/no-nondeterministic-globals-in-math": "error"
+      }
+    },
+    {
+      "files": ["packages/*/src/**/*.ts"],
+      "excludeFiles": ["packages/04-arbiter-jev/**"],
+      "rules": {
+        "gaze/no-raw-network-outside-arbiter": "error"
+      }
+    },
+    {
+      "files": ["**/*.test.ts", "**/*.spec.ts"],
+      "rules": {
+        "no-control-regex": "off"
+      }
+    }
+  ]
+}

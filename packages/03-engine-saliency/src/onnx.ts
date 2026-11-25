@@ -82,7 +82,7 @@ async function runWorkerPool(
   workerData: { ortUrl: string; path: string; imageName: string; conditionName: string | null; outputName: string; w: number; h: number },
   signal: AbortSignal,
 ): Promise<SaliencyWeight[][]> {
-  const outputs = new Array<SaliencyWeight[]>(items.length);
+  const outputs = Array.from<SaliencyWeight[]>({ length: items.length });
   const workers: Worker[] = [];
   let nextIndex = 0;
   let completed = 0;
