@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { test } from "bun:test";
 import { parseAnnotation } from "../golden-eval/annotation.ts";
 import { inRegion, regionOverlap } from "../golden-eval/regions.ts";
 import { matchRegion } from "../golden-eval/synthesize.ts";

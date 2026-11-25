@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { test } from "node:test";
+import { test } from "bun:test";
 import sharp from "sharp";
 import { captureBundleSchema, viewportSchema, type DomNode } from "@pivoi/contracts";
 import { createSaliencyEngine } from "./src/index.ts";
@@ -197,12 +197,13 @@ test("SAL-5 UMSI runs an image-only ONNX graph and reuses static maps",
   () => checkProbe("umsi", "saliency-image-probe.onnx"));
 
 const cachedSum = resolve(".cache/pivoi-models/sum-ui.onnx");
-test("cached SUM checkpoint also satisfies the keyframe contract", {
-  skip: existsSync(cachedSum) ? false : "Optional checkpoint from bun run setup:sum",
-  timeout: 30_000,
-}, async () => {
-  await checkOnnxInference("sum", cachedSum);
-});
+test.skipIf(!existsSync(cachedSum))(
+  "cached SUM checkpoint also satisfies the keyframe contract",
+  async () => {
+    await checkOnnxInference("sum", cachedSum);
+  },
+  30_000,
+);
 
 test("SAL-4 persistent unchanged section discontinuities are reported once instead of duplicated on every frame", async () => {
   const png = await pngFromSvg('<svg width="360" height="240" xmlns="http://www.w3.org/2000/svg"><rect width="360" height="240" fill="white"/></svg>');

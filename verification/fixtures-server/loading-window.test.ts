@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { test } from "bun:test";
 import { chromium } from "playwright-core";
 import { captureOptionsSchema, cssSelector, timestampMs, type Clock, type TimestampMs } from "@pivoi/contracts";
 import { captureWindow } from "../../packages/02-driver-cdp/src/capture-window.ts";

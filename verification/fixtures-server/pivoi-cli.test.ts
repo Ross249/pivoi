@@ -4,7 +4,7 @@ import { copyFile, mkdir, mkdtemp, readdir, rm, stat, writeFile } from "node:fs/
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { test } from "node:test";
+import { test } from "bun:test";
 import { promisify } from "node:util";
 import { chromium } from "playwright-core";
 import { count } from "@pivoi/contracts";
@@ -110,7 +110,7 @@ test("CLI-10 shrinking a running audit below 80x24 restores the terminal and swi
   assert.ok(screen.includes("\x1b[?25h"));
 });
 
-test("CLI-11 auditing a localhost dev server without --out writes process artifacts into ~/Downloads/pivoi", { timeout: 25_000 }, async () => {
+test("CLI-11 auditing a localhost dev server without --out writes process artifacts into ~/Downloads/pivoi", async () => {
   const workspace = await mkdtemp(join(tmpdir(), "pivoi-downloads-default-"));
   const home = join(workspace, "home");
   const cwd = join(workspace, "project");
@@ -157,4 +157,4 @@ test("CLI-11 auditing a localhost dev server without --out writes process artifa
     await new Promise<void>(done => server.close(() => done()));
     await rm(workspace, { recursive: true, force: true });
   }
-});
+}, 25_000);

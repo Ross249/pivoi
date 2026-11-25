@@ -6,6 +6,7 @@ import { arch, platform, release } from "node:os";
 import { delimiter, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { autoPruneRunDir, formatBytes } from "./clean-artifacts.ts";
+import { testSuites } from "./test-suites.ts";
 
 interface GateResult {
   exitCode: number;
@@ -102,15 +103,13 @@ const scripts: [string, string[]][] = [
   ["static", ["tooling/static.ts"]],
   ["build", ["tooling/build.ts"]],
   ...(includeFormal ? [["tla", ["tooling/formal.ts", "tla"]], ["lean", ["tooling/formal.ts", "lean"]]] as [string, string[]][] : []),
-  ["pbt", ["test", "./packages/01-core-math/metrics.test.ts"]],
-  ["replay-protocol", ["test", "packages/04-arbiter-jev/arbiter.test.ts",
-    "packages/05-orchestrator/protocol.test.ts", "verification/fixtures-server/capture-race.test.ts", "verification/fixtures-server/loading-window.test.ts", "verification/fixtures-server/grounding.test.ts", "verification/fixtures-server/visual-evidence.test.ts", "verification/fixtures-server/replay.test.ts"]],
-  ["engine-cli", ["test", "packages/03-engine-saliency/saliency.test.ts",
-    "packages/06-reporter/reporter.test.ts", "packages/07-cli/cli.test.ts", "verification/fixtures-server/pivoi-cli.test.ts", "verification/fixtures-server/clean-artifacts.test.ts"]],
-  ["eval-unit", ["test", "verification/golden-eval/score.test.ts", "verification/fixtures-server/paint-annotation.test.ts", "verification/fixtures-server/annotation-audit.test.ts", "verification/fixtures-server/annotation-eval.test.ts", "verification/fixtures-server/optimization.test.ts"]],
-  ...(includeReviewUi ? [["review-ui", ["test", "verification/golden-eval/review.test.ts", "verification/fixtures-server/review-progress.test.ts", "verification/fixtures-server/annotation-ui.test.ts"]]] as [string, string[]][] : []),
+  ["pbt", ["test", ...testSuites.pbt]],
+  ["replay-protocol", ["test", ...testSuites["replay-protocol"]]],
+  ["engine-cli", ["test", ...testSuites["engine-cli"]]],
+  ["eval-unit", ["test", ...testSuites["eval-unit"]]],
+  ...(includeReviewUi ? [["review-ui", ["test", ...testSuites["review-ui"]]]] as [string, string[]][] : []),
   ["fixtures", ["verification/fixtures-server/verify.ts", root, suite]],
-  ["report-fuzz", ["test", "./verification/report-ui-fuzz/report.spec.ts"]],
+  ["report-fuzz", ["test", ...testSuites["report-fuzz"]]],
 ];
 
 const pkgManifest = JSON.parse(await readFile(join(project, "package.json"), "utf8")) as { packageManager: string };

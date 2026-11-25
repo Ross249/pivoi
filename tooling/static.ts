@@ -10,6 +10,7 @@ import {
   readEffectiveCompilerOptions,
   strictTsconfigOptions,
 } from "./oxlint-plugin-gaze/tsconfig.ts";
+import { allRegisteredTestFiles, testSuites } from "./test-suites.ts";
 
 interface OxlintDiagnostic {
   filename: string;
@@ -80,7 +81,7 @@ async function verifyLint(): Promise<void> {
   ];
   const tests = [
     ...await collectFiles("packages", name => name.endsWith(".test.ts")),
-    ...await collectFiles("verification", name => name.endsWith(".test.ts") || name.endsWith(".spec.ts")),
+    ...await collectFiles("verification", name => name.endsWith(".test.ts")),
   ];
   const testSource = (await Promise.all(tests.map(path => readFile(path, "utf8")))).join("\n");
   const inlineDisablePattern = /(?:\/\/|\/\*)[ \t]*(?:oxlint|eslint)-(?:disable|enable)(?:-(?:next-)?line)?\b/u;
@@ -109,6 +110,7 @@ async function verifyLint(): Promise<void> {
     ["07-cli", "export const runtime = Bun.version;", "eslint(no-restricted-globals)"],
     ["07-cli", "export function fail(): never { throw Error('boom'); }", "unicorn(throw-new-error)"],
     ["07-cli", "export function first(items: readonly string[]): string { return items[0]!; }", "typescript(no-non-null-assertion)"],
+    ["07-cli", 'import { test } from "node:test"; void test;', "eslint(no-restricted-imports)"],
   ];
 
   const negativeDir = await mkdtemp(join(tmpdir(), "pivoi-negative-lint-"));
@@ -271,13 +273,36 @@ function run(command: string, args: string[]): Promise<void> {
   });
 }
 
+async function verifyTestConventions(): Promise<void> {
+  const specFiles: string[] = [];
+  const discoveredTests: string[] = [];
+  for (const dir of ["packages", "tooling", "verification"]) {
+    specFiles.push(...await collectFiles(dir, name => name.endsWith(".spec.ts")));
+    discoveredTests.push(...await collectFiles(dir, name => name.endsWith(".test.ts")));
+  }
+  assert.deepEqual(specFiles, [], `Use *.test.ts instead of *.spec.ts: ${specFiles.join(", ")}`);
+  const normalizedDiscovered = discoveredTests.map(file => file.replaceAll("\\", "/")).sort();
+  const normalizedRegistered = [...allRegisteredTestFiles].sort();
+  assert.equal(
+    new Set(normalizedRegistered).size,
+    normalizedRegistered.length,
+    "Duplicate test file registered in tooling/test-suites.ts",
+  );
+  assert.deepEqual(
+    normalizedDiscovered,
+    normalizedRegistered,
+    "Every *.test.ts file must be registered in tooling/test-suites.ts",
+  );
+}
+
 const results = await Promise.allSettled([
   verifyTypeScriptOnly(),
   verifyWorkspaceManifests(),
+  verifyTestConventions(),
   run(process.execPath, ["--bun", "run", "tsc", "--noEmit"]),
   run(process.execPath, ["--bun", "run", "knip"]),
   verifyArchitecture(),
-  run(process.execPath, ["test", "./packages/00-contracts/roundtrip.test.ts"]),
+  run(process.execPath, ["test", ...testSuites.contracts]),
   run(process.execPath, ["tooling/verify-boundaries.ts"]),
   verifyLint(),
 ]);

@@ -4,12 +4,12 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
-import { after, before, test } from "node:test";
+import { afterAll, beforeAll, test } from "bun:test";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { chromium, type Browser, type Page } from "playwright-core";
 let browser: Browser, folder: string, url: string;
-before(async () => {
+beforeAll(async () => {
   folder = await mkdtemp(join(tmpdir(), "pivoi-paint-"));
   const file = process.env.PIVOI_REVIEW_HTML ?? join(folder, "review.html");
   if (!process.env.PIVOI_REVIEW_HTML)
@@ -17,7 +17,7 @@ before(async () => {
   url = pathToFileURL(file).href;
   browser = await chromium.launch();
 });
-after(async () => {
+afterAll(async () => {
   await browser?.close();
   if (folder) await rm(folder, { recursive: true, force: true });
 });

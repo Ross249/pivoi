@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test } from "node:test";
+import { test } from "bun:test";
 import { chromium } from "playwright-core";
 import sharp from "sharp";
 import { auditReportSchema, saliencyMapSchema, traceEntrySchema, type AuditReport, type TraceEntry } from "@pivoi/contracts";
