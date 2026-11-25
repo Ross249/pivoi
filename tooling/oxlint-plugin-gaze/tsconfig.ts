@@ -7,6 +7,11 @@ export const strictTsconfigOptions = [
   "exactOptionalPropertyTypes",
   "noImplicitReturns",
   "noFallthroughCasesInSwitch",
+  "noUnusedLocals",
+  "noUnusedParameters",
+  "noImplicitOverride",
+  "verbatimModuleSyntax",
+  "erasableSyntaxOnly",
 ] as const;
 
 export function findTsconfigFile(startDir: string): string | null {

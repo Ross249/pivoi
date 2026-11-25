@@ -5,7 +5,7 @@ import { cssSelector, pageScale, pixelCoord, pixelSize, type DomNode, type PageS
 
 export const computedStyles = ["display", "visibility", "opacity", "font-size", "color", "background-color"];
 const visualMedia = new Set(["canvas", "svg", "video", "img"]);
-const enum Exclusion { Visible, AriaHidden, NotRendered }
+const Exclusion = { Visible: 0, AriaHidden: 1, NotRendered: 2 } as const;
 
 function escapeCss(value: string): string {
   return Array.from(value, (char, index) =>

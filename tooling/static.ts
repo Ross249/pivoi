@@ -152,7 +152,12 @@ async function verifyLint(): Promise<void> {
 
   const weakDir = await mkdtemp(join(tmpdir(), "pivoi-weak-tsconfig-"));
   try {
-    await writeFile(join(weakDir, "tsconfig.json"), JSON.stringify({ compilerOptions: { strict: false } }));
+    const partialStrict = Object.fromEntries(
+      strictTsconfigOptions
+        .filter(option => option !== "erasableSyntaxOnly")
+        .map(option => [option, true]),
+    );
+    await writeFile(join(weakDir, "tsconfig.json"), JSON.stringify({ compilerOptions: partialStrict }));
     const weakConfigPath = join(weakDir, ".oxlintrc.json");
     await writeFile(
       weakConfigPath,

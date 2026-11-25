@@ -48,20 +48,46 @@ export class Screencast {
   #firstPaintMs: TimestampMs | undefined;
   #scale = pageScale(1);
 
+  private readonly session: CDPSession;
+  private readonly frame: string;
+  private readonly viewport: Viewport;
+  private readonly clock: Clock;
+  private readonly started: TimestampMs;
+  private readonly startWallMs: TimestampMs;
+  private readonly signal: AbortSignal;
+  private readonly notify: (notification: CaptureNotification) => void;
+  private readonly degrade: (code: AuditError["code"], message: string) => void;
+  private readonly visualChange: () => void;
+  private readonly timing: CaptureTiming | undefined;
+  private readonly frameDelta: FrameDelta | undefined;
+
   constructor(
-    private readonly session: CDPSession,
-    private readonly frame: string,
-    private readonly viewport: Viewport,
-    private readonly clock: Clock,
-    private readonly started: TimestampMs,
-    private readonly startWallMs: TimestampMs,
-    private readonly signal: AbortSignal,
-    private readonly notify: (notification: CaptureNotification) => void,
-    private readonly degrade: (code: AuditError["code"], message: string) => void,
-    private readonly visualChange: () => void,
-    private readonly timing?: CaptureTiming,
-    private readonly frameDelta?: FrameDelta,
-  ) {}
+    session: CDPSession,
+    frame: string,
+    viewport: Viewport,
+    clock: Clock,
+    started: TimestampMs,
+    startWallMs: TimestampMs,
+    signal: AbortSignal,
+    notify: (notification: CaptureNotification) => void,
+    degrade: (code: AuditError["code"], message: string) => void,
+    visualChange: () => void,
+    timing?: CaptureTiming,
+    frameDelta?: FrameDelta,
+  ) {
+    this.session = session;
+    this.frame = frame;
+    this.viewport = viewport;
+    this.clock = clock;
+    this.started = started;
+    this.startWallMs = startWallMs;
+    this.signal = signal;
+    this.notify = notify;
+    this.degrade = degrade;
+    this.visualChange = visualChange;
+    this.timing = timing;
+    this.frameDelta = frameDelta;
+  }
 
   elapsed(): TimestampMs {
     return timestampMs(this.clock.now() - this.started);
