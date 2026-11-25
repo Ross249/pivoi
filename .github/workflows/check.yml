@@ -55,7 +55,7 @@ jobs:
         run: |
           mkdir "$RUNNER_TEMP/packed"
           npm pack --foreground-scripts=false --json --pack-destination "$RUNNER_TEMP/packed" > "$RUNNER_TEMP/pack.json"
-          jq -e '.[] | .files | map(.path) | sort == ["LICENSE","README.md","dist/pivoi.mjs","package.json","pivoi.mjs"]' "$RUNNER_TEMP/pack.json"
+          jq -e '.[] | .files | map(.path) | sort == ["LICENSE","README.md","dist/pivoi.mjs","package.json"]' "$RUNNER_TEMP/pack.json"
       - name: Install and set up CLI in a clean consumer
         working-directory: ${{ runner.temp }}
         env:
@@ -70,4 +70,4 @@ jobs:
       - name: Run installed CLI E2E (no-Jev, ONNX, and live Jev report checks)
         env:
           JEV_API_KEY: ${{ secrets.JEV_API_KEY }}
-        run: node verification/fixtures-server/npm-consumer.mjs "$RUNNER_TEMP/consumer" "$RUNNER_TEMP/e2e-smoke"
+        run: bun verification/fixtures-server/npm-consumer.ts "$RUNNER_TEMP/consumer" "$RUNNER_TEMP/e2e-smoke"

@@ -1,14 +1,20 @@
+import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
 import { copyFile, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
-import assert from "node:assert/strict";
+import { runDependencyCruise } from "./dependency-cruiser.ts";
 import {
   findTsconfigFile,
   readEffectiveCompilerOptions,
   strictTsconfigOptions,
 } from "./oxlint-plugin-gaze/tsconfig.ts";
+
+interface OxlintDiagnostic {
+  filename: string;
+  code: string;
+}
 
 const execFileAsync = promisify(execFile);
 const oxlintBin = resolve("node_modules/oxlint/bin/oxlint");
@@ -23,7 +29,7 @@ for (const entry of await readdir("packages", { withFileTypes: true })) {
   }
 }
 
-async function collectFiles(root, predicate) {
+async function collectFiles(root: string, predicate: (name: string, parentPath: string) => boolean): Promise<string[]> {
   const entries = await readdir(root, { recursive: true, withFileTypes: true });
   return entries
     .filter(entry =>
@@ -34,7 +40,19 @@ async function collectFiles(root, predicate) {
     .map(entry => join(entry.parentPath, entry.name));
 }
 
-async function runOxlintJson(args, cwd = process.cwd()) {
+async function verifyTypeScriptOnly(): Promise<void> {
+  const forbiddenExt = /\.(?:js|mjs|cjs)$/u;
+  const offenders: string[] = [];
+  for (const entry of await readdir(".", { withFileTypes: true })) {
+    if (entry.isFile() && forbiddenExt.test(entry.name)) offenders.push(entry.name);
+  }
+  for (const dir of ["packages", "tooling", "verification"]) {
+    offenders.push(...await collectFiles(dir, name => forbiddenExt.test(name)));
+  }
+  assert.deepEqual(offenders, [], `Found disallowed JS/MJS/CJS source files (use .ts instead): ${offenders.join(", ")}`);
+}
+
+async function runOxlintJson(args: string[], cwd = process.cwd()): Promise<{ exitCode: number; diagnostics: OxlintDiagnostic[] }> {
   let stdout = "";
   let exitCode = 0;
   try {
@@ -43,21 +61,22 @@ async function runOxlintJson(args, cwd = process.cwd()) {
       maxBuffer: 16 * 1024 * 1024,
     }));
   } catch (error) {
-    if (typeof error?.stdout !== "string" || !error.stdout.trim()) throw error;
-    stdout = error.stdout;
-    exitCode = typeof error.code === "number" ? error.code : 1;
+    const execError = error as { stdout?: unknown; code?: unknown };
+    if (typeof execError.stdout !== "string" || !execError.stdout.trim()) throw error;
+    stdout = execError.stdout;
+    exitCode = typeof execError.code === "number" ? execError.code : 1;
   }
-  const parsed = JSON.parse(stdout);
+  const parsed = JSON.parse(stdout) as { diagnostics?: OxlintDiagnostic[] };
   return { exitCode, diagnostics: parsed.diagnostics ?? [] };
 }
 
-async function verifyLint() {
+async function verifyLint(): Promise<void> {
   await run(process.execPath, [oxlintBin, "--config", resolve(".oxlintrc.json"), "packages", "verification", "tooling"]);
 
   const sources = [
     ...await collectFiles("packages", name => name.endsWith(".ts")),
-    ...await collectFiles("verification", name => name.endsWith(".ts") || name.endsWith(".mjs")),
-    ...await collectFiles("tooling", name => name.endsWith(".ts") || name.endsWith(".mjs")),
+    ...await collectFiles("verification", name => name.endsWith(".ts")),
+    ...await collectFiles("tooling", name => name.endsWith(".ts")),
   ];
   const tests = [
     ...await collectFiles("packages", name => name.endsWith(".test.ts")),
@@ -68,15 +87,16 @@ async function verifyLint() {
 
   for (const filePath of sources) {
     const source = await readFile(filePath, "utf8");
-    for (const match of source.matchAll(/^[ \t]*\/\/\s*@invariant:\s*([A-Z][A-Z0-9]+-\d+)\b/gmu) ?? []) {
-      assert.ok(testSource.includes(match[1]), `Find a test for ${match[1]} in ${filePath}`);
+    for (const match of source.matchAll(/^[ \t]*\/\/\s*@invariant:\s*([A-Z][A-Z0-9]+-\d+)\b/gmu)) {
+      const id = match[1];
+      assert.ok(id && testSource.includes(id), `Find a test for ${id} in ${filePath}`);
     }
-    if (!filePath.endsWith("tooling/static.mjs") && !filePath.endsWith("tooling/static.ts")) {
+    if (!filePath.endsWith("tooling/static.ts")) {
       assert.equal(inlineDisablePattern.test(source), false, `Disallowed inline linter disable comment in ${filePath}`);
     }
   }
 
-  const examples = [
+  const examples: readonly (readonly [string, string, string])[] = [
     ["02-driver-cdp", "setTimeout(() => work(), 100);", "gaze(no-imperative-timers-in-capture)"],
     ["05-orchestrator", "const { setTimeout: delay } = globalThis; delay(() => {}, 10);", "gaze(no-imperative-timers-in-capture)"],
     ["01-core-math", "Date.now();", "gaze(no-nondeterministic-globals-in-math)"],
@@ -93,12 +113,12 @@ async function verifyLint() {
   try {
     await copyFile(resolve("tsconfig.json"), join(negativeDir, "tsconfig.json"));
     const pluginPath = resolve("tooling/oxlint-plugin-gaze/index.ts");
-    const rootConfig = JSON.parse(await readFile(resolve(".oxlintrc.json"), "utf8"));
+    const rootConfig = JSON.parse(await readFile(resolve(".oxlintrc.json"), "utf8")) as Record<string, unknown>;
     delete rootConfig.$schema;
     rootConfig.jsPlugins = [{ name: "gaze", specifier: pluginPath }];
     const negativeConfigPath = join(negativeDir, ".oxlintrc.json");
     await writeFile(negativeConfigPath, `${JSON.stringify(rootConfig, null, 2)}\n`);
-    const written = [];
+    const written: { file: string; expected: string }[] = [];
     for (const [index, [layer, code, expected]] of examples.entries()) {
       const dir = join(negativeDir, "packages", layer, "src");
       await mkdir(dir, { recursive: true });
@@ -112,7 +132,10 @@ async function verifyLint() {
     );
     for (const { file, expected } of written) {
       const hit = diagnostics.some(diag => resolve(negativeDir, diag.filename) === resolve(file) && diag.code === expected);
-      assert.ok(hit, `Missing negative gate ${expected} for ${file}; got ${JSON.stringify(diagnostics.filter(d => resolve(negativeDir, d.filename) === resolve(file)))}`);
+      assert.ok(
+        hit,
+        `Missing negative gate ${expected} for ${file}; got ${JSON.stringify(diagnostics.filter(d => resolve(negativeDir, d.filename) === resolve(file)))}`,
+      );
     }
   } finally {
     await rm(negativeDir, { recursive: true, force: true });
@@ -122,10 +145,13 @@ async function verifyLint() {
   try {
     await writeFile(join(weakDir, "tsconfig.json"), JSON.stringify({ compilerOptions: { strict: false } }));
     const weakConfigPath = join(weakDir, ".oxlintrc.json");
-    await writeFile(weakConfigPath, JSON.stringify({
-      jsPlugins: [{ name: "gaze", specifier: resolve("tooling/oxlint-plugin-gaze/index.ts") }],
-      rules: { "gaze/strict-tsconfig-invariants": "error" },
-    }, null, 2) + "\n");
+    await writeFile(
+      weakConfigPath,
+      `${JSON.stringify({
+        jsPlugins: [{ name: "gaze", specifier: resolve("tooling/oxlint-plugin-gaze/index.ts") }],
+        rules: { "gaze/strict-tsconfig-invariants": "error" },
+      }, null, 2)}\n`,
+    );
     const sample = join(weakDir, "sample.ts");
     await writeFile(sample, "export const ok = true;\n");
     const { diagnostics } = await runOxlintJson(["--config", weakConfigPath, sample], weakDir);
@@ -139,7 +165,17 @@ async function verifyLint() {
   console.log(`${examples.length + 1} negative lint examples rejected with repair guidance`);
 }
 
-function run(command, args) {
+async function verifyArchitecture(): Promise<void> {
+  const result = await runDependencyCruise(["packages"], { outputType: "err" });
+  if (typeof result.output === "string" && result.output.length > 0) {
+    process.stdout.write(result.output);
+  }
+  if (result.exitCode !== 0) {
+    throw Error(`dependency-cruiser exited with ${result.exitCode}`);
+  }
+}
+
+function run(command: string, args: string[]): Promise<void> {
   return new Promise((resolveDone, reject) => {
     const child = spawn(command, args, { stdio: "inherit" });
     child.once("error", reject);
@@ -151,10 +187,11 @@ function run(command, args) {
 }
 
 const results = await Promise.allSettled([
+  verifyTypeScriptOnly(),
   run(process.execPath, ["--bun", "run", "tsc", "--noEmit"]),
-  run(process.execPath, ["--bun", "run", "depcruise", "packages", "--config", "tooling/dependency-cruiser.cjs"]),
+  verifyArchitecture(),
   run(process.execPath, ["test", "./packages/00-contracts/roundtrip.test.ts"]),
-  run(process.execPath, ["tooling/verify-boundaries.mjs"]),
+  run(process.execPath, ["tooling/verify-boundaries.ts"]),
   verifyLint(),
 ]);
 

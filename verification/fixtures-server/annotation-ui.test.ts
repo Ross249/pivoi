@@ -14,7 +14,7 @@ let browser: Browser, dir: string, url: string;
 before(async () => {
   dir = await mkdtemp(join(tmpdir(), "pivoi-audit-ui-"));
   const file = join(dir, "review.html");
-  await promisify(execFile)(process.execPath, [resolve("pivoi.mjs"), "review", "--bundle", "--out", file]);
+  await promisify(execFile)(process.execPath, [resolve("dist/pivoi.mjs"), "review", "--bundle", "--out", file]);
   url = pathToFileURL(file).href;
   browser = await chromium.launch();
 });
@@ -170,7 +170,7 @@ test("AUDIT-UI2 continuation completed seed wins over a local unfinished draft",
     html = join(dir, "seed.html");
   await writeFile(seed, JSON.stringify(a) + "\n");
   await promisify(execFile)(process.execPath, [
-    resolve("pivoi.mjs"),
+    resolve("dist/pivoi.mjs"),
     "review",
     "--bundle",
     "--annotations",

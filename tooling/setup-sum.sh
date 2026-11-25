@@ -29,4 +29,4 @@ else
 fi
 "$venv/bin/python" -m pip install timm==1.0.15 einops==0.8.1 safetensors==0.5.3 onnx==1.18.0 numpy==1.26.4 huggingface-hub==2.4.0
 "$venv/bin/python" "$root/tooling/export-sum.py" --upstream "$upstream" --weights "$weights" --out "$models/sum-ui.onnx"
-bun "$root/tooling/verify-sum.mjs" "$models/sum-ui.onnx"
+bun "$root/tooling/verify-sum.ts" "$models/sum-ui.onnx"

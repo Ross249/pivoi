@@ -33,12 +33,12 @@ test("CLI-9 a consumer without working native dependencies gets a checklist and 
   const env: NodeJS.ProcessEnv = { ...process.env, PIVOI_SUM_ONNX: join(cwd, "model.onnx") };
   delete env.JEV_API_KEY;
   delete env.PIVOI_JEV_MOCK_ENDPOINT;
-  const run = (...args: string[]) => spawnSync("node", [join(pkg, "pivoi.mjs"), ...args], {
+  const run = (...args: string[]) => spawnSync("node", [join(pkg, "dist/pivoi.mjs"), ...args], {
     cwd, env, encoding: "utf8", timeout: 10000,
   });
   try {
     await mkdir(join(pkg, "dist"), { recursive: true });
-    for (const file of ["pivoi.mjs", "dist/pivoi.mjs", "package.json"]) {
+    for (const file of ["dist/pivoi.mjs", "package.json"]) {
       await copyFile(resolve(file), join(pkg, file));
     }
     await writeFile(join(cwd, ".env"), "JEV_API_KEY=dotenv-test-key\n");
@@ -140,7 +140,7 @@ test("CLI-11 auditing a localhost dev server without --out writes process artifa
     };
     const result = await execFileAsync(
       process.execPath,
-      [resolve("pivoi.mjs"), `:${address.port}`, "--viewport", "640x480", "--saliency", "heuristic", "--plain", "--no-open"],
+      [resolve("dist/pivoi.mjs"), `:${address.port}`, "--viewport", "640x480", "--saliency", "heuristic", "--plain", "--no-open"],
       { cwd, env, encoding: "utf8", timeout: 20_000 },
     );
     assert.match(result.stdout, /Downloads[\\/]pivoi/u);

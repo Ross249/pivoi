@@ -6,20 +6,40 @@ import { createRequire } from "node:module";
 import { join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
+import type { Browser } from "playwright-core";
+import type sharpNamespace from "sharp";
+
+interface ConsumerReport {
+  mode: string;
+  saliencyModel: string;
+  modelId: string;
+  degradations: { code: string }[];
+  frames: { timestampMs: number; source: string; focus?: { label: string } | null }[];
+  viewport: { width: number; height: number };
+  metrics: { pCLS: number; churn: number };
+}
+
+interface ExpectedArtifacts {
+  mode: "offline" | "live";
+  saliencyModel: string;
+  verifyHtml: boolean;
+}
 
 const exec = promisify(execFile);
 const [consumer, output] = process.argv.slice(2);
 assert.ok(consumer && output, "Supply an installed npm consumer directory and an audit evidence directory.");
 
+const nodeBin = process.env.PIVOI_NODE_BIN ?? "node";
+const nodeVersion = (await exec(nodeBin, ["-v"])).stdout.trim();
 const consumerDir = resolve(consumer);
 const root = resolve(consumerDir, "node_modules/@jimluo/pivoi");
 const bin = resolve(consumerDir, "node_modules/.bin/pivoi");
-const manifest = JSON.parse(await readFile(join(root, "package.json"), "utf8"));
+const manifest = JSON.parse(await readFile(join(root, "package.json"), "utf8")) as { name: string; version: string };
 assert.equal(manifest.name, "@jimluo/pivoi");
 
 const consumerRequire = createRequire(join(consumerDir, "package.json"));
-const { chromium } = consumerRequire("playwright-core");
-const sharp = consumerRequire("sharp");
+const { chromium } = consumerRequire("playwright-core") as typeof import("playwright-core");
+const sharp = consumerRequire("sharp") as typeof sharpNamespace;
 
 const hasLiveKey = Boolean(process.env.JEV_API_KEY?.trim());
 const hasMockEndpoint = Boolean(process.env.PIVOI_JEV_MOCK_ENDPOINT?.trim());
@@ -28,20 +48,20 @@ assert.ok(
   "Set JEV_API_KEY (or PIVOI_JEV_MOCK_ENDPOINT for offline local testing) to run the --jev-mode=ON E2E check.",
 );
 
-const noJevEnv = {
+const noJevEnv: NodeJS.ProcessEnv = {
   ...process.env,
   JEV_API_KEY: "",
   PIVOI_JEV_MOCK_ENDPOINT: "",
   PIVOI_SUM_ONNX: "",
   PIVOI_UMSI_ONNX: "",
 };
-const jevEnv = {
+const jevEnv: NodeJS.ProcessEnv = {
   ...process.env,
   PIVOI_SUM_ONNX: "",
   PIVOI_UMSI_ONNX: "",
 };
-const cli = (args, env = noJevEnv) =>
-  exec(process.execPath, [bin, ...args], { env, cwd: consumerDir, timeout: 60_000 });
+const cli = (args: string[], env: NodeJS.ProcessEnv = noJevEnv) =>
+  exec(nodeBin, [bin, ...args], { env, cwd: consumerDir, timeout: 60_000 });
 
 assert.equal((await cli(["--version"])).stdout.trim(), manifest.version);
 assert.match((await cli(["--help"])).stdout, /--jev-mode=OFF\|ON/u);
@@ -53,15 +73,15 @@ if (hasLiveKey) {
   assert.match(liveCheck, /JEV_API_KEY.*exported/u);
 }
 
-async function assertReportHtmlUsable(browser, reportDir, report) {
+async function assertReportHtmlUsable(browser: Browser, reportDir: string, report: ConsumerReport): Promise<void> {
   const context = await browser.newContext({
     offline: true,
     viewport: { width: 1440, height: 900 },
     serviceWorkers: "block",
   });
   const page = await context.newPage();
-  const errors = [];
-  const external = [];
+  const errors: string[] = [];
+  const external: string[] = [];
   const fileUrl = pathToFileURL(join(reportDir, "report.html")).href;
   try {
     await context.route("**/*", route => {
@@ -76,16 +96,16 @@ async function assertReportHtmlUsable(browser, reportDir, report) {
     });
     await page.goto(fileUrl);
 
-    async function assertVisibleState() {
+    async function assertVisibleState(): Promise<void> {
       await page.locator("#shot").evaluate(img => {
         if (!(img instanceof HTMLImageElement)) throw Error("Expected captured #shot image.");
         return img.decode();
       });
       const state = await page.evaluate(() => {
-        const stage = document.querySelector("#stage");
-        const shot = document.querySelector("#shot");
-        const overlay = document.querySelector("#overlay");
-        const timeline = document.querySelector("#timeline");
+        const stage = document.querySelector<HTMLElement>("#stage");
+        const shot = document.querySelector<HTMLImageElement>("#shot");
+        const overlay = document.querySelector<SVGSVGElement>("#overlay");
+        const timeline = document.querySelector<HTMLInputElement>("#timeline");
         const box = overlay?.viewBox?.baseVal;
         if (!stage || !shot || !overlay || !timeline || !box) throw Error("Report viewer DOM missing.");
         const circles = [...overlay.querySelectorAll("circle")];
@@ -142,8 +162,8 @@ async function assertReportHtmlUsable(browser, reportDir, report) {
   }
 }
 
-async function assertUsableArtifacts(browser, reportDir, expected) {
-  const report = JSON.parse(await readFile(join(reportDir, "report.json"), "utf8"));
+async function assertUsableArtifacts(browser: Browser, reportDir: string, expected: ExpectedArtifacts): Promise<void> {
+  const report = JSON.parse(await readFile(join(reportDir, "report.json"), "utf8")) as ConsumerReport;
   assert.equal(report.mode, expected.mode);
   assert.equal(report.saliencyModel, expected.saliencyModel, JSON.stringify(report.degradations));
   assert.deepEqual(report.degradations.filter(error => error.code.startsWith("SALIENCY_")), []);
@@ -178,7 +198,7 @@ async function assertUsableArtifacts(browser, reportDir, expected) {
   const trace = (await readFile(join(reportDir, "state-trace.jsonl"), "utf8"))
     .trim()
     .split("\n")
-    .map(line => JSON.parse(line));
+    .map(line => JSON.parse(line) as { phase: string; action: string });
   assert.ok(trace.length >= 4, "Expected non-trivial capture state trace.");
   assert.equal(trace.at(-1)?.phase, "DONE");
   assert.equal(trace.at(-1)?.action, "complete");
@@ -201,12 +221,22 @@ const server = createServer((_req, res) => {
 
 const browser = await chromium.launch({ headless: true });
 try {
-  await new Promise((done, reject) => {
+  await new Promise<void>((done, reject) => {
     server.once("error", reject);
-    server.listen(0, "127.0.0.1", done);
+    server.listen(0, "127.0.0.1", () => done());
   });
-  const target = `127.0.0.1:${server.address().port}`;
-  const runs = [
+  const address = server.address();
+  assert.ok(address && typeof address === "object");
+  const target = `127.0.0.1:${address.port}`;
+  const runs: readonly {
+    name: string;
+    jevMode: "OFF" | "ON";
+    mode: "offline" | "live";
+    saliency: string;
+    file?: string;
+    env: NodeJS.ProcessEnv;
+    verifyHtml: boolean;
+  }[] = [
     { name: "no-jev-heuristic", jevMode: "OFF", mode: "offline", saliency: "heuristic", env: noJevEnv, verifyHtml: true },
     { name: "no-jev-sum-onnx", jevMode: "OFF", mode: "offline", saliency: "sum", file: "saliency-probe.onnx", env: noJevEnv, verifyHtml: false },
     { name: "no-jev-umsi-onnx", jevMode: "OFF", mode: "offline", saliency: "umsi", file: "saliency-image-probe.onnx", env: noJevEnv, verifyHtml: false },
@@ -224,10 +254,10 @@ try {
       saliencyModel: spec.saliency,
       verifyHtml: spec.verifyHtml,
     });
-    console.log(`Node ${process.versions.node} · ${spec.name} · PASS · ${out}`);
+    console.log(`Node ${nodeVersion} · ${spec.name} · PASS · ${out}`);
   }
 } finally {
   await browser.close();
   server.closeAllConnections();
-  await new Promise(done => server.close(done));
+  await new Promise<void>(done => server.close(() => done()));
 }
