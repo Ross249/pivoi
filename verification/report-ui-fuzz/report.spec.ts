@@ -8,6 +8,8 @@ import { chromium } from "playwright-core";
 import fc from "fast-check";
 import { auditReportSchema } from "@pivoi/contracts";
 import { runCli } from "../fixtures-server/verify.ts";
+import { verifyReportControls } from "../fixtures-server/report-controls.ts";
+import { verifyReportSelectors } from "../fixtures-server/report-selectors.ts";
 import { startFixtures } from "../fixtures-server/server.ts";
 
 test("50 interactions preserve a self-contained, responsive, error-free report", { timeout: 45_000 }, async () => {
@@ -126,6 +128,8 @@ test("50 interactions preserve a self-contained, responsive, error-free report",
         await page.screenshot({ path: join(root, `report-${width}.png`), fullPage: true });
       }
     }
+    await verifyReportSelectors(page, report);
+    await verifyReportControls(page);
   } finally {
     await browser.close();
     if (fixtures) await fixtures.close();

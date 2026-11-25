@@ -46,7 +46,7 @@ export type CaptureNotice = string | { device: "desktop" | "mobile"; error: Audi
 
 function failureBanner(notice: CaptureNotice): string {
   const contents = typeof notice === "string" ? escapeHtml(notice) :
-    `${icon(notice.device)}<strong class="failure-code">${escapeHtml(notice.error.code)}</strong><span>${escapeHtml(notice.error.message)}</span>`;
+    `${icon(notice.device)}<code class="failure-code">${escapeHtml(notice.error.code)}</code><span>${escapeHtml(notice.error.message)}</span>`;
   return `<div class="failure-banner" role="alert"${typeof notice === "string" ? "" : ` aria-label="${notice.device} capture failed"`}>${contents}</div>`;
 }
 
