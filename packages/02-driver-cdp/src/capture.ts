@@ -312,6 +312,7 @@ export function createCaptureDriver(clock: Clock, frameDelta?: FrameDelta): Capt
           headless: true,
           timeout: 5000,
           args: [
+            "--disable-blink-features=AutomationControlled",
             "--disable-background-networking",
             "--disable-background-timer-throttling",
             "--disable-renderer-backgrounding",

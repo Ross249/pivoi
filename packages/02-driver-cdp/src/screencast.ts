@@ -246,18 +246,26 @@ export class Screencast {
 
   #retire(): void {
     const ready = this.timing?.readyAtMs !== undefined && this.timing.tracking;
+    const hadLoader = this.timing?.hadLoader ?? true;
     const loading = ready ? this.frames.filter(frame => frame.phase === "loading") : [];
-    const trimLoading = loading.length > 4;
-    const protect = new Set<CapturedFrame | undefined>(trimLoading
-      ? [loading[0], this.#firstPaintMs !== undefined ? nearest(loading.slice(1), this.#firstPaintMs) : loading[1], loading.at(-1)]
-      : [ready ? this.frames.find(frame => frame.phase === "ready")
-        : this.#firstPaintMs !== undefined ? nearest(this.frames.slice(1), this.#firstPaintMs) : this.frames[1]]);
+    const trimLoading = hadLoader && loading.length > 4;
+    const painted = this.#firstPaintMs !== undefined ? nearest(this.frames.slice(1), this.#firstPaintMs) : this.frames[1];
+    const firstReady = ready ? this.frames.find(frame => frame.phase === "ready") : undefined;
+    const protect = new Set<CapturedFrame | undefined>(
+      !ready
+        ? [painted]
+        : hadLoader
+          ? trimLoading
+            ? [loading[0], this.#firstPaintMs !== undefined ? nearest(loading.slice(1), this.#firstPaintMs) : loading[1], loading.at(-1)]
+            : [firstReady]
+          : [painted, firstReady],
+    );
     let index = 1;
     let min = Infinity;
     for (let i = 1; i < this.frames.length - 1; i++) {
       const current = this.frames[i], before = this.frames[i - 1], after = this.frames[i + 1];
       if (!current || !before || !after || protect.has(current)) continue;
-      if (ready && (trimLoading ? current.phase !== "loading" : current.phase === "loading")) continue;
+      if (ready && hadLoader && (trimLoading ? current.phase !== "loading" : current.phase === "loading")) continue;
       const age = after.timestampMs - before.timestampMs;
       const cost = age * (current.dom ? 2 : 1);
       if (cost < min) { min = cost; index = i; }

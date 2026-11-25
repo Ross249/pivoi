@@ -9,6 +9,7 @@ import { test } from "node:test";
 import fc from "fast-check";
 import type { CDPSession } from "playwright-core";
 import { captureOptionsSchema, timestampMs, viewportSchema, type CaptureNotification, type Clock } from "@pivoi/contracts";
+import { createFrameComparator } from "@pivoi/engine-saliency";
 import { CaptureProtocol } from "@pivoi/orchestrator";
 import { classifyRequest, isDevServerBackgroundRequest, networkQuiet, type RequestKind } from "../../packages/02-driver-cdp/src/barriers.ts";
 import { createCaptureDriver, createClock } from "../../packages/02-driver-cdp/src/index.ts";
@@ -816,5 +817,120 @@ test("CDP-21 self-signed https://localhost dev servers capture cleanly and unrea
   if (!refused.ok) {
     assert.equal(refused.error.code, "CAPTURE_FAILED");
     assert.match(refused.error.message, /Could not connect to local dev server.*ERR_CONNECTION_REFUSED/u);
+  }
+});
+
+test("CDP-22 cold-start capture disables navigator.webdriver so visitor intro animations execute", async () => {
+  const capture = await captureHtml(`<!doctype html><html><head><link rel="icon" href="data:,"><script>
+    if (!navigator.webdriver) document.documentElement.classList.add("intro");
+  </script><style>
+    body{margin:0;background:#f7f5f0;font:700 42px system-ui}
+    #intro-stage{display:none;position:fixed;inset:0;background:#bcced8;color:#122;place-items:center;z-index:10}
+    html.intro #intro-stage{display:grid}
+    main{padding:64px}
+  </style></head><body>
+    <div id="intro-stage"><h1>Opening envelope intro</h1></div>
+    <main><h1 id="main-hero">Portfolio ready</h1></main>
+    <script>
+      if (document.documentElement.classList.contains("intro")) {
+        setTimeout(() => {
+          document.documentElement.classList.remove("intro");
+        }, 320);
+      }
+    </script>
+  </body></html>`, { quietMs: 250 });
+  assert.equal(capture.endedBy, "QUIET");
+  assert.ok(
+    capture.frames.some(frame => frame.dom?.nodes.some(node => node.label === "Opening envelope intro")),
+    "Pages gating visitor intros on !navigator.webdriver must render and capture the intro state.",
+  );
+  assert.ok(
+    capture.frames.some(frame => frame.dom?.nodes.some(node => node.label === "Portfolio ready")),
+    "The revealed hero must still be captured after the intro completes.",
+  );
+});
+
+test("CDP-23 long non-loader intros retain proportional pre-ready transitions under tail motion and quiet cleanly on tail shimmer", async () => {
+  const snapshot = { strings: [], documents: [] };
+  let now = 20;
+  const timing = {
+    tracking: false,
+    hadLoader: false,
+    readyAtMs: undefined as ReturnType<typeof timestampMs> | undefined,
+    limitMs: timestampMs(60_000),
+  };
+  const session = {
+    async send(method: string) {
+      return method === "Page.captureScreenshot"
+        ? { data: Buffer.from(`f-${now}`).toString("base64") }
+        : snapshot;
+    },
+  } as unknown as CDPSession;
+  const protocol = new CaptureProtocol();
+  protocol.record("begin", timestampMs(0));
+  const screen = new Screencast(
+    session,
+    "main",
+    viewportSchema.parse({ width: 800, height: 600 }),
+    { now: () => timestampMs(now), after: () => () => {} },
+    timestampMs(0),
+    timestampMs(0),
+    new AbortController().signal,
+    note => {
+      if (note.action !== "drain") protocol.record(note.action, timestampMs(now), note.frame);
+    },
+    () => {},
+    () => {},
+    timing,
+  );
+  await screen.seal(timestampMs(0), true);
+  screen.firstPaint(timestampMs(5000));
+  for (now = 5000; now <= 10_500; now += 100) await screen.seal(timestampMs(0), true);
+  timing.readyAtMs = timestampMs(11_000);
+  timing.tracking = true;
+  for (now = 11_100; now <= 14_000; now += 100) await screen.seal(timestampMs(0), true);
+  await screen.stop(timestampMs(14_000));
+  const loading = screen.frames.filter(frame => frame.phase === "loading");
+  const ready = screen.frames.filter(frame => frame.phase === "ready");
+  assert.equal(screen.frames.length, 15);
+  assert.ok(loading.length >= 8, `Expected >= 8 pre-ready transition frames for a 10.5s non-loader intro, got ${loading.length}.`);
+  assert.ok(ready.length >= 3 && ready[0]?.timestampMs === 11_100, `Expected preserved first ready frame and tail coverage, got ${ready.length}.`);
+  assert.deepEqual([...protocol.retained], screen.frames.map(frame => frame.id));
+
+  const server = createServer((_req, res) => {
+    res.writeHead(200, { "content-type": "text/html; charset=utf-8", connection: "close" }).end(`<!doctype html>
+      <html><head><link rel="icon" href="data:,"><style>
+        body{margin:0;background:#f8fafc;color:#111;font:700 40px system-ui}
+        #stage{position:fixed;inset:0;display:grid;place-items:center;background:#bcced8;z-index:5}
+        main{padding:64px}
+        #shimmer-dot{position:fixed;top:4px;left:4px;width:2px;height:2px;background:#f7f8fa;animation:pulse 1s linear infinite alternate}
+        @keyframes pulse{to{background:#fbfcfd}}
+      </style></head><body>
+        <div id="stage"><h1>Envelope Step 1</h1></div>
+        <main><h1 id="settled">Hero Ready</h1><span id="shimmer-dot"></span></main>
+        <script>
+          setTimeout(() => { document.querySelector("#stage h1").textContent = "Envelope Step 2"; document.querySelector("#stage").style.background = "#9ab6c8"; }, 180);
+          setTimeout(() => { document.querySelector("#stage").remove(); }, 420);
+        </script>
+      </body></html>`);
+  });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  assert.ok(address && typeof address === "object");
+  try {
+    const options = captureOptionsSchema.parse({
+      url: `http://127.0.0.1:${address.port}/`,
+      viewport: { width: 800, height: 600 },
+      throttle: "none",
+      quietMs: 300,
+      timeoutMs: 4500,
+    });
+    const result = await createCaptureDriver(createClock(), createFrameComparator()).capture(options, new AbortController().signal, () => {});
+    assert.ok(result.ok, result.ok ? "" : result.error.message);
+    assert.equal(result.value.endedBy, "QUIET", "Post-ready micro-shimmer must settle via QUIET rather than burning READY_WINDOW.");
+    assert.ok(result.value.frames.some(frame => frame.dom?.nodes.some(node => node.label === "Envelope Step 1")));
+    assert.ok(result.value.frames.some(frame => frame.dom?.nodes.some(node => node.label === "Hero Ready")));
+  } finally {
+    await new Promise<void>(resolve => server.close(() => resolve()));
   }
 });
