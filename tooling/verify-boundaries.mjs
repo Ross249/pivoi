@@ -18,7 +18,7 @@ try {
     'export { outside } from "../../../outside.ts";',
     'export const read = (remote: Remote) => readFile(remote.url);',
   ].join("\n"));
-  const cruise = resolve("node_modules/dependency-cruiser/bin/dependency-cruise.mjs");
+  const cruise = resolve("node_modules/dependency-cruiser/bin/dependency-cruiser.mjs");
   let output;
   try {
     output = (await promisify(execFile)(process.execPath, [cruise, "packages", "--config",

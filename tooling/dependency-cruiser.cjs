@@ -36,8 +36,7 @@ module.exports = {
   forbidden,
   options: {
     doNotFollow: { path: "(^|/)node_modules/" },
-    tsPreCompilationDeps: true,
-    tsConfig: { fileName: "tsconfig.json" },
+    parser: "swc",
     enhancedResolveOptions: { exportsFields: ["exports"], conditionNames: ["import", "node", "default"], extensions: [".ts", ".mjs", ".js", ".json"] },
   },
 };
