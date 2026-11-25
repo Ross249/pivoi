@@ -6,6 +6,7 @@ import {
 } from "@pivoi/contracts";
 import { classifyRequest, isDevServerBackgroundRequest } from "./barriers.ts";
 import { captureWindow } from "./capture-window.ts";
+import { captureFavicon } from "./favicon.ts";
 import { loadingProbeSource } from "./loading-probe.ts";
 import { interactionSource, nonWhiteFrameSource, probeBinding, probeSource, probeWorld } from "./probe.ts";
 import { Screencast } from "./screencast.ts";
@@ -329,6 +330,10 @@ export function createCaptureDriver(clock: Clock, frameDelta?: FrameDelta): Capt
         const session = await context.newCDPSession(page);
         const mainFrame = await install(session, options, signal);
         result = await observe(page, session, mainFrame, options, clock, signal, notify, progress, frameDelta);
+        if (result.ok) {
+          const favicon = await captureFavicon(page, result.value.url, signal);
+          if (favicon) result.value.favicon = favicon;
+        }
       } catch (error) {
         result = failure(signal.aborted ? "AUDIT_DEADLINE" : "CAPTURE_FAILED", errorMessage(error));
       } finally {

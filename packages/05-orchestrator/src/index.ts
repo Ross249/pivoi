@@ -198,6 +198,7 @@ export async function runAudit(
     const parsed = auditReportSchema.safeParse({
       schemaVersion,
       url: bundle.url,
+      ...(bundle.favicon ? { favicon: bundle.favicon } : {}),
       viewport: bundle.viewport,
       durationMs: bundle.durationMs,
       device: options.device ?? "desktop",
