@@ -1,11 +1,18 @@
 import type { AuditReport } from "@pivoi/contracts";
+import { buildGazeSketch } from "./gaze-sketch.ts";
 import { heatPixels } from "./heat.ts";
 import { siteLink, studioLayout, type CaptureNotice } from "./studio-layout.ts";
 import { bindStudioTips, mountPanels, studioPanels } from "./studio-panels.ts";
 import { mountPlayer } from "./studio-player.ts";
 import styles from "./studio.css" with { type: "text" };
 
-function mountStudio(player: typeof mountPlayer, panels: typeof mountPanels, tips: typeof bindStudioTips, heat: typeof heatPixels) {
+function mountStudio(
+  player: typeof mountPlayer,
+  panels: typeof mountPanels,
+  tips: typeof bindStudioTips,
+  heat: typeof heatPixels,
+  sketch: typeof buildGazeSketch,
+) {
   function requireElement<T extends Element>(element: T | null, selector: string): T {
     if (!element) throw new Error(`Missing studio element: ${selector}`);
     return element;
@@ -76,7 +83,7 @@ function mountStudio(player: typeof mountPlayer, panels: typeof mountPanels, tip
     }
     checkSiteIcon();
     shell.inert = false;
-    stop = player(report, panels(report), heat);
+    stop = player(report, panels(report), heat, sketch);
     current = device;
   }
 
@@ -128,7 +135,7 @@ function payload(report: AuditReport, id: string, device: string): string {
   return `<script type="application/json" id="${id}" data-device="${device}">${metadata}</script>${images.join("")}`;
 }
 
-const script = `(${mountStudio})(${mountPlayer}, ${mountPanels}, ${bindStudioTips}, ${heatPixels});`;
+const script = `(${mountStudio})(${mountPlayer}, ${mountPanels}, ${bindStudioTips}, ${heatPixels}, ${buildGazeSketch});`;
 
 export function renderHtml(report: AuditReport, mobile?: AuditReport, notice?: CaptureNotice): string {
   const alternate = mobile && studioPanels(mobile);

@@ -1,10 +1,16 @@
 import type { AuditReport, Point } from "@pivoi/contracts";
+import type { buildGazeSketch } from "./gaze-sketch.ts";
 import type { heatPixels } from "./heat.ts";
 
 type UpdateFrame = (frameIndex: number) => void;
 
 /** Mount the offline capture player and release its timers and listeners when the report changes. */
-export function mountPlayer(report: AuditReport, onFrame: UpdateFrame, colorHeat: typeof heatPixels): () => void {
+export function mountPlayer(
+  report: AuditReport,
+  onFrame: UpdateFrame,
+  colorHeat: typeof heatPixels,
+  sketchGaze: typeof buildGazeSketch,
+): () => void {
   const controller = new AbortController();
   const options = { signal: controller.signal };
   function requireElement<T extends Element>(element: T | null, selector: string): T {
@@ -52,63 +58,28 @@ export function mountPlayer(report: AuditReport, onFrame: UpdateFrame, colorHeat
 
   const hijacked = new Set(report.hijacks.map(event => event.frameId));
   const anomalous = new Set(report.anomalies.map(event => event.frameId));
-  const hijackColor = "#ff5468";
   const gazeColor = "#ffb938";
   const labelScale = viewport.width / (report.device === "mobile" ? 245 : 740);
   const valid = (point: Point | undefined): point is Point => point !== undefined &&
     point.x >= 0 && point.y >= 0 && point.x <= viewport.width && point.y <= viewport.height;
 
-  const arrowDefs = svg("defs", {});
-  const focusFill = svg("radialGradient", { id: "gaze-focus" });
-  for (const [offset, opacity] of [["0%", 1], ["24%", 1], ["25%", 0.28], ["100%", 0.28]] as const) {
-    focusFill.append(svg("stop", { offset, "stop-color": "currentColor", "stop-opacity": opacity }));
-  }
-  arrowDefs.append(focusFill);
-  const arrowTip = svg("marker", { id: "hijack-tip", viewBox: "0 0 10 10", refX: 9, refY: 5,
-    markerUnits: "userSpaceOnUse", markerWidth: 10 * labelScale, markerHeight: 10 * labelScale, orient: "auto" });
-  arrowTip.append(svg("path", { d: "M0 0 10 5 0 10 2 5Z", fill: hijackColor }));
-  arrowDefs.append(arrowTip);
-
   function drawTrail(layers: DocumentFragment) {
-    layers.append(arrowDefs);
-    const dots = document.createDocumentFragment();
-    let previous: Point | undefined;
-    for (let i = 0; i <= index; i++) {
-      const entry = frames[i];
-      if (!entry) continue;
-      const point = entry.focus?.point;
-      if (!valid(point)) continue;
-      const isHijack = hijacked.has(entry.frameId);
-      const active = i === index;
-      const color = isHijack ? hijackColor : gazeColor;
-      if (previous) {
-        const dx = point.x - previous.x, dy = point.y - previous.y;
-        const length = Math.hypot(dx, dy);
-        let line = "M" + previous.x + " " + previous.y + "L" + point.x + " " + point.y;
-        if (isHijack && length > 0) {
-          const bend = Math.min(58 * labelScale, length * 0.24) / length;
-          const cx = (previous.x + point.x) / 2 - dy * bend, cy = (previous.y + point.y) / 2 + dx * bend;
-          const tx = point.x - cx, ty = point.y - cy;
-          const tangent = Math.hypot(tx, ty);
-          const inset = Math.min(15 * labelScale, tangent * 0.75) / tangent;
-          line = "M" + previous.x + " " + previous.y + "Q" + cx + " " + cy + " " + (point.x - tx * inset) + " " + (point.y - ty * inset);
-        }
-        if (length > 0) layers.append(svg("path", { d: line, stroke: color, fill: "none", "stroke-width": 2.4 * labelScale,
-          "stroke-linecap": "round", "marker-end": isHijack ? "url(#hijack-tip)" : "none" }));
-      }
-      previous = point;
-      const transform = "translate(" + point.x + " " + point.y + ") scale(" + labelScale + ") translate(" + (-point.x) + " " + (-point.y) + ")";
-      const group = svg("g", { transform });
-      if (active) {
-        focusFill.setAttribute("color", color);
-        group.append(svg("path", { d: "M" + (point.x - 14.5) + " " + point.y + "a14.5 14.5 0 1 0 29 0a14.5 14.5 0 1 0 -29 0",
-          stroke: "#191a18", "stroke-opacity": 0.8, "stroke-width": 2, fill: "none" }));
-      }
-      group.append(svg("circle", { cx: point.x, cy: point.y, r: active ? 13 : 6,
-        fill: active ? "url(#gaze-focus)" : color, stroke: active ? color : "#191a18", "stroke-width": active ? 2.8 : 1.5 }));
-      dots.append(group);
+    const frame = frames[index];
+    if (!frame) return;
+    const scene = sketchGaze(report, frame.frameId);
+    const pathsGroup = svg("g", { "stroke-linecap": "round", "stroke-linejoin": "round", fill: "none" });
+    const nodesGroup = svg("g", { "stroke-linecap": "round", "stroke-linejoin": "round" });
+    for (const group of scene.paths) {
+      const container = svg("g", group.attrs);
+      for (const item of group.elements) container.append(svg(item.tag, item.attrs));
+      pathsGroup.append(container);
     }
-    layers.append(dots);
+    for (const group of scene.nodes) {
+      const container = svg("g", group.attrs);
+      for (const item of group.elements) container.append(svg(item.tag, item.attrs));
+      nodesGroup.append(container);
+    }
+    layers.append(pathsGroup, nodesGroup);
   }
 
   function drawLayers() {

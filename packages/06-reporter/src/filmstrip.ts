@@ -1,5 +1,6 @@
 import type { OverlayOptions } from "sharp";
-import type { AuditReport } from "@pivoi/contracts";
+import { pixelCoord, type AuditReport, type Point } from "@pivoi/contracts";
+import { buildFilmstripMark } from "./gaze-sketch.ts";
 import { heatPixels } from "./heat.ts";
 import { escapeHtml } from "./escape.ts";
 
@@ -63,11 +64,11 @@ export async function renderFilmstrip(report: AuditReport): Promise<Buffer> {
     }),
   );
   const tiles: OverlayOptions[] = [];
-  const defs: string[] = [
-    '<marker id="arrow" markerWidth="7" markerHeight="7" refX="5" refY="3.5" orient="auto"><path d="M0 0 L7 3.5 L0 7Z" fill="#ff5468"/></marker>',
-  ];
-  const overlays: string[] = [];
-  let previous: { x: number; y: number } | undefined;
+  const defs: string[] = [];
+  const arcs: string[] = [];
+  const badges: string[] = [];
+  const captions: string[] = [];
+  let previous: Point | undefined;
   let focusNumber = 0;
   for (const [index, frame] of report.frames.entries()) {
     const tileLeft = gutter + index * (tileWidth + gutter);
@@ -81,20 +82,38 @@ export async function renderFilmstrip(report: AuditReport): Promise<Buffer> {
       focusNumber++;
       const x = left + point.x * imageWidth / report.viewport.width;
       const y = top + point.y * imageHeight / report.viewport.height;
-      if (previous && report.hijacks.some(hijack => hijack.frameId === frame.frameId)) {
-        overlays.push(`<path d="M${previous.x} ${previous.y} Q${(previous.x + x)/2} ${Math.max(9, Math.min(previous.y,y)-24)} ${x-10} ${y}" fill="none" stroke="#ff5468" stroke-width="3" marker-end="url(#arrow)"/>`);
+      const current: Point = { x: pixelCoord(x), y: pixelCoord(y) };
+      const isHijack = report.hijacks.some(hijack => hijack.frameId === frame.frameId);
+      const mark = buildFilmstripMark({ ...(previous ? { previous } : {}), current, hijack: isHijack });
+      if (mark.ribbon) {
+        arcs.push(`<path d="${mark.ribbon}" fill="#ff5468" stroke="#14282b" stroke-opacity="0.72" stroke-width="1.2" paint-order="stroke"/>`);
       }
-      overlays.push(`<circle cx="${x}" cy="${y}" r="10" fill="#ffd65c" stroke="#14282b" stroke-width="1.5"/>
-        <text x="${x}" y="${y + 3.5}" text-anchor="middle" font-weight="bold" font-size="10" fill="#121d25">${focusNumber}</text>`);
-      previous = { x, y };
+      if (mark.arrow) {
+        arcs.push(`<path d="${mark.arrow}" fill="none" stroke="#14282b" stroke-opacity="0.72" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>` +
+          `<path d="${mark.arrow}" fill="none" stroke="#ff5468" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>`);
+      }
+      if (isHijack) {
+        if (mark.halo) {
+          badges.push(`<path d="${mark.halo}" fill="none" stroke="#14282b" stroke-opacity="0.75" stroke-width="3.2" stroke-linecap="round"/>` +
+            `<path d="${mark.halo}" fill="none" stroke="#fffdf7" stroke-opacity="0.9" stroke-width="2.1" stroke-linecap="round"/>` +
+            `<path d="${mark.halo}" fill="none" stroke="#ff5468" stroke-width="1.45" stroke-linecap="round"/>`);
+        }
+        badges.push(`<path d="${mark.badge}" fill="#ff5468" stroke="#14282b" stroke-width="3" stroke-linejoin="round" paint-order="stroke"/>` +
+          `<path d="${mark.badge}" fill="#ff5468" stroke="#fffdf7" stroke-width="1.2" stroke-linejoin="round"/>` +
+          `<text x="${x}" y="${y + 3.5}" text-anchor="middle" font-weight="bold" font-size="10" fill="#fffdf7">${focusNumber}</text>`);
+      } else {
+        badges.push(`<path d="${mark.badge}" fill="#ffb938" stroke="#14282b" stroke-width="1.7" stroke-linejoin="round"/>` +
+          `<text x="${x}" y="${y + 3.5}" text-anchor="middle" font-weight="bold" font-size="10" fill="#121d25">${focusNumber}</text>`);
+      }
+      previous = current;
     }
     const label = frame.focus?.label ?? "No focus";
     const short = fitLabel(label, 32);
     const y = tileHeight + gutter + 20;
     defs.push(`<clipPath id="cap-${index}"><rect x="${tileLeft}" y="${tileHeight + gutter}" width="${tileWidth}" height="${labelHeight}"/></clipPath>`);
-    overlays.push(`<g clip-path="url(#cap-${index})"><text x="${tileLeft}" y="${y}" fill="#d8ebe8" font-size="13" font-weight="bold">${Math.round(frame.timestampMs)} ms${frame.phase ? ` · ${frame.phase}` : ""} · H(t) ${frame.entropy.toFixed(2)} bits</text>
+    captions.push(`<g clip-path="url(#cap-${index})"><text x="${tileLeft}" y="${y}" fill="#d8ebe8" font-size="13" font-weight="bold">${Math.round(frame.timestampMs)} ms${frame.phase ? ` · ${frame.phase}` : ""} · H(t) ${frame.entropy.toFixed(2)} bits</text>
       <text x="${tileLeft}" y="${y + 18}" fill="#a7bec2" font-size="12">${escapeHtml(short)}</text></g>`);
   }
-  tiles.push({ input: Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" font-family="sans-serif"><defs>${defs.join("")}</defs>${overlays.join("")}</svg>`), top: 0, left: 0 });
+  tiles.push({ input: Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" font-family="sans-serif"><defs>${defs.join("")}</defs>${arcs.join("")}${badges.join("")}${captions.join("")}</svg>`), top: 0, left: 0 });
   return sharp({ create: { width, height, channels: 3, background: "#14272e" } }).composite(tiles).png({ compressionLevel: 4 }).toBuffer();
 }

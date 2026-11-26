@@ -1687,12 +1687,13 @@ button.ev-code {
 
 .scrub-focus-mark {
   position: absolute;
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  border: 1.5px solid #342409;
+  width: 8px;
+  height: 8px;
+  border-radius: 1.5px;
+  border: 1.5px solid #191a18;
+  box-shadow: 0 0 0 1px rgba(255, 253, 247, 0.85);
   background: var(--viz-gaze);
-  transform: translate(-50%, -50%);
+  transform: translate(-50%, -50%) rotate(45deg);
 }
 
 .scrub-preview[data-event="hijack"] .scrub-focus-mark {

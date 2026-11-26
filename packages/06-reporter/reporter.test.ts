@@ -5,8 +5,9 @@ import { join } from "node:path";
 import { test } from "bun:test";
 import { chromium } from "playwright-core";
 import sharp from "sharp";
-import { auditReportSchema, saliencyMapSchema, traceEntrySchema, type AuditReport, type TraceEntry } from "@pivoi/contracts";
+import { auditReportSchema, frameId, pixelCoord, saliencyMapSchema, traceEntrySchema, type AuditReport, type TraceEntry } from "@pivoi/contracts";
 import { renderFilmstrip } from "./src/filmstrip.ts";
+import { buildFilmstripMark, buildGazeSketch } from "./src/gaze-sketch.ts";
 import { renderHtml } from "./src/html.ts";
 import { readReport, renderStatechart, writeFailure, writeReport } from "./src/index.ts";
 
@@ -342,7 +343,7 @@ test("REP-5 renderFilmstrip clips and width-truncates long CJK captions so text 
   assert.equal(leaked, 0, `CJK caption bled ${leaked} pixels into the inter-tile gutter.`);
 });
 
-test("REP-8 gaze overlay does not draw an active focus ring on a frame with no focus", async () => {
+test("REP-8 gaze overlay does not draw an active focus beacon on a frame with no focus", async () => {
   const base = await sampleReport();
   const frame0 = { ...base.frames[0]!, frameId: 1, timestampMs: 100 };
   const frame1 = { ...base.frames[0]!, frameId: 2, timestampMs: 250, focus: null, confidence: 0, attribution: "NORMAL" as const };
@@ -365,19 +366,132 @@ test("REP-8 gaze overlay does not draw an active focus ring on a frame with no f
     const page = await browser.newPage();
     await page.setContent(renderHtml(report));
     assert.deepEqual(
-      await page.locator("#overlay circle").evaluateAll(nodes => nodes.map(n => Number(n.getAttribute("r")))),
-      [13],
-      "Focused frame must render the active focus ring.",
+      await page.locator("#overlay [data-gaze-node]").evaluateAll(nodes => nodes.map(n => n.getAttribute("data-gaze-node"))),
+      ["active"],
+      "Focused frame must render the active focus beacon.",
     );
     await page.locator("#timeline").fill("1");
     await page.locator("#timeline").dispatchEvent("input");
     assert.equal(await page.locator("#focus").textContent(), "No focus observed");
     assert.deepEqual(
-      await page.locator("#overlay circle").evaluateAll(nodes => nodes.map(n => Number(n.getAttribute("r")))),
-      [6],
-      "Unfocused frame must demote prior trail points and omit the active r=13 ring.",
+      await page.locator("#overlay [data-gaze-node]").evaluateAll(nodes => nodes.map(n => n.getAttribute("data-gaze-node"))),
+      ["history"],
+      "Unfocused frame must demote prior trail points to history and omit the active beacon.",
     );
   } finally {
     await browser.close();
   }
+});
+
+test("REP-9 hand-drawn gaze sketch separates active, historical, and hijack shapes, splits return loops, and collapses dwells", () => {
+  const base = auditReportSchema.parse({
+    schemaVersion: "pivoi-report/1",
+    url: "https://example.test/",
+    viewport: { width: 1440, height: 900 },
+    durationMs: 1200,
+    ttiMs: 1000,
+    captureEnd: "QUIET",
+    mode: "offline",
+    saliencyModel: "heuristic",
+    modelId: "jev-test",
+    frames: [
+      { id: 1, t: 100, x: 220, y: 240, label: "Hero", attr: "NORMAL" as const },
+      { id: 2, t: 300, x: 1120, y: 120, label: "Banner", attr: "CLS_HIJACK" as const },
+      { id: 3, t: 550, x: 720, y: 460, label: "Headline", attr: "NORMAL" as const },
+      { id: 4, t: 750, x: 1040, y: 740, label: "Card", attr: "NORMAL" as const },
+      { id: 5, t: 950, x: 720, y: 460, label: "Headline", attr: "NORMAL" as const },
+      { id: 6, t: 1100, x: 721, y: 460, label: "Headline", attr: "NORMAL" as const },
+    ].map(step => {
+      const candidate = {
+        frameId: step.id,
+        selector: `#n-${step.id}`,
+        label: step.label,
+        role: "heading" as const,
+        rect: { x: step.x - 40, y: step.y - 20, width: 80, height: 40 },
+        point: { x: step.x, y: step.y },
+        saliency: 0.9,
+        motion: 0.2,
+        interactive: false,
+        pendingHydration: false,
+      };
+      return {
+        frameId: step.id,
+        timestampMs: step.t,
+        focus: candidate,
+        candidates: [candidate],
+        confidence: 0.9,
+        source: "local" as const,
+        attribution: step.attr,
+        screenshot: "iVBORw0KGgo=",
+        map: { columns: 2, rows: 1, values: [0.3, 0.7] },
+        pixelChange: 0.1,
+        motionPeak: 0.2,
+        staticPeak: 0.9,
+        entropy: 1.5,
+        staleDom: false,
+      };
+    }),
+    captureEvents: [],
+    shifts: [],
+    hijacks: [
+      { timestampMs: 300, frameId: 2, selector: "#n-2", category: "CLS_HIJACK", distance: 900 },
+    ],
+    anomalies: [],
+    metrics: {
+      pCLS: 0.1, rawCLS: 0.1, TTFA: 100, AHI: 0.2, churn: 1.8, closedLoopDistance: 0,
+      hijackCount: 1, focalDeadGazeMs: 0, focalDeadGazeSelector: null,
+      entropy: [1, 2, 3, 4, 5, 6].map((id, i) => ({ frameId: id, timestampMs: [100, 300, 550, 750, 950, 1100][i]!, bits: 1.5 })),
+    },
+    degradations: [],
+  });
+
+  const scene = buildGazeSketch(base, frameId(6));
+  const repeat = buildGazeSketch(base, frameId(6));
+  assert.deepEqual(scene, repeat, "Hand-drawn gaze geometry must be strictly deterministic.");
+
+  assert.deepEqual(
+    scene.nodes.map(group => group.role),
+    ["node-history", "node-history-hijack", "node-history", "node-active"],
+    "Revisited active point must not stack a duplicate historical dot underneath the active beacon.",
+  );
+  const activeNode = scene.nodes.find(group => group.role === "node-active");
+  assert.equal(activeNode?.attrs["data-dwell"], "2", "Consecutive dwell frames must collapse and record dwell count.");
+  assert.ok(activeNode?.elements.some(el => el.tag === "path" && el.attrs.d?.includes(" Q")),
+    "Active attention point must render a distinct 4-point sparkle star path.");
+  assert.ok(activeNode?.elements.some(el => el.tag === "path" && el.attrs.d?.includes(" C") && !el.attrs.d.endsWith("Z")),
+    "Active attention point must render an open hand-circled editorial loop.");
+
+  const historyNormal = scene.nodes.find(group => group.role === "node-history");
+  assert.ok(historyNormal?.elements.some(el => el.tag === "path" && el.attrs.d?.includes(" C") && el.attrs.d.endsWith("Z")),
+    "Historical fixation points must render as closed organic rings.");
+  const historyHijack = scene.nodes.find(group => group.role === "node-history-hijack");
+  assert.ok(historyHijack?.elements.some(el => el.tag === "path" && el.attrs.d?.includes(" Q") && el.attrs.d.endsWith("Z")),
+    "Historical hijack points must render as distinct hand-drawn diamonds.");
+
+  assert.equal(scene.paths.length, 4, "Four spatial saccade segments connect five non-collapsed stops.");
+  const historySegs = scene.paths.filter(group => group.role === "segment-history");
+  const activeSeg = scene.paths.find(group => group.role === "segment-active");
+  assert.equal(historySegs.length, 3);
+  assert.ok(historySegs.every(group => group.elements.some(el => Boolean(el.attrs["stroke-dasharray"]))),
+    "Historical saccades must use refined dashed hand-drawn strokes.");
+  assert.ok(activeSeg && activeSeg.elements.some(el => el.attrs.fill === "#ffb938" && el.attrs.d?.endsWith("Z")),
+    "Active arriving saccade must render as a solid tapered felt-tip ribbon.");
+
+  const outboundPath = historySegs[2]?.elements[0]?.attrs.d ?? "";
+  const returnPath = activeSeg?.elements[0]?.attrs.d ?? "";
+  assert.notEqual(outboundPath, returnPath, "Outbound and return saccades between the same points must separate into a loop.");
+
+  const hijackScene = buildGazeSketch(base, frameId(2));
+  const activeHijack = hijackScene.nodes.find(group => group.role === "node-active-hijack");
+  assert.ok(activeHijack, "Active hijack frame must render an active-hijack beacon.");
+  assert.ok(activeHijack.elements.length >= 16, "Active hijack beacon must include diagonal alert flicks.");
+
+  const filmNormal = buildFilmstripMark({ current: { x: pixelCoord(60), y: pixelCoord(60) }, hijack: false });
+  const filmHijack = buildFilmstripMark({
+    previous: { x: pixelCoord(60), y: pixelCoord(60) },
+    current: { x: pixelCoord(340), y: pixelCoord(40) },
+    hijack: true,
+  });
+  assert.ok(filmNormal.badge.includes(" C") && filmNormal.badge.endsWith("Z") && !filmNormal.halo);
+  assert.ok(filmHijack.badge.includes(" Q") && filmHijack.halo && filmHijack.ribbon && filmHijack.arrow);
 });
