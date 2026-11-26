@@ -12,3 +12,4 @@ artifacts/
 .DS_Store
 __pycache__/
 verification/specs/tla/states/
+rules/
