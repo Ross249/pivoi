@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { test } from "bun:test";
 import fc from "fast-check";
 import type { CDPSession } from "playwright-core";
+import sharp from "sharp";
 import { captureOptionsSchema, timestampMs, viewportSchema, type CaptureNotification, type Clock } from "@pivoi/contracts";
 import { createFrameComparator } from "@pivoi/engine-saliency";
 import { CaptureProtocol } from "@pivoi/orchestrator";
@@ -934,3 +935,78 @@ test("CDP-23 long non-loader intros retain proportional pre-ready transitions un
     await new Promise<void>(resolve => server.close(() => resolve()));
   }
 });
+
+test("CDP-24 ready capture seals aligned DOM when ready screencast frames are stale and comparator caches baselines", async () => {
+  const solidPng = async (r: number, g: number, b: number) =>
+    (await sharp({ create: { width: 160, height: 120, channels: 3, background: { r, g, b } } }).png().toBuffer()).toString("base64");
+  const [pngA, pngB, pngC] = await Promise.all([solidPng(20, 30, 40), solidPng(200, 30, 40), solidPng(20, 210, 40)]);
+  const vp = viewportSchema.parse({ width: 160, height: 120 });
+  const sharedCmp = createFrameComparator();
+  const [dAB, dAC, dBC] = await Promise.all([
+    sharedCmp(pngA, pngB, vp).then(() => sharedCmp(pngA, pngB, vp)),
+    sharedCmp(pngA, pngC, vp),
+    sharedCmp(pngB, pngC, vp),
+  ]);
+  const fresh = async (x: string, y: string) => createFrameComparator()(x, y, vp);
+  assert.deepEqual(dAB, await fresh(pngA, pngB));
+  assert.deepEqual(dAC, await fresh(pngA, pngC));
+  assert.deepEqual(dBC, await fresh(pngB, pngC));
+
+  const server = createServer((_req, res) => {
+    res.writeHead(200, { "content-type": "text/html; charset=utf-8", connection: "close" }).end(`<!doctype html>
+      <html><head><link rel="icon" href="data:,"><style>
+        body{margin:0;background:#101218;color:#f5f7fa;font:700 44px system-ui}
+        .preloader{position:fixed;inset:0;display:grid;place-items:center;background:#112b42;z-index:10}
+        main{padding:48px}
+        #pulse{width:80px;height:40px;background:#4ea8de;margin-top:24px}
+      </style></head><body>
+        <div class="preloader">Loading scene</div>
+        <main><h1 id="ready-hero" hidden>Ready hero</h1><div id="pulse" hidden></div></main>
+        <script>
+          const ch = new MessageChannel();
+          const start = performance.now();
+          let step = 0;
+          function tick() {
+            const elapsed = performance.now() - start;
+            const pulse = document.getElementById("pulse");
+            if (pulse && elapsed < 3650) {
+              pulse.style.transform = "translateX(" + ((++step % 20) * 14) + "px)";
+              pulse.textContent = String(step);
+            }
+            const end = performance.now() + 95;
+            while (performance.now() < end) {}
+            if (performance.now() - start < 4000) ch.port2.postMessage(null);
+          }
+          ch.port1.onmessage = tick;
+          setTimeout(() => {
+            document.querySelector(".preloader")?.remove();
+            document.getElementById("ready-hero")?.removeAttribute("hidden");
+            document.getElementById("pulse")?.removeAttribute("hidden");
+            tick();
+          }, 260);
+        </script>
+      </body></html>`);
+  });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  assert.ok(address && typeof address === "object");
+  try {
+    const options = captureOptionsSchema.parse({
+      url: `http://127.0.0.1:${address.port}/`,
+      viewport: { width: 800, height: 600 },
+      throttle: "none",
+      quietMs: 250,
+      timeoutMs: 6500,
+    });
+    const result = await createCaptureDriver(createClock(), createFrameComparator()).capture(options, new AbortController().signal, () => {});
+    assert.ok(result.ok, result.ok ? "" : result.error.message);
+    assert.ok(result.value.frames.some(frame => frame.phase === "loading" && !frame.staleDom),
+      "Expected aligned loading DOM before main-thread contention.");
+    assert.ok(result.value.frames.some(frame => frame.phase === "ready" && frame.staleDom),
+      "Expected stale ready-phase screencast frames during contention.");
+    assert.ok(result.value.frames.some(frame => frame.phase === "ready" && !frame.staleDom && frame.dom?.nodes.some(node => node.selector === "#ready-hero")),
+      "Expected aligned ready-phase DOM even when ready screencast frames missed the 50ms bound.");
+  } finally {
+    await new Promise<void>(resolve => server.close(() => resolve()));
+  }
+}, 15_000);

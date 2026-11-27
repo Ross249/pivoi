@@ -259,3 +259,18 @@ test("GROUND-13 visible embedded media iframes ground as non-overlay images whil
   assert.ok(!candidates.some(c => ["#pixel-beacon", "#blank-box"].includes(c.selector ?? "")));
   assert.ok(!nodes.some(n => n.selector === "#hero-video" && n.isOpaqueOverlay));
 });
+
+test("GROUND-14 opaque CDN transform filenames fall back to host labels and framework-generated IDs fall back to role labels", async () => {
+  const { nodes } = await observe(`
+    <img id="cf-img" width="400" height="240" src="https://first.test/cdn-cgi/imagedelivery/abc/def/f=auto,fit=scale-down,metadata=none,width=2560">
+    <img id="tr-img" width="400" height="240" src="https://first.test/assets/w_1200,q=80">
+    <button id="base-ui-_R_tfpt9j6l5a_" style="width:48px;height:48px"></button>
+    <button id="radix-:r1:" style="width:48px;height:48px"></button>
+    <button id="menu-toggle" style="width:48px;height:48px"></button>
+  `);
+  assert.equal(nodes.find((n) => n.selector === "#cf-img")?.label, "Image on first.test");
+  assert.equal(nodes.find((n) => n.selector === "#tr-img")?.label, "Image on first.test");
+  assert.equal(nodes.find((n) => n.selector === "#base-ui-_R_tfpt9j6l5a_")?.label, "button");
+  assert.equal(nodes.find((n) => n.selector.includes("radix-"))?.label, "button");
+  assert.equal(nodes.find((n) => n.selector === "#menu-toggle")?.label, "menu-toggle");
+});

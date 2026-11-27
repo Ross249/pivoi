@@ -61,22 +61,44 @@ function nearestAlignedNodes(
   const canReuseReady = current.phase === "ready" && saliency.change < 0.08;
   const isStatic = saliency.change < 0.012;
   if (!canReuseReady && !isStatic) return [];
+  let backward: CaptureBundle["frames"][number] | undefined;
   for (let i = index - 1; i >= 0; i--) {
     const candidate = bundle.frames[i];
     if (!candidate) continue;
     if (hasLayoutShiftBetween(bundle, candidate.timestampMs, current.timestampMs)) break;
     if (current.phase !== undefined && candidate.phase !== current.phase && !isStatic) break;
-    if (candidate.dom?.nodes.length) return candidate.dom.nodes;
+    if (candidate.dom?.nodes.length) {
+      backward = candidate;
+      break;
+    }
   }
-  if (!isStatic) return [];
+  let forward: CaptureBundle["frames"][number] | undefined;
   for (let i = index + 1; i < bundle.frames.length; i++) {
     const candidate = bundle.frames[i];
     if (!candidate) continue;
     if (hasLayoutShiftBetween(bundle, current.timestampMs, candidate.timestampMs)) break;
     if (current.phase !== undefined && candidate.phase !== current.phase) break;
-    if (candidate.dom?.nodes.length) return candidate.dom.nodes;
+    if (candidate.dom?.nodes.length) {
+      forward = candidate;
+      break;
+    }
   }
-  return [];
+  if (!backward) return forward?.dom?.nodes ?? [];
+  if (!forward) return backward.dom?.nodes ?? [];
+  const beforeStaticRef =
+    saliency.staticReferenceFrame !== null &&
+    saliency.staticReferenceFrame !== undefined &&
+    backward.id < saliency.staticReferenceFrame;
+  const backwardGap = current.timestampMs - backward.timestampMs;
+  const forwardGap = forward.timestampMs - current.timestampMs;
+  const mountedOnTransition =
+    saliency.motionPeak >= 0.05 &&
+    forwardGap <= 1000 &&
+    (forward.dom?.nodes.length ?? 0) > (backward.dom?.nodes.length ?? 0);
+  if (beforeStaticRef || forwardGap < backwardGap || mountedOnTransition) {
+    return forward.dom?.nodes ?? [];
+  }
+  return backward.dom?.nodes ?? [];
 }
 
 function priorAlignedNodes(bundle: CaptureBundle, index: number, saliency: SaliencyFrame): readonly DomNode[] {
@@ -102,6 +124,15 @@ function priorAlignedNodes(bundle: CaptureBundle, index: number, saliency: Salie
     if (hasLayoutShiftBetween(bundle, candidate.timestampMs, current.timestampMs)) break;
     if (current.phase !== undefined && candidate.phase !== current.phase) break;
     if (candidate.dom?.nodes.length) return candidate.dom.nodes;
+  }
+  if (immediate.phase === "ready" && current.phase === "ready" && saliency.change < 0.08) {
+    for (let i = index; i < bundle.frames.length; i++) {
+      const candidate = bundle.frames[i];
+      if (!candidate) continue;
+      if (hasLayoutShiftBetween(bundle, immediate.timestampMs, candidate.timestampMs)) break;
+      if (candidate.phase !== "ready") break;
+      if (candidate.dom?.nodes.length) return candidate.dom.nodes;
+    }
   }
   return [];
 }
@@ -164,9 +195,11 @@ export function ground(bundle: CaptureBundle, saliency: SaliencyFrame): Candidat
     motionPoint &&
     (motionPoint.x < viewport.width * 0.23 || motionPoint.x > viewport.width * 0.77) &&
     (motionPoint.y < viewport.height * 0.23 || motionPoint.y > viewport.height * 0.77);
-  if (corner && motionPoint && saliency.motionPeak >= 0.22 && saliency.change <= 0.17) {
+  if (nodes.length > 0 && corner && motionPoint && saliency.motionPeak >= 0.22 && saliency.change <= 0.17) {
     const hit = hitTest(
-      nodes.filter((node) => usableRect(clipRect(node.rect, viewport))),
+      nodes.filter(
+        (node) => node.role !== "section" && node.role !== "other" && usableRect(clipRect(node.rect, viewport)),
+      ),
       motionPoint,
     );
     const node = hit?.semanticOwner ? nodes.find((n) => n.selector === hit.semanticOwner) ?? hit : hit;

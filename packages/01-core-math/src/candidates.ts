@@ -126,14 +126,37 @@ export function distinctUnits(
   return accepted;
 }
 
-/** Fill a spare slot with changed content from an uncovered vertical third, preserving the ranked shortlist. */
+/** Fill a spare slot with changed content from an uncovered vertical third or an omitted dominant changed region. */
 export function fillSpatialSlot(
   selected: CandidateFocus[], pool: readonly CandidateFocus[], viewport: Viewport, limit: Count,
 ): CandidateFocus[] {
   if (selected.length >= limit) return selected;
-  const band = (c: CandidateFocus) => Math.min(2, Math.floor(c.point.y / viewport.height * 3));
-  const extra = pool.find((c) => (c.visualChange?.mean ?? 0) >= 0.05 &&
-    c.rect.width * c.rect.height >= viewport.width * viewport.height * 0.002 &&
-    !selected.some((s) => band(s) === band(c) || (s.selector !== null && s.selector === c.selector)));
-  return extra ? [...selected, extra] : selected;
+  const minArea = viewport.width * viewport.height * 0.002;
+  const band = (c: CandidateFocus) => Math.min(2, Math.floor((c.point.y / viewport.height) * 3));
+  const extra = pool.find(
+    (c) =>
+      (c.visualChange?.mean ?? 0) >= 0.05 &&
+      c.rect.width * c.rect.height >= minArea &&
+      !selected.some((s) => band(s) === band(c) || (s.selector !== null && s.selector === c.selector)),
+  );
+  if (extra) return [...selected, extra];
+  const substantiveChange = (c: CandidateFocus) =>
+    (c.visualChange?.mean ?? 0) >= 0.05 &&
+    (c.visualChange?.share ?? 0) >= 0.2 &&
+    (c.visualChange?.changedArea ?? 0) >= 0.25 &&
+    c.rect.width * c.rect.height >= minArea;
+  if (selected.some(substantiveChange)) return selected;
+  const dominant = pool
+    .filter(
+      (c) =>
+        substantiveChange(c) &&
+        !selected.some((s) => s.selector !== null && s.selector === c.selector),
+    )
+    .sort(
+      (a, b) =>
+        (b.visualChange?.share ?? 0) - (a.visualChange?.share ?? 0) ||
+        Number(b.prevRect === undefined) - Number(a.prevRect === undefined) ||
+        b.saliency - a.saliency,
+    )[0];
+  return dominant ? [...selected, dominant] : selected;
 }

@@ -258,9 +258,18 @@ async function observe(
     const lastTime = frames.frames.at(-1)?.timestampMs ?? 0;
     const needsInterval = events.some(event => event.kind === "LAYOUT_SHIFT" && !event.hadRecentInput
       && event.timestampMs > lastTime && event.timestampMs <= cutoff);
-    const missingAlignedDom = frames.frames.length >= 2 && frames.frames.slice(1).every(frame => frame.staleDom);
+    const hasReadyPhase = frames.frames.some(frame => frame.phase === "ready");
+    const lastAlignedTs = frames.frames.filter(frame => !frame.staleDom).at(-1)?.timestampMs ?? -1;
+    const staleAfterShift = Boolean(frames.frames.at(-1)?.staleDom) && events.some(
+      event => event.kind === "LAYOUT_SHIFT" && !event.hadRecentInput && event.timestampMs > lastAlignedTs && event.timestampMs <= cutoff,
+    );
+    const missingAlignedDom = frames.frames.length >= 2 && (
+      frames.frames.slice(1).every(frame => frame.staleDom) ||
+      (hasReadyPhase && frames.frames.filter(frame => frame.phase === "ready").every(frame => frame.staleDom)) ||
+      (!hasReadyPhase && (staleAfterShift || (frames.frames.length >= 4 && frames.frames.slice(-3).every(frame => frame.staleDom))))
+    );
     const missingReady = (endedBy === "READY_WINDOW" || barrier.hadLoader && barrier.readyAtMs !== undefined)
-      && !frames.frames.some(frame => frame.phase === "ready");
+      && !hasReadyPhase;
     if (needsInterval || frames.frames.length < 2 || missingAlignedDom || missingReady) {
       try {
         await frames.seal(cutoff, needsInterval || missingAlignedDom || missingReady, true);
