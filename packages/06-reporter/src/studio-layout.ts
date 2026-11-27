@@ -85,7 +85,7 @@ ${notice ? failureBanner(notice) : ""}
     <section class="deck-card" aria-label="Capture playback controls">
       <div class="scrub-preview" id="scrub-preview" hidden aria-hidden="true">
         <div class="scrub-image"><img class="scrub-preview-canvas" alt=""><span class="scrub-focus-mark" hidden></span></div>
-        <div class="scrub-preview-foot"><span class="scrub-preview-pill"><span id="scrub-event" hidden></span><output></output></span></div>
+        <div class="scrub-preview-foot"><output class="scrub-preview-pill"><span class="scrub-preview-time"><span id="scrub-event" hidden></span><span id="scrub-time"></span></span><span class="scrub-preview-sep" aria-hidden="true">·</span><span class="scrub-preview-bits" id="scrub-bits"></span></output></div>
       </div>
       <div class="scrub-surface" id="scrub-surface">
         <div class="waveform-box">

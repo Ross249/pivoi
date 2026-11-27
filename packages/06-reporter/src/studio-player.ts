@@ -28,7 +28,8 @@ export function mountPlayer(
   const preview = byId("scrub-preview");
   const hoverGuide = byId("hover-guide");
   const previewImage = requireElement(preview.querySelector("img"), "#scrub-preview img");
-  const previewLabel = requireElement(preview.querySelector("output"), "#scrub-preview output");
+  const previewTime = byId("scrub-time");
+  const previewBits = byId("scrub-bits");
   const previewFocus = requireElement(preview.querySelector<HTMLElement>(".scrub-focus-mark"), ".scrub-focus-mark");
   const previewEvent = byId("scrub-event");
   const play = byId<HTMLButtonElement>("play");
@@ -323,7 +324,8 @@ export function mountPlayer(
       preview.dataset.event = eventType.toLowerCase();
       previewEvent.hidden = !eventType;
       previewEvent.textContent = eventType;
-      previewLabel.textContent = timeFormat.format(frame.timestampMs) + " ms · " + frame.entropy.toFixed(2) + " b";
+      previewTime.textContent = timeFormat.format(frame.timestampMs) + " ms";
+      previewBits.textContent = frame.entropy.toFixed(2) + " b";
       previewIndex = closest;
     }
     preview.hidden = false;

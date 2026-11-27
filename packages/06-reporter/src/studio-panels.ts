@@ -30,8 +30,6 @@ const symbols = {
   other: '<path d="M12 2.5L20 7L12 12L4 7Z" fill="currentColor" fill-opacity="0.12" stroke="none"/><path d="M12 2.5L20 7V17L12 21.5L4 17V7Z"/><path d="M12 12L20 7M12 12L4 7M12 12V21.5"/>',
   stopwatch: '<circle cx="12" cy="13.5" r="8" fill="currentColor" fill-opacity="0.08"/><path d="M9.5 2H14.5M12 2V5.5M12 13.5L16 9.5M18 6.5L19.5 5"/>',
   bolt: '<path d="M13.2 2L4.2 13.4H11.6L10.6 22L19.8 10.6H12.4L13.2 2Z" fill="currentColor" fill-opacity="0.12"/>',
-  churn: '<path d="M19.5 10A7.8 7.8 0 0 0 6.2 6.8L4.5 8.5M4.5 4.5V8.5H8.5M4.5 14A7.8 7.8 0 0 0 17.8 17.2L19.5 15.5M19.5 19.5V15.5H15.5"/>',
-  gauge: '<path d="M4.2 18.5A9 9 0 1 1 19.8 18.5"/><path d="M12 5.5V7.5M5.5 13H7.5M16.5 13H18.5"/><path d="M12 15L16.5 9.5"/><circle cx="12" cy="15" r="2" fill="currentColor" fill-opacity="0.18"/>',
   copy: '<rect x="9" y="9" width="11.5" height="12.5" rx="2" fill="currentColor" fill-opacity="0.1"/><path d="M6.5 15H5A2 2 0 0 1 3 13V4.5A2 2 0 0 1 5 2.5H13.5A2 2 0 0 1 15.5 4.5V6"/>',
   check: '<path d="m4 12 5 5L20 6"/>',
   layers: '<path d="M12 2.5L21 7.2L12 11.9L3 7.2Z" fill="currentColor" fill-opacity="0.12"/><path d="M3 12L12 16.7L21 12"/><path d="M3 16.8L12 21.5L21 16.8"/>',
@@ -68,10 +66,6 @@ function metricStrip(report: AuditReport): string {
       "Layout shift through time to interactive, weighted by attention on the affected area.", m.pCLS >= 0.05 ? "is-warn" : ""],
     ["HJ", "bolt", String(m.hijackCount), "Attention hijacks",
       "Count of attention jumps attributed to a disruptive change in the page.", m.hijackCount > 0 ? "is-alert" : ""],
-    ["Churn", "churn", m.churn.toFixed(2) + "×", "Scanpath churn",
-      "Total distance between focus points divided by the direct distance from first to last. A straight path has a ratio of 1."],
-    ["AHI", "gauge", m.AHI.toFixed(2), "Attention hijack index",
-      "Fraction of eligible focus transitions counted as hijacks, on a scale from 0 to 1.", m.AHI > 0.15 ? "is-alert" : ""],
     ["Gaze", "hourglass", ms(m.focalDeadGazeMs), "Focal dead gaze",
       "Longest interval spent focused on an interactive element while it awaited hydration." +
       (m.focalDeadGazeSelector ? ` Target element: ${m.focalDeadGazeSelector}` : ""), m.focalDeadGazeMs > 0 ? "is-warn" : ""],
@@ -372,6 +366,8 @@ export function bindStudioTips(): void {
     anchor = null;
     pinned = false;
     popup.hidden = true;
+    popup.style.left = "";
+    popup.style.top = "";
   }
   function show(button: HTMLElement, pin: boolean) {
     close();
@@ -381,6 +377,8 @@ export function bindStudioTips(): void {
     description.textContent = button.dataset.tipDesc ?? "";
     if (button.classList.contains("abbr-tip")) button.setAttribute("aria-expanded", "true");
     button.setAttribute("aria-describedby", popup.id);
+    popup.style.left = "0px";
+    popup.style.top = "0px";
     popup.hidden = false;
     const bounds = button.getBoundingClientRect();
     const width = popup.offsetWidth, height = popup.offsetHeight, pad = 10;
