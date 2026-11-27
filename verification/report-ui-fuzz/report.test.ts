@@ -10,6 +10,7 @@ import { auditReportFileSchema } from "@pivoi/contracts";
 import { runCli } from "../fixtures-server/verify.ts";
 import { verifyReportControls } from "../fixtures-server/report-controls.ts";
 import { verifyReportSelectors } from "../fixtures-server/report-selectors.ts";
+import { verifyReportTooltips } from "../fixtures-server/report-tooltips.ts";
 import { startFixtures } from "../fixtures-server/server.ts";
 
 test("50 interactions preserve a self-contained, responsive, error-free report", async () => {
@@ -136,6 +137,7 @@ test("50 interactions preserve a self-contained, responsive, error-free report",
     }
     await verifyReportSelectors(page, report);
     await verifyReportControls(page);
+    await verifyReportTooltips(page, report);
   } finally {
     await browser.close();
     if (fixtures) await fixtures.close();

@@ -166,6 +166,7 @@ test("REP-7 the offline device switch changes metrics, viewport and playback dat
       await button.click();
       assert.equal(await button.getAttribute("aria-pressed"), "true");
       assert.equal(await page.locator("#audited-url").getAttribute("href"), expected.url);
+      assert.deepEqual(await page.locator("#studio-kpis .kpi-label").allTextContents(), ["TTFA", "pCLS", "HJ", "Gaze"]);
       assert.equal(await page.locator(".stat dd").first().textContent(), `${expected.metrics.TTFA} ms`);
       assert.equal(await page.locator("#focus").textContent(), expected.frames[0]?.focus?.label ?? "No focus observed");
       assert.equal(await page.locator("#overlay").getAttribute("viewBox"), `0 0 ${expected.viewport.width} ${expected.viewport.height}`);
