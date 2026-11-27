@@ -19,11 +19,13 @@ import {
   createLocalArbiter,
   constrainAttribution,
   defaultArbiterTemperature,
+  formatArbiterPrompt,
   jevModel,
   localChoice,
   localModelId,
   readCassette,
   ruleChoice,
+  sceneKind,
   stateFor,
   writeCassette,
 } from "./src/index.ts";
@@ -736,4 +738,389 @@ test("JEV-10 V2-tuned local arbiter retains focus on active reflow, localized me
     ],
   }));
   assert.equal(strongSettled.index, 0, "Zero-change settled view with a strong headline retains focus.");
+});
+
+test("JEV-11 remote arbiter aligns weak settled-view, near-settled micro-noise, and frame=none container share suppression", async () => {
+  const capturedBodies: Record<string, unknown>[] = [];
+  spyOn(globalThis, "fetch").mockImplementation((async (_url: unknown, init?: RequestInit) => {
+    const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+    capturedBodies.push(body);
+    const questions = body.questions as Record<string, { criteria?: Record<string, string> }>;
+    const criteria = questions.focus?.criteria ?? {};
+    const keys = Object.keys(criteria);
+    const chosen = keys.includes("none") ? "none" : (keys[0] ?? "c0");
+    const probs = Object.fromEntries(keys.map((id) => [id, id === chosen ? 1 : 0]));
+    return new Response(
+      JSON.stringify({
+        model: jevModel,
+        answers: {
+          focus: { type: "choice", choice: chosen, probabilities: probs },
+          hijack: { type: "noul", noul: 0.05 },
+        },
+        usage: { input_tokens: 400, output_tokens: 40 },
+      }),
+      { status: 200 },
+    );
+  }) as unknown as typeof fetch);
+
+  const viewport = viewportSchema.parse({ width: 1440, height: 900 });
+  const arbiter = createArbiter({ directory: committed, apiKey: "test-key", timeoutMs: timestampMs(500) });
+
+  const weakSettledInput: ArbiterInput = {
+    viewport,
+    transition: "steady",
+    mode: "live",
+    observation: { beforeBlank: false, change: 0 as never, peak: 0 as never },
+    candidates: candidateFocusSchema.array().parse([
+      {
+        frameId: 4, selector: "#home", label: "Navigate to home", role: "link",
+        rect: { x: 71, y: 20, width: 104, height: 32 }, prevRect: { x: 71, y: 20, width: 104, height: 32 },
+        point: { x: 123, y: 36 }, saliency: 0.68, motion: 0,
+        visualChange: { mean: 0, peak: 0, share: 0, changedArea: 0 }, interactive: true, pendingHydration: false,
+      },
+      {
+        frameId: 4, selector: "#hero", label: "The product development system", role: "heading",
+        rect: { x: 78, y: 272, width: 1282, height: 128 }, prevRect: { x: 78, y: 272, width: 1282, height: 128 },
+        point: { x: 719, y: 336 }, saliency: 0.45, motion: 0,
+        visualChange: { mean: 0, peak: 0, share: 0, changedArea: 0 }, interactive: false, pendingHydration: false,
+      },
+    ]),
+  };
+  const weakSettledState = stateFor(weakSettledInput);
+  assert.equal(sceneKind(weakSettledState), "settled-view");
+  const weakSettledRes = await arbiter.choose(weakSettledInput, signal);
+  assert.equal(weakSettledRes.ok, true);
+  const weakQuestions = capturedBodies[0]?.questions as Record<string, { criteria?: Record<string, string>; instructions?: string }>;
+  assert.equal("none" in (weakQuestions.focus?.criteria ?? {}), true, "Weak settled-view must keep none option.");
+  assert.match(weakQuestions.focus?.instructions ?? "", /none/iu);
+  assert.match(weakQuestions.focus?.instructions ?? "", /low-saliency/iu);
+
+  const nearSettledZeroFrameInput: ArbiterInput = {
+    viewport,
+    transition: "steady",
+    mode: "live",
+    observation: { beforeBlank: false, change: 0 as never, peak: 0.08 as never },
+    candidates: candidateFocusSchema.array().parse([
+      {
+        frameId: 10, selector: "#hero", label: "Primary headline", role: "heading",
+        rect: { x: 78, y: 272, width: 1282, height: 128 }, prevRect: { x: 78, y: 272, width: 1282, height: 128 },
+        point: { x: 719, y: 336 }, saliency: 0.98, motion: 0,
+        visualChange: { mean: 0, peak: 0, share: 0, changedArea: 0 }, interactive: false, pendingHydration: false,
+      },
+      {
+        frameId: 10, selector: "#launch", label: "Faster app launch", role: "heading",
+        rect: { x: 373, y: 643, width: 630, height: 27 }, prevRect: { x: 373, y: 643, width: 630, height: 27 },
+        point: { x: 688, y: 656 }, saliency: 0.35, motion: 0,
+        visualChange: { mean: 0.02, peak: 0.1, share: 0.02, changedArea: 0.02 }, interactive: false, pendingHydration: false,
+      },
+      {
+        frameId: 10, selector: "#linear-btn", label: "Linear", role: "button",
+        rect: { x: 76, y: 543, width: 97, height: 28 }, prevRect: { x: 76, y: 543, width: 97, height: 28 },
+        point: { x: 125, y: 557 }, saliency: 0.25, motion: 0,
+        visualChange: { mean: 0.01, peak: 0.02, share: 0.02, changedArea: 0.25 }, interactive: true, pendingHydration: false,
+      },
+    ]),
+  };
+  assert.equal(sceneKind(stateFor(nearSettledZeroFrameInput)), "settled-view");
+  await arbiter.choose(nearSettledZeroFrameInput, signal);
+  const nearSettledZeroQuestions = capturedBodies[1]?.questions as Record<string, { criteria?: Record<string, string> }>;
+  assert.equal("none" in (nearSettledZeroQuestions.focus?.criteria ?? {}), false, "Strong near-settled frame must omit none.");
+
+  const nearSettledTinyFrameInput: ArbiterInput = {
+    viewport,
+    transition: "steady",
+    mode: "live",
+    observation: { beforeBlank: false, change: 0.01 as never, peak: 0.03 as never },
+    candidates: candidateFocusSchema.array().parse([
+      {
+        frameId: 11, selector: "#hero", label: "Primary headline", role: "heading",
+        rect: { x: 78, y: 272, width: 1282, height: 128 }, prevRect: { x: 78, y: 272, width: 1282, height: 128 },
+        point: { x: 719, y: 336 }, saliency: 0.98, motion: 0,
+        visualChange: { mean: 0, peak: 0, share: 0, changedArea: 0 }, interactive: false, pendingHydration: false,
+      },
+      {
+        frameId: 11, selector: "#linear-btn", label: "Linear", role: "button",
+        rect: { x: 76, y: 543, width: 97, height: 28 }, prevRect: { x: 76, y: 543, width: 97, height: 28 },
+        point: { x: 125, y: 557 }, saliency: 0.25, motion: 0,
+        visualChange: { mean: 0.01, peak: 0.02, share: 0.02, changedArea: 0.25 }, interactive: true, pendingHydration: false,
+      },
+    ]),
+  };
+  const nearSettledTinyState = stateFor(nearSettledTinyFrameInput);
+  assert.equal(sceneKind(nearSettledTinyState), "settled-view");
+  await arbiter.choose(nearSettledTinyFrameInput, signal);
+  const nearSettledTinyQuestions = capturedBodies[2]?.questions as Record<string, { criteria?: Record<string, string> }>;
+  assert.equal("none" in (nearSettledTinyQuestions.focus?.criteria ?? {}), false, "Strong fixed frame with weak micro-noise must omit none.");
+  const nearSettledTinyPrompt = formatArbiterPrompt(nearSettledTinyState);
+  assert.match(nearSettledTinyPrompt, /c1: weak center button interactive static fixed \| Linear/u);
+  assert.doesNotMatch(nearSettledTinyPrompt, /area=high/u);
+
+  const nonStrongMicroJitterInput: ArbiterInput = {
+    viewport,
+    transition: "steady",
+    mode: "live",
+    observation: { beforeBlank: false, change: 0.001 as never, peak: 0.035 as never },
+    candidates: candidateFocusSchema.array().parse([
+      {
+        frameId: 4, selector: "#home", label: "Navigate to home", role: "link",
+        rect: { x: 71, y: 20, width: 104, height: 32 },
+        point: { x: 123, y: 36 }, saliency: 0.68, motion: 0,
+        visualChange: { mean: 0, peak: 0, share: 0, changedArea: 0 }, interactive: true, pendingHydration: false,
+      },
+      {
+        frameId: 4, selector: "#now", label: "Now", role: "link",
+        rect: { x: 1059, y: 20, width: 52, height: 32 },
+        point: { x: 1085, y: 36 }, saliency: 0.5, motion: 0,
+        visualChange: { mean: 0.023, peak: 0.035, share: 0.06, changedArea: 0.6 }, interactive: true, pendingHydration: false,
+      },
+    ]),
+  };
+  const microJitterState = stateFor(nonStrongMicroJitterInput);
+  assert.equal(sceneKind(microJitterState), "settled-view");
+  await arbiter.choose(nonStrongMicroJitterInput, signal);
+  const microJitterQuestions = capturedBodies[3]?.questions as Record<string, { criteria?: Record<string, string> }>;
+  assert.equal("none" in (microJitterQuestions.focus?.criteria ?? {}), true, "Non-strong micro-jitter settled frame must keep none.");
+  const microJitterPrompt = formatArbiterPrompt(microJitterState);
+  assert.match(microJitterPrompt, /c1: moderate center link interactive static new \| Now/u);
+  assert.doesNotMatch(microJitterPrompt, /area=high/u);
+
+  const giantBackdropInput: ArbiterInput = {
+    viewport,
+    transition: "steady",
+    mode: "live",
+    observation: { beforeBlank: false, change: 0.003 as never, peak: 0.135 as never },
+    candidates: candidateFocusSchema.array().parse([
+      {
+        frameId: 9, selector: "#hero", label: "The product development system", role: "heading",
+        rect: { x: 78, y: 272, width: 1282, height: 128 }, prevRect: { x: 78, y: 272, width: 1282, height: 128 },
+        point: { x: 719, y: 336 }, saliency: 0.98, motion: 0,
+        visualChange: { mean: 0, peak: 0, share: 0, changedArea: 0 }, interactive: false, pendingHydration: false,
+      },
+      {
+        frameId: 9, selector: "#karri", label: "Avatar of Karri", role: "image",
+        rect: { x: 1083, y: 805, width: 14, height: 14 },
+        point: { x: 1090, y: 812 }, saliency: 0.31, motion: 0,
+        visualChange: { mean: 0.12, peak: 0.12, share: 0.01, changedArea: 1 }, interactive: false, pendingHydration: false,
+      },
+      {
+        frameId: 9, selector: "#backdrop", label: "f=auto,fit=scale down", role: "image",
+        rect: { x: 0, y: 491, width: 1440, height: 409 },
+        point: { x: 720, y: 696 }, saliency: 0.29, motion: 0.13,
+        visualChange: { mean: 0.007, peak: 0.135, share: 1, changedArea: 0.10 }, interactive: false, pendingHydration: false,
+      },
+    ]),
+  };
+  const giantBackdropState = stateFor(giantBackdropInput);
+  assert.equal(sceneKind(giantBackdropState), "active");
+  const giantBackdropPrompt = formatArbiterPrompt(giantBackdropState);
+  assert.match(giantBackdropPrompt, /c2: weak center image change=tiny\/low share=tiny area=low new \| f=auto,fit=scale down/u);
+
+  const edgeMagnetInput: ArbiterInput = {
+    viewport,
+    transition: "steady",
+    mode: "live",
+    observation: { beforeBlank: false, change: 0.004 as never, peak: 0.12 as never },
+    candidates: candidateFocusSchema.array().parse([
+      {
+        frameId: 9, selector: "#hero", label: "Stay in focus", role: "heading",
+        rect: { x: 100, y: 200, width: 500, height: 80 }, prevRect: { x: 100, y: 200, width: 500, height: 80 },
+        point: { x: 350, y: 240 }, saliency: 0.9, motion: 0,
+        visualChange: { mean: 0, peak: 0, share: 0, changedArea: 0 }, interactive: false, pendingHydration: false,
+      },
+      {
+        frameId: 9, selector: "#chat", label: "Chat now", role: "button",
+        rect: { x: 1300, y: 820, width: 100, height: 40 }, prevRect: { x: 1300, y: 820, width: 100, height: 40 },
+        point: { x: 1350, y: 840 }, saliency: 0.6, motion: 0.35,
+        visualChange: { mean: 0.02, peak: 0.12, share: 0.85, changedArea: 0.15 }, interactive: true, pendingHydration: false,
+      },
+    ]),
+  };
+  const edgeMagnetState = stateFor(edgeMagnetInput);
+  assert.equal(sceneKind(edgeMagnetState), "active");
+  const edgeMagnetPrompt = formatArbiterPrompt(edgeMagnetState);
+  assert.match(edgeMagnetPrompt, /c1: moderate edge button motion interactive change=tiny\/low share=high area=low fixed \| Chat now/u);
+});
+
+test("JEV-12 synthetic visual fallback, quiet anchored steady media, shimmer anchor, and weak fixed area noise", async () => {
+  const capturedBodies: Record<string, unknown>[] = [];
+  spyOn(globalThis, "fetch").mockImplementation((async (_url: unknown, init?: RequestInit) => {
+    const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+    capturedBodies.push(body);
+    const questions = body.questions as Record<string, { criteria?: Record<string, string> }>;
+    const criteria = questions.focus?.criteria ?? {};
+    const keys = Object.keys(criteria);
+    const chosen = keys.includes("none") ? "none" : (keys[0] ?? "c0");
+    const probs = Object.fromEntries(keys.map((id) => [id, id === chosen ? 1 : 0]));
+    return new Response(
+      JSON.stringify({
+        model: jevModel,
+        answers: {
+          focus: { type: "choice", choice: chosen, probabilities: probs },
+          hijack: { type: "noul", noul: 0.05 },
+        },
+        usage: { input_tokens: 400, output_tokens: 40 },
+      }),
+      { status: 200 },
+    );
+  }) as unknown as typeof fetch);
+
+  const viewport = viewportSchema.parse({ width: 1440, height: 900 });
+  const mobileViewport = viewportSchema.parse({ width: 412, height: 839 });
+  const arbiter = createArbiter({ directory: committed, apiKey: "test-key", timeoutMs: timestampMs(500) });
+
+  const syntheticVisualState = stateFor({
+    viewport: mobileViewport,
+    transition: "steady",
+    mode: "live",
+    observation: { beforeBlank: false, change: 0.003 as never, peak: 0.24 as never },
+    candidates: candidateFocusSchema.array().parse([
+      {
+        frameId: 6, selector: null, label: "Visual focus", role: "other",
+        rect: { x: 162, y: 308, width: 30, height: 30 },
+        point: { x: 177, y: 323 }, saliency: 0.28, motion: 0,
+        interactive: false, pendingHydration: false,
+      },
+    ]),
+  });
+  assert.equal(sceneKind(syntheticVisualState), "active", "Single synthetic Visual focus fallback must not be classified as settled-view.");
+
+  const shimmerAnchorInput: ArbiterInput = {
+    viewport: mobileViewport,
+    transition: "steady",
+    mode: "live",
+    observation: { beforeBlank: false, change: 0.0086 as never, peak: 0.067 as never },
+    candidates: candidateFocusSchema.array().parse([
+      {
+        frameId: 9, selector: "#hero", label: "Primary headline", role: "heading",
+        rect: { x: 24, y: 180, width: 360, height: 200 }, prevRect: { x: 24, y: 180, width: 360, height: 200 },
+        point: { x: 203, y: 280 }, saliency: 0.93, motion: 0,
+        visualChange: { mean: 0, peak: 0.06, share: 0.05, changedArea: 0.07 }, interactive: false, pendingHydration: false,
+      },
+      {
+        frameId: 9, selector: "#launch", label: "Faster app launch", role: "heading",
+        rect: { x: 60, y: 560, width: 280, height: 30 }, prevRect: { x: 60, y: 560, width: 280, height: 30 },
+        point: { x: 200, y: 575 }, saliency: 0.35, motion: 0,
+        visualChange: { mean: 0.02, peak: 0.03, share: 0.02, changedArea: 0.86 }, interactive: false, pendingHydration: false,
+      },
+      {
+        frameId: 9, selector: "#linear-btn", label: "Linear", role: "button",
+        rect: { x: 60, y: 620, width: 120, height: 30 }, prevRect: { x: 60, y: 620, width: 120, height: 30 },
+        point: { x: 120, y: 635 }, saliency: 0.26, motion: 0,
+        visualChange: { mean: 0.02, peak: 0.03, share: 0.02, changedArea: 0.86 }, interactive: true, pendingHydration: false,
+      },
+    ]),
+  };
+  const shimmerAnchorState = stateFor(shimmerAnchorInput);
+  assert.equal(sceneKind(shimmerAnchorState), "settled-view");
+  await arbiter.choose(shimmerAnchorInput, signal);
+  const shimmerQuestions = capturedBodies[0]?.questions as Record<string, { criteria?: Record<string, string> }>;
+  assert.equal("none" in (shimmerQuestions.focus?.criteria ?? {}), false, "Strong shimmer anchor with weak micro-noise must omit none.");
+  const shimmerPrompt = formatArbiterPrompt(shimmerAnchorState);
+  assert.match(shimmerPrompt, /c1: weak center heading static fixed \| Faster app launch/u);
+  assert.match(shimmerPrompt, /c2: weak center button interactive static fixed \| Linear/u);
+
+  const quietMediaInput: ArbiterInput = {
+    viewport,
+    transition: "steady",
+    mode: "live",
+    observation: { beforeBlank: false, change: 0.003 as never, peak: 0.18 as never },
+    candidates: candidateFocusSchema.array().parse([
+      {
+        frameId: 12, selector: "#video", label: "Video player", role: "image",
+        rect: { x: 180, y: 200, width: 1080, height: 400 }, prevRect: { x: 180, y: 200, width: 1080, height: 400 },
+        point: { x: 720, y: 398 }, saliency: 0.61, motion: 0,
+        visualChange: { mean: 0, peak: 0.03, share: 0.1, changedArea: 0.04 }, interactive: false, pendingHydration: false,
+      },
+      {
+        frameId: 12, selector: "#logo1", label: "mercado libre logo", role: "image",
+        rect: { x: 350, y: 860, width: 140, height: 40 }, prevRect: { x: 350, y: 860, width: 140, height: 40 },
+        point: { x: 420, y: 880 }, saliency: 0.38, motion: 0,
+        visualChange: { mean: 0.08, peak: 0.14, share: 0.1, changedArea: 0.86 }, interactive: false, pendingHydration: false,
+      },
+      {
+        frameId: 12, selector: "#logo2", label: "microsoft logo", role: "image",
+        rect: { x: 520, y: 860, width: 140, height: 40 }, prevRect: { x: 520, y: 860, width: 140, height: 40 },
+        point: { x: 590, y: 880 }, saliency: 0.35, motion: 0,
+        visualChange: { mean: 0.08, peak: 0.14, share: 0.1, changedArea: 0.86 }, interactive: false, pendingHydration: false,
+      },
+    ]),
+  };
+  assert.equal(sceneKind(stateFor(quietMediaInput)), "settled-view");
+  await arbiter.choose(quietMediaInput, signal);
+  const quietMediaQuestions = capturedBodies[1]?.questions as Record<string, { criteria?: Record<string, string>; instructions?: string }>;
+  assert.equal("none" in (quietMediaQuestions.focus?.criteria ?? {}), false, "Quiet anchored steady hero media must omit none.");
+  assert.match(quietMediaQuestions.focus?.instructions ?? "", /settled steady view: pick the clearest focal candidate/u);
+
+  const edgeNavInput: ArbiterInput = {
+    viewport,
+    transition: "steady",
+    mode: "live",
+    observation: { beforeBlank: false, change: 0 as never, peak: 0 as never },
+    candidates: candidateFocusSchema.array().parse([
+      {
+        frameId: 2, selector: "#home", label: "Navigate to home", role: "link",
+        rect: { x: 71, y: 20, width: 104, height: 32 }, prevRect: { x: 71, y: 20, width: 104, height: 32 },
+        point: { x: 123, y: 36 }, saliency: 0.68, motion: 0,
+        visualChange: { mean: 0, peak: 0, share: 0, changedArea: 0 }, interactive: true, pendingHydration: false,
+      },
+      {
+        frameId: 2, selector: "#contact", label: "Contact", role: "link",
+        rect: { x: 1111, y: 20, width: 72, height: 32 }, prevRect: { x: 1111, y: 20, width: 72, height: 32 },
+        point: { x: 1147, y: 36 }, saliency: 0.45, motion: 0,
+        visualChange: { mean: 0, peak: 0, share: 0, changedArea: 0 }, interactive: true, pendingHydration: false,
+      },
+    ]),
+  };
+  await arbiter.choose(edgeNavInput, signal);
+  const edgeNavQuestions = capturedBodies[2]?.questions as Record<string, { criteria?: Record<string, string> }>;
+  assert.equal("none" in (edgeNavQuestions.focus?.criteria ?? {}), true, "Edge nav link must remain weak settled-view with none.");
+
+  const newWeakHeadingInput: ArbiterInput = {
+    viewport,
+    transition: "steady",
+    mode: "live",
+    observation: { beforeBlank: false, change: 0 as never, peak: 0 as never },
+    candidates: candidateFocusSchema.array().parse([
+      {
+        frameId: 3, selector: "#title", label: "Framer", role: "heading",
+        rect: { x: 300, y: 200, width: 800, height: 100 },
+        point: { x: 700, y: 250 }, saliency: 0.65, motion: 0,
+        visualChange: { mean: 0, peak: 0, share: 0, changedArea: 0 }, interactive: false, pendingHydration: false,
+      },
+      {
+        frameId: 3, selector: "#sub", label: "Sign up", role: "link",
+        rect: { x: 600, y: 360, width: 160, height: 40 },
+        point: { x: 680, y: 380 }, saliency: 0.42, motion: 0,
+        visualChange: { mean: 0, peak: 0, share: 0, changedArea: 0 }, interactive: true, pendingHydration: false,
+      },
+    ]),
+  };
+  await arbiter.choose(newWeakHeadingInput, signal);
+  const newWeakQuestions = capturedBodies[3]?.questions as Record<string, { criteria?: Record<string, string> }>;
+  assert.equal("none" in (newWeakQuestions.focus?.criteria ?? {}), true, "Unanchored new moderate heading must still keep none.");
+
+  const weakAreaNoiseState = stateFor({
+    viewport: mobileViewport,
+    transition: "steady",
+    mode: "live",
+    observation: { beforeBlank: false, change: 0.009 as never, peak: 0.2 as never },
+    candidates: candidateFocusSchema.array().parse([
+      {
+        frameId: 8, selector: "#hero", label: "The product development system", role: "heading",
+        rect: { x: 24, y: 180, width: 360, height: 200 }, prevRect: { x: 24, y: 180, width: 360, height: 200 },
+        point: { x: 203, y: 280 }, saliency: 0.97, motion: 0,
+        visualChange: { mean: 0.02, peak: 0.2, share: 0.44, changedArea: 0.39 }, interactive: false, pendingHydration: false,
+      },
+      {
+        frameId: 8, selector: "#loops", label: "New Loops →", role: "link",
+        rect: { x: 24, y: 450, width: 92, height: 26 }, prevRect: { x: 24, y: 450, width: 92, height: 26 },
+        point: { x: 70, y: 463 }, saliency: 0.22, motion: 0,
+        visualChange: { mean: 0.04, peak: 0.1, share: 0.03, changedArea: 0.71 }, interactive: true, pendingHydration: false,
+      },
+    ]),
+  });
+  assert.equal(sceneKind(weakAreaNoiseState), "active");
+  const weakAreaPrompt = formatArbiterPrompt(weakAreaNoiseState);
+  assert.match(weakAreaPrompt, /c0: strong center heading change=tiny\/med share=med area=med fixed \| The product development system/u);
+  assert.match(weakAreaPrompt, /c1: weak center link interactive change=tiny\/low share=tiny area=tiny fixed \| New Loops →/u);
 });
