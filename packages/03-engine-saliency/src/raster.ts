@@ -48,17 +48,28 @@ export async function decodeRaster(frame: CapturedFrame, viewport: Viewport): Pr
 }
 
 export function createFrameComparator(): FrameDelta {
-  let cached: { png: string; columns: number; rows: number; data: Buffer } | undefined;
+  const sharpPromise = import("sharp");
+  const cache = new Map<string, { columns: number; rows: number; data: Buffer }>();
   async function sample(png: string, columns: number, rows: number): Promise<Buffer> {
-    if (cached && cached.png === png && cached.columns === columns && cached.rows === rows) return cached.data;
-    const { default: sharp } = await import("sharp");
+    const key = `${columns}x${rows}:${png}`;
+    const hit = cache.get(key);
+    if (hit) {
+      cache.delete(key);
+      cache.set(key, hit);
+      return hit.data;
+    }
+    const { default: sharp } = await sharpPromise;
     const data = await sharp(Buffer.from(png, "base64"), { limitInputPixels: 13_000_000 })
       .resize(columns * 2, rows * 2, { fit: "fill", kernel: "linear" })
       .toColourspace("srgb")
       .removeAlpha()
       .raw()
       .toBuffer();
-    cached = { png, columns, rows, data };
+    cache.set(key, { columns, rows, data });
+    if (cache.size > 4) {
+      const oldest = cache.keys().next().value;
+      if (oldest !== undefined) cache.delete(oldest);
+    }
     return data;
   }
   return async (previousPng, currentPng, viewport) => {
@@ -67,8 +78,10 @@ export function createFrameComparator(): FrameDelta {
     const rows = Math.max(12, Math.min(48, Math.round((viewport.height / viewport.width) * columns)));
     const width = columns * 2;
     const height = rows * 2;
-    const previous = await sample(previousPng, columns, rows);
-    const current = await sample(currentPng, columns, rows);
+    const [previous, current] = await Promise.all([
+      sample(previousPng, columns, rows),
+      sample(currentPng, columns, rows),
+    ]);
     const cells = new Float64Array(columns * rows);
     let total = 0;
     for (let y = 0; y < height; y++) {

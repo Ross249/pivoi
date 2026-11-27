@@ -220,7 +220,13 @@ export function decodeDom(snapshot: Snapshot, frame: string, viewport: Viewport,
       imagePath.length >= 16 && /^[a-z0-9]+$/iu.test(imagePath) && /[a-z]/u.test(imagePath)
         && /[A-Z]/u.test(imagePath) && /\d/u.test(imagePath)
         && (imagePath.match(/[a-z][A-Z]|[A-Z]\d|\d[A-Za-z]/gu)?.length ?? 0) >= 4;
-    const imageName = imagePath && !opaqueHash ? imagePath : "";
+    const opaqueTransform = /(?:^|,)\s*[a-z0-9_]+\s*=/iu.test(imagePath);
+    const imageName = imagePath && !opaqueHash && !opaqueTransform ? imagePath : "";
+    const rawId = attr.get("id")?.trim() ?? "";
+    const readableId =
+      rawId && !/^(?:base-ui-|radix-|headlessui-|react-aria-|mui-|:r[\da-z]+:|_r_[\da-z]+_)/iu.test(rawId)
+        ? rawId
+        : "";
     const fullLabel =
       [
         namedBy,
@@ -239,7 +245,7 @@ export function decodeDom(snapshot: Snapshot, frame: string, viewport: Viewport,
         opaque
           ? "Embedded frame"
           : ["image", "skeleton", "button"].includes(role)
-            ? attr.get("id") || (["svg", "video", "canvas"].includes(tag) ? tag + " region" : role)
+            ? readableId || (["svg", "video", "canvas"].includes(tag) ? tag + " region" : role)
             : "",
       ]
         .map(clean)

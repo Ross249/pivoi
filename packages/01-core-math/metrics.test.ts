@@ -275,3 +275,286 @@ test("MATH-10 grounding preserves aligned DOM across stationary stale-DOM frames
   const shiftedFallback = coreMath.ground(bundle, afterShift);
   assert.equal(shiftedFallback[0]?.label, "Visual focus", "Stale frame after a layout shift must never reuse pre-shift DOM geometry.");
 });
+
+test("MATH-11 ready-phase forward DOM reuse preserves fixed prevRect cleanly and corner motion ignores sections and stale frames", async () => {
+  const { coreMath } = await import("./src/index.ts");
+  const { captureBundleSchema, saliencyFrameSchema } = await import("@pivoi/contracts");
+  const navNode = {
+    selector: "#nav",
+    label: "Sign up",
+    role: "link" as const,
+    rect: { x: 480, y: 12, width: 120, height: 32 },
+    depth: 3,
+    interactive: true,
+    pendingHydration: false,
+    fontSize: 14,
+    color: "rgb(0, 0, 0)",
+    background: "transparent",
+  };
+  const heroNode = {
+    selector: "#hero",
+    label: "Main headline",
+    role: "heading" as const,
+    rect: { x: 80, y: 120, width: 420, height: 80 },
+    depth: 3,
+    interactive: false,
+    pendingHydration: false,
+    fontSize: 48,
+    color: "rgb(0, 0, 0)",
+    background: "transparent",
+  };
+  const navSection = {
+    selector: "#main-nav",
+    label: "Main",
+    role: "section" as const,
+    rect: { x: 0, y: 0, width: 640, height: 72 },
+    depth: 2,
+    interactive: false,
+    pendingHydration: false,
+    fontSize: 16,
+    color: "rgb(0, 0, 0)",
+    background: "transparent",
+  };
+  const baseMap = { columns: 4, rows: 4, values: Array.from({ length: 16 }, (_, i) => (i === 5 ? 0.55 : 0.03)) };
+  const makeBundle = (events: unknown[]) => captureBundleSchema.parse({
+    url: "https://example.org/",
+    viewport,
+    frames: [
+      { id: 1, png: "AA==", timestampMs: 100, phase: "loading", staleDom: false, dom: { id: 1, timestampMs: 100, skewMs: 10, nodes: [navNode] } },
+      { id: 2, png: "AA==", timestampMs: 300, phase: "ready", staleDom: true, dom: null },
+      { id: 3, png: "AA==", timestampMs: 500, phase: "ready", staleDom: true, dom: null },
+      { id: 4, png: "AA==", timestampMs: 700, phase: "ready", staleDom: false, dom: { id: 4, timestampMs: 700, skewMs: 12, nodes: [heroNode] } },
+    ],
+    events,
+    ttiMs: 700,
+    durationMs: 700,
+    endedBy: "QUIET",
+    readyAtMs: 250,
+    degradations: [],
+  });
+  const readySense = (id: number) => saliencyFrameSchema.parse({
+    frameId: id, map: baseMap, staticPeak: 0.4, staticReferenceFrame: null, motionPeak: 0.15, change: 0.025,
+    motionPoint: null, entropy: 1, anomalies: [],
+  });
+
+  const cleanBundle = makeBundle([]);
+  const recovered2 = coreMath.ground(cleanBundle, readySense(2));
+  assert.equal(recovered2[0]?.selector, "#hero", "First ready stale frame must recover hero DOM forward.");
+  assert.equal(recovered2[0]?.prevRect, undefined, "First ready frame remains new relative to loading DOM.");
+
+  const recovered3 = coreMath.ground(cleanBundle, readySense(3));
+  assert.equal(recovered3[0]?.selector, "#hero", "Ready stale frame must reuse ready DOM forward even when change >= 0.012.");
+  assert.deepEqual(recovered3[0]?.prevRect, heroNode.rect, "Ready stale frame after ready stale frame must mark recovered hero as fixed.");
+
+  const recovered4 = coreMath.ground(cleanBundle, readySense(4));
+  assert.deepEqual(recovered4[0]?.prevRect, heroNode.rect, "Aligned ready frame after stale ready frame must keep prevRect.");
+
+  const shiftedBundle = makeBundle([
+    {
+      kind: "LAYOUT_SHIFT",
+      timestampMs: 600,
+      score: 0.15,
+      hadRecentInput: false,
+      sources: [{ selector: "#hero", previous: heroNode.rect, current: { ...heroNode.rect, y: 240 } }],
+    },
+  ]);
+  const shifted3 = coreMath.ground(shiftedBundle, readySense(3));
+  assert.equal(shifted3[0]?.label, "Visual focus", "Stale ready frame must never reuse post-shift DOM.");
+
+  const sectionOnlyBundle = captureBundleSchema.parse({
+    url: "https://example.org/",
+    viewport,
+    frames: [
+      { id: 1, png: "AA==", timestampMs: 100, staleDom: false, dom: { id: 1, timestampMs: 100, skewMs: 5, nodes: [navSection, heroNode] } },
+    ],
+    events: [],
+    ttiMs: 100,
+    durationMs: 100,
+    endedBy: "QUIET",
+    degradations: [],
+  });
+  const cornerSense = saliencyFrameSchema.parse({
+    frameId: 1, map: baseMap, staticPeak: 0.3, motionPeak: 0.35, change: 0.005,
+    motionPoint: { x: 600, y: 20 }, entropy: 1, anomalies: [],
+  });
+  const cornerCands = coreMath.ground(sectionOnlyBundle, cornerSense);
+  assert.equal(cornerCands.some((c) => c.role === "section" || c.label === "Main"), false, "Corner motion must exclude section landmarks.");
+
+  const staleCornerBundle = captureBundleSchema.parse({
+    url: "https://example.org/",
+    viewport,
+    frames: [
+      { id: 1, png: "AA==", timestampMs: 100, staleDom: true, dom: null },
+    ],
+    events: [],
+    ttiMs: 100,
+    durationMs: 100,
+    endedBy: "QUIET",
+    degradations: [],
+  });
+  const staleCornerCands = coreMath.ground(staleCornerBundle, cornerSense);
+  assert.equal(staleCornerCands.length, 1);
+  assert.equal(staleCornerCands[0]?.label, "Visual focus", "Stale frame without DOM must preserve Visual focus rather than fabricating Peripheral motion.");
+});
+
+test("MATH-12 fillSpatialSlot rescues omitted dominant changed popup while preserving uncovered-band priority and substantive guards", async () => {
+  const { fillSpatialSlot } = await import("./src/candidates.ts");
+  const { candidateFocusSchema, count } = await import("@pivoi/contracts");
+  const desktopVp = viewportSchema.parse({ width: 1440, height: 900 });
+  const make = (
+    selector: string,
+    role: "heading" | "image" | "text",
+    rect: { x: number; y: number; width: number; height: number },
+    saliency: number,
+    visualChange?: { mean: number; peak: number; share: number; changedArea: number },
+    isNew = false,
+  ) =>
+    candidateFocusSchema.parse({
+      frameId: 10,
+      selector,
+      label: selector,
+      role,
+      rect,
+      ...(isNew ? {} : { prevRect: rect }),
+      point: { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 },
+      saliency,
+      motion: 0,
+      ...(visualChange ? { visualChange } : {}),
+      interactive: false,
+      pendingHydration: false,
+    });
+
+  const selected = [
+    make("#hero", "heading", { x: 78, y: 272, width: 1282, height: 128 }, 0.98, { mean: 0, peak: 0, share: 0, changedArea: 0 }),
+    make("#faster", "heading", { x: 373, y: 643, width: 630, height: 27 }, 0.34, { mean: 0, peak: 0, share: 0, changedArea: 0 }),
+    make("#activity", "heading", { x: 373, y: 744, width: 630, height: 28 }, 0.33, { mean: 0, peak: 0, share: 0, changedArea: 0 }),
+    make("#backdrop", "image", { x: 0, y: 491, width: 1440, height: 409 }, 0.29, { mean: 0.007, peak: 0.133, share: 1, changedArea: 0.096 }),
+    make("#karri-1", "image", { x: 1083, y: 805, width: 14, height: 14 }, 0.275, { mean: 0.11, peak: 0.11, share: 0.006, changedArea: 1 }),
+    make("#karri-2", "image", { x: 375, y: 884, width: 14, height: 14 }, 0.273, { mean: 0.11, peak: 0.11, share: 0.006, changedArea: 1 }),
+    make("#priority", "image", { x: 1082, y: 774, width: 16, height: 16 }, 0.268, { mean: 0.11, peak: 0.11, share: 0.006, changedArea: 1 }),
+  ];
+  const giantNoise = make("#giant-noise", "image", { x: 0, y: 500, width: 1200, height: 400 }, 0.26, { mean: 0.02, peak: 0.1, share: 0.8, changedArea: 0.08 }, true);
+  const tinyIcon = make("#tiny-icon", "image", { x: 1100, y: 820, width: 16, height: 16 }, 0.255, { mean: 0.15, peak: 0.2, share: 0.3, changedArea: 1 }, true);
+  const popupText = make("#popup-text", "text", { x: 1006, y: 769, width: 342, height: 60 }, 0.244, { mean: 0.09, peak: 0.13, share: 0.47, changedArea: 0.99 }, true);
+
+  const rescued = fillSpatialSlot(selected, [...selected, giantNoise, tinyIcon, popupText], desktopVp, count(8));
+  assert.equal(rescued.length, 8, "Should fill slot 8 with omitted dominant changed popup.");
+  assert.equal(rescued[7]?.selector, "#popup-text");
+
+  const substantiveBottom = make("#substantive", "text", { x: 600, y: 680, width: 300, height: 50 }, 0.27, { mean: 0.08, peak: 0.12, share: 0.35, changedArea: 0.5 }, true);
+  const selectedWithSubstantive = [...selected.slice(0, 6), substantiveBottom];
+  const guarded = fillSpatialSlot(selectedWithSubstantive, [...selectedWithSubstantive, popupText], desktopVp, count(8));
+  assert.equal(guarded.length, 7, "Should not add same-band candidate when selected already has substantive changed unit.");
+
+  const topChanged = make("#top-changed", "text", { x: 100, y: 30, width: 200, height: 36 }, 0.22, { mean: 0.06, peak: 0.1, share: 0.15, changedArea: 0.5 }, true);
+  const uncovered = fillSpatialSlot(selected, [...selected, giantNoise, tinyIcon, topChanged, popupText], desktopVp, count(8));
+  assert.equal(uncovered.length, 8);
+  assert.equal(uncovered[7]?.selector, "#top-changed", "Uncovered vertical third priority 1 must still win over same-band rescue.");
+});
+
+test("MATH-13 nearestAlignedNodes prefers post-keyframe, closer, or newly mounted forward DOM without crossing layout shifts", async () => {
+  const { coreMath } = await import("./src/index.ts");
+  const { captureBundleSchema, saliencyFrameSchema } = await import("@pivoi/contracts");
+  const desktopVp = viewportSchema.parse({ width: 1440, height: 900 });
+  const heroNode = {
+    selector: "#hero",
+    label: "Main headline",
+    role: "heading" as const,
+    rect: { x: 80, y: 240, width: 500, height: 120 },
+    depth: 3,
+    interactive: false,
+    pendingHydration: false,
+    fontSize: 64,
+    color: "rgb(255, 255, 255)",
+    background: "transparent",
+  };
+  const popupNode = {
+    selector: "#popup",
+    label: "Fix the dimmed ride rows",
+    role: "text" as const,
+    rect: { x: 1080, y: 700, width: 320, height: 80 },
+    depth: 6,
+    interactive: false,
+    pendingHydration: false,
+    fontSize: 16,
+    color: "rgb(255, 255, 255)",
+    background: "transparent",
+  };
+  const gridMap = {
+    columns: 4,
+    rows: 4,
+    values: Array.from({ length: 16 }, (_, i) => (i === 5 ? 0.4 : i === 15 ? 0.32 : 0.02)),
+  };
+
+  const makeCaseABundle = (events: unknown[]) =>
+    captureBundleSchema.parse({
+      url: "https://example.org/",
+      viewport: desktopVp,
+      frames: [
+        { id: 10, png: "AA==", timestampMs: 1000, phase: "loading", staleDom: false, dom: { id: 1, timestampMs: 1000, skewMs: 10, nodes: [heroNode] } },
+        { id: 20, png: "AA==", timestampMs: 2000, phase: "loading", staleDom: true, dom: null },
+        { id: 30, png: "AA==", timestampMs: 3800, phase: "loading", staleDom: true, dom: null },
+        { id: 40, png: "AA==", timestampMs: 4300, phase: "loading", staleDom: false, dom: { id: 2, timestampMs: 4300, skewMs: 10, nodes: [heroNode, popupNode] } },
+      ],
+      events,
+      ttiMs: 4300,
+      durationMs: 4300,
+      endedBy: "QUIET",
+      degradations: [],
+    });
+
+  const caseASense = saliencyFrameSchema.parse({
+    frameId: 30, map: gridMap, staticPeak: 0.4, staticReferenceFrame: 20, motionPeak: 0.135, change: 0.003,
+    motionPoint: { x: 1200, y: 740 }, entropy: 1, anomalies: [],
+  });
+  const caseACands = coreMath.ground(makeCaseABundle([]), caseASense);
+  const caseAPopup = caseACands.find((c) => c.selector === "#popup");
+  const caseAHero = caseACands.find((c) => c.selector === "#hero");
+  assert.ok(caseAPopup, "Stale frame crossing staticReferenceFrame must prefer nearer forward DOM with #popup.");
+  assert.equal(caseAPopup?.prevRect, undefined, "#popup must remain new relative to prior aligned DOM F1.");
+  assert.deepEqual(caseAHero?.prevRect, heroNode.rect, "#hero must retain prevRect from F1.");
+
+  const makeCaseBBundle = () =>
+    captureBundleSchema.parse({
+      url: "https://example.org/",
+      viewport: desktopVp,
+      frames: [
+        { id: 10, png: "AA==", timestampMs: 3400, phase: "loading", staleDom: false, dom: { id: 1, timestampMs: 3400, skewMs: 10, nodes: [heroNode] } },
+        { id: 20, png: "AA==", timestampMs: 3800, phase: "loading", staleDom: true, dom: null },
+        { id: 30, png: "AA==", timestampMs: 4350, phase: "loading", staleDom: false, dom: { id: 2, timestampMs: 4350, skewMs: 10, nodes: [heroNode, popupNode] } },
+      ],
+      events: [],
+      ttiMs: 4350,
+      durationMs: 4350,
+      endedBy: "QUIET",
+      degradations: [],
+    });
+
+  const caseBBundle = makeCaseBBundle();
+  const caseBTransitionSense = saliencyFrameSchema.parse({
+    frameId: 20, map: gridMap, staticPeak: 0.4, staticReferenceFrame: null, motionPeak: 0.135, change: 0.003,
+    motionPoint: { x: 1200, y: 740 }, entropy: 1, anomalies: [],
+  });
+  const caseBCands = coreMath.ground(caseBBundle, caseBTransitionSense);
+  const caseBPopup = caseBCands.find((c) => c.selector === "#popup");
+  assert.ok(caseBPopup && caseBPopup.prevRect === undefined, "Transitioning frame with newly mounted forward DOM <=1000ms must prefer F3 #popup as new.");
+
+  const caseCStaticSense = saliencyFrameSchema.parse({
+    frameId: 20, map: gridMap, staticPeak: 0.4, staticReferenceFrame: null, motionPeak: 0.001, change: 0.0001,
+    motionPoint: null, entropy: 1, anomalies: [],
+  });
+  const caseCStaticCands = coreMath.ground(caseBBundle, caseCStaticSense);
+  assert.equal(caseCStaticCands.some((c) => c.selector === "#popup"), false, "Unchanged static frame must keep closer backward DOM without leaking future #popup.");
+
+  const shiftedCaseABundle = makeCaseABundle([
+    {
+      kind: "LAYOUT_SHIFT",
+      timestampMs: 4100,
+      score: 0.2,
+      hadRecentInput: false,
+      sources: [{ selector: "#hero", previous: heroNode.rect, current: { ...heroNode.rect, y: 300 } }],
+    },
+  ]);
+  const shiftedCaseACands = coreMath.ground(shiftedCaseABundle, caseASense);
+  assert.equal(shiftedCaseACands.some((c) => c.selector === "#popup"), false, "Must never cross a future layout shift to read forward DOM.");
+});
