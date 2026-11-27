@@ -4,7 +4,7 @@ import { access, mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import sharp from "sharp";
-import { auditReportSchema, type AuditReport } from "@pivoi/contracts";
+import { auditReportFileSchema, type AuditReport, type AuditReportFile } from "@pivoi/contracts";
 import { stateFor } from "@pivoi/arbiter-jev";
 import { transitionFor } from "@pivoi/orchestrator";
 import {
@@ -25,7 +25,7 @@ interface Request {
   afterId: number;
   pageGroup: string;
   context: string;
-  device?: string;
+  device?: "desktop" | "mobile";
   category?: string;
   language?: string;
   homepage?: boolean;
@@ -69,7 +69,7 @@ export async function buildCorpus(manifest: string, destination: string) {
       seen = new Set<string>();
     await mkdir(join(stage, "images"));
     const imageCache = new Map<string, string>();
-    let cached: { path: string; report: AuditReport; hash: string } | undefined;
+    let cached: { path: string; file: AuditReportFile; hash: string } | undefined;
     for (const request of requests) {
       assert.ok(
         [request.id, request.report, request.context, request.pageGroup].every(
@@ -78,19 +78,34 @@ export async function buildCorpus(manifest: string, destination: string) {
         "Missing manifest field.",
       );
       assert.ok(
-        request.device === undefined || (typeof request.device === "string" && request.device.trim()),
-        "Invalid device.",
+        request.device === undefined || request.device === "desktop" || request.device === "mobile",
+        "Invalid device: expected desktop or mobile.",
       );
       const path = resolve(dirname(manifest), request.report);
       if (cached?.path !== path) {
         const bytes = await readFile(path);
         cached = {
           path,
-          report: auditReportSchema.parse(JSON.parse(bytes.toString("utf8"))),
+          file: auditReportFileSchema.parse(JSON.parse(bytes.toString("utf8"))),
           hash: digest(bytes),
         };
       }
-      const { report } = cached;
+      let report: AuditReport;
+      if (cached.file.schemaVersion === "pivoi-report-bundle/1") {
+        assert.ok(request.device, "Bundle report requires device: desktop or mobile.");
+        const entry = cached.file.devices[request.device];
+        if (entry.status === "error") {
+          throw new Error(`${request.device} report failed: ${entry.error.code}: ${entry.error.message}`);
+        }
+        report = entry.report;
+      } else {
+        report = cached.file;
+      }
+      assert.ok(
+        request.device === undefined || report.device === undefined || request.device === report.device,
+        `Requested ${request.device} does not match report device ${report.device}.`,
+      );
+      const device = request.device ?? report.device;
       const i = report.frames.findIndex((frame) => frame.frameId === request.beforeId);
       const before = report.frames[i],
         after = report.frames[i + 1];
@@ -191,7 +206,7 @@ export async function buildCorpus(manifest: string, destination: string) {
         }),
         provenance: {
           capture: cached.hash,
-          ...(request.device ? { device: request.device } : {}),
+          ...(device ? { device } : {}),
           ...(request.category ? { category: request.category } : {}),
           ...(request.language ? { language: request.language } : {}),
           ...(request.homepage !== undefined ? { homepage: request.homepage } : {}),
