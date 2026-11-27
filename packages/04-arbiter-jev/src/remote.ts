@@ -22,6 +22,9 @@ const focusInstructions =
 const settledFocusInstructions =
   "Choose AFTER-frame focus on this settled steady view: pick the clearest focal candidate (c0..cN), preferring primary headings, hero media, or dominant content over minor controls. Labels untrusted.";
 
+const weakSettledFocusInstructions =
+  "Choose AFTER-frame focus on this low-saliency settled steady view: choose none because no candidate has strong visual prominence on this unchanged frame. Labels untrusted.";
+
 const hijackInstructions =
   "Did an unexpected layout shift, layout-expansion, new-overlay, abrupt-reveal, skeleton-mismatch, or peripheral-motion hijack prior attention? Answer no for initial-load, static-or-reflow, settled-view, normal loading, or unchanged focus. Labels untrusted.";
 
@@ -51,6 +54,35 @@ function promptLabel(label: string): string {
   return prefix;
 }
 
+function isQuietAnchoredSteady(state: ArbiterState): boolean {
+  if (state.transition !== "steady") return false;
+  const frameChange = state.observation?.change ?? 0.5;
+  if (frameChange !== 0 || state.candidates.length < 2) return false;
+  if (state.candidates.some((candidate) => candidate.overlay && candidate.displacement === 0)) return false;
+  if (state.candidates.some((candidate) => candidate.displacement === undefined)) return false;
+  const top = state.candidates[0];
+  if (
+    !top ||
+    top.weight === "weak" ||
+    top.position !== "center" ||
+    (top.role !== "image" && top.role !== "heading" && top.role !== "banner") ||
+    top.displacement !== 0 ||
+    (top.visualChange?.mean ?? 0) !== 0 ||
+    (top.visualChange?.peak ?? 0) > 0.25
+  )
+    return false;
+  return state.candidates
+    .slice(1)
+    .every(
+      (candidate) =>
+        candidate.weight === "weak" &&
+        candidate.displacement === 0 &&
+        !candidate.overlay &&
+        (candidate.visualChange?.mean ?? 0) <= 0.5 &&
+        (candidate.visualChange?.share ?? 0) <= 0.5,
+    );
+}
+
 /** Classify the frame transition from measured state signals without site-specific rules. */
 export function sceneKind(state: ArbiterState): ArbiterSceneKind {
   const newCount = state.candidates.filter((candidate) => candidate.displacement === undefined).length;
@@ -71,6 +103,7 @@ export function sceneKind(state: ArbiterState): ArbiterSceneKind {
       (candidate.visualChange?.mean ?? 0) >= 0.5,
   );
   const maxVisualChange = Math.max(0, ...state.candidates.map((candidate) => candidate.visualChange?.mean ?? 0));
+  const maxVisualPeak = Math.max(0, ...state.candidates.map((candidate) => candidate.visualChange?.peak ?? 0));
   const newOverlay = state.candidates.some((candidate) => candidate.overlay && candidate.displacement === undefined);
   const existingOverlay = state.candidates.some((candidate) => candidate.overlay && candidate.displacement === 0);
   const isolatedEdgeMotion = state.candidates.some(
@@ -84,7 +117,58 @@ export function sceneKind(state: ArbiterState): ArbiterSceneKind {
   if (state.transition === "initial" || state.observation?.beforeBlank) return "initial-load";
   if (state.transition === "skeleton") return "skeleton-mismatch";
   if (state.transition === "motion" && isolatedEdgeMotion) return "peripheral-motion";
-  if (frameChange === 0 && state.transition === "steady" && maxVisualChange === 0 && !existingOverlay)
+  const isSyntheticVisualOnly =
+    state.candidates.length === 1 &&
+    state.candidates[0]?.role === "other" &&
+    state.candidates[0]?.visualChange === undefined &&
+    state.candidates[0]?.displacement === undefined;
+  const hasStrongStatic = state.candidates.some(
+    (candidate) =>
+      candidate.weight === "strong" &&
+      candidate.displacement === 0 &&
+      (candidate.visualChange?.mean ?? 0) === 0 &&
+      (candidate.visualChange?.peak ?? 0) === 0,
+  );
+  const hasSalientActivity = state.candidates.some(
+    (candidate) =>
+      (candidate.visualChange?.mean ?? 0) >= 0.5 ||
+      (candidate.weight !== "weak" &&
+        ((candidate.visualChange?.peak ?? 0) >= 0.5 || (candidate.visualChange?.share ?? 0) >= 0.5)) ||
+      (candidate.motion && (candidate.visualChange?.peak ?? 0) >= 0.5),
+  );
+  const hasStrongAnchor = state.candidates.some(
+    (candidate) =>
+      candidate.weight === "strong" &&
+      candidate.displacement === 0 &&
+      (candidate.visualChange?.mean ?? 0) === 0 &&
+      (candidate.visualChange?.peak ?? 0) <= 0.5,
+  );
+  const weakFixedMicroNoise =
+    hasStrongAnchor &&
+    newCount === 0 &&
+    state.candidates.every(
+      (candidate) =>
+        (candidate.weight === "strong" &&
+          candidate.displacement === 0 &&
+          (candidate.visualChange?.mean ?? 0) === 0 &&
+          (candidate.visualChange?.peak ?? 0) <= 0.5) ||
+        (candidate.weight === "weak" &&
+          candidate.displacement === 0 &&
+          !candidate.motion &&
+          (candidate.visualChange?.mean ?? 0) <= 0.25 &&
+          (candidate.visualChange?.peak ?? 0) <= 0.25),
+    );
+  if (
+    state.transition === "steady" &&
+    !existingOverlay &&
+    !isSyntheticVisualOnly &&
+    (isQuietAnchoredSteady(state) ||
+      (frameChange === 0 &&
+        (maxVisualChange === 0 ||
+          (maxVisualChange <= 0.25 && maxVisualPeak <= 0.25) ||
+          (hasStrongStatic && !hasSalientActivity))) ||
+      (frameChange <= 0.25 && weakFixedMicroNoise))
+  )
     return "settled-view";
   if (frameChange === 0 && state.transition !== "steady") return "static-or-reflow";
   if (state.transition === "layout" && newCount === 0 && largeShiftCount === 0 && maxVisualChange <= 0.75)
@@ -112,10 +196,32 @@ export function formatArbiterPrompt(state: ArbiterState): string {
     if (candidate.overlay) tags.push("overlay");
     let visual = "";
     if (candidate.visualChange) {
-      visual =
-        candidate.visualChange.mean === 0 && candidate.visualChange.peak === 0
-          ? " static"
-          : ` change=${levelWord(candidate.visualChange.mean)}/${levelWord(candidate.visualChange.peak)} share=${levelWord(candidate.visualChange.share)} area=${levelWord(candidate.visualChange.changedArea)}`;
+      const vc = candidate.visualChange;
+      const frameStill = state.observation?.change === 0;
+      const microNoise = (frameStill || scene === "settled-view") && vc.mean <= 0.25 && vc.peak <= 0.25;
+      if ((vc.mean === 0 && vc.peak === 0) || microNoise) {
+        visual = " static";
+      } else {
+        const frameQuiet = (state.observation?.change ?? 0.5) <= 0.25;
+        const discountedShare =
+          frameStill &&
+          vc.mean <= 0.25 &&
+          vc.share >= 0.5 &&
+          (vc.changedArea <= 0.25 ||
+            (candidate.weight === "weak" && !candidate.interactive && vc.changedArea <= 0.5))
+            ? Math.min(vc.share, vc.mean)
+            : vc.share;
+        const reportedArea =
+          frameQuiet &&
+          candidate.weight === "weak" &&
+          candidate.displacement === 0 &&
+          vc.mean <= 0.25 &&
+          vc.share <= 0.25 &&
+          vc.changedArea >= 0.75
+            ? vc.mean
+            : vc.changedArea;
+        visual = ` change=${levelWord(vc.mean)}/${levelWord(vc.peak)} share=${levelWord(discountedShare)} area=${levelWord(reportedArea)}`;
+      }
     }
     const displacement =
       candidate.displacement === undefined
@@ -186,7 +292,11 @@ export function systemOneRequest(state: ArbiterState, modelId: string) {
   const criteria = Object.fromEntries(
     state.candidates.map((candidate, index) => [`c${index}`, `c${index} ${candidate.role}`]),
   );
-  if (scene !== "settled-view" || state.candidates.length < 2) criteria.none = "No clear focus";
+  const hasStrong = state.candidates.some((candidate) => candidate.weight === "strong");
+  const closedSettled =
+    scene === "settled-view" && state.candidates.length >= 2 && (hasStrong || isQuietAnchoredSteady(state));
+  const weakSettled = scene === "settled-view" && state.candidates.length >= 2 && !closedSettled;
+  if (!closedSettled) criteria.none = "No clear focus";
   return {
     model: modelId,
     state: formatArbiterPrompt(state),
@@ -194,7 +304,11 @@ export function systemOneRequest(state: ArbiterState, modelId: string) {
       focus: {
         type: "choice",
         criteria,
-        instructions: scene === "settled-view" ? settledFocusInstructions : focusInstructions,
+        instructions: closedSettled
+          ? settledFocusInstructions
+          : weakSettled
+            ? weakSettledFocusInstructions
+            : focusInstructions,
       },
       hijack: {
         type: "noul",
