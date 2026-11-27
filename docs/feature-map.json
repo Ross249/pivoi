@@ -85,7 +85,7 @@
     "review:golden": "Serve the review sheet on loopback. Use --bundle for a self-contained offline HTML file.",
     "setup:formal": "Install the pinned TLC and Lean prerequisites",
     "setup:sum": "Export a pinned SUM checkpoint and verify numerical parity",
-    "corpus:build": "Build a review corpus from consecutive report frames and quarantine low-quality samples.",
+    "corpus:build": "Build a review corpus from consecutive report frames and quarantine low-quality samples. The manifest report field points to a current single-report or bundle JSON file. Bundle requests require device: desktop or mobile; single-report requests may omit device, and any selector must match a known capture device. Failed device selections are rejected.",
     "review:synthesize": "Validate painted JSONL and produce geometry/DOM associations without changing human annotations.",
     "clean:artifacts": "Prune stale files under artifacts/ while preserving active .verifying locks, the latest N verify/eval runs (--keep), and recorded cassettes unless --include-cassettes or --all is passed."
   },

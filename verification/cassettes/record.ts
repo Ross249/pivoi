@@ -17,7 +17,7 @@ await mkdir(directory, { recursive: true });
 
 for (const fixture of Object.keys(fixtures).slice(0, 8)) {
   const report = auditReportSchema.parse(
-    JSON.parse(await readFile(join(root, fixture, "report.json"), "utf8")),
+    JSON.parse(await readFile(join(root, fixture, "data", "report.json"), "utf8")),
   );
   for (const [index, frame] of report.frames.entries()) {
     if (!frame.candidates.length) continue;
