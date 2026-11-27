@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { join, resolve } from "node:path";
@@ -163,7 +163,8 @@ async function assertReportHtmlUsable(browser: Browser, reportDir: string, repor
 }
 
 async function assertUsableArtifacts(browser: Browser, reportDir: string, expected: ExpectedArtifacts): Promise<void> {
-  const report = JSON.parse(await readFile(join(reportDir, "report.json"), "utf8")) as ConsumerReport;
+  assert.deepEqual((await readdir(reportDir)).sort(), ["data", "report.html"]);
+  const report = JSON.parse(await readFile(join(reportDir, "data", "report.json"), "utf8")) as ConsumerReport;
   assert.equal(report.mode, expected.mode);
   assert.equal(report.saliencyModel, expected.saliencyModel, JSON.stringify(report.degradations));
   assert.deepEqual(report.degradations.filter(error => error.code.startsWith("SALIENCY_")), []);
@@ -187,15 +188,15 @@ async function assertUsableArtifacts(browser: Browser, reportDir: string, expect
     );
   }
 
-  const filmstrip = await sharp(join(reportDir, "scanpath-filmstrip.png")).metadata();
+  const filmstrip = await sharp(join(reportDir, "data", "scanpath-filmstrip.png")).metadata();
   assert.equal(filmstrip.format, "png");
   assert.ok((filmstrip.width ?? 0) > 0 && (filmstrip.height ?? 0) > 0, "Expected valid filmstrip dimensions.");
 
-  const statechart = await readFile(join(reportDir, "statechart.mmd"), "utf8");
+  const statechart = await readFile(join(reportDir, "data", "statechart.mmd"), "utf8");
   assert.match(statechart, /stateDiagram/u);
   assert.match(statechart, /DONE/u);
 
-  const trace = (await readFile(join(reportDir, "state-trace.jsonl"), "utf8"))
+  const trace = (await readFile(join(reportDir, "data", "state-trace.jsonl"), "utf8"))
     .trim()
     .split("\n")
     .map(line => JSON.parse(line) as { phase: string; action: string });
@@ -246,7 +247,7 @@ try {
     const out = resolve(output, spec.name);
     const model = spec.file ? ["--saliency", spec.saliency, "--model", fileURLToPath(new URL(spec.file, import.meta.url))] : [];
     await cli(
-      [target, `--jev-mode=${spec.jevMode}`, "--viewport", "640x480", "--plain", "--no-open", "--out", out, ...model],
+      [target, `--jev-mode=${spec.jevMode}`, "--viewport", "640x480", "--artifacts", "--plain", "--no-open", "--out", out, ...model],
       spec.env,
     );
     await assertUsableArtifacts(browser, out, {
@@ -256,6 +257,11 @@ try {
     });
     console.log(`Node ${nodeVersion} · ${spec.name} · PASS · ${out}`);
   }
+  const standaloneHtml = resolve(output, "standalone.html");
+  await cli([target, "--jev-mode=OFF", "--viewport", "640x480", "--plain", "--no-open", "--out", standaloneHtml], noJevEnv);
+  const htmlText = await readFile(standaloneHtml, "utf8");
+  assert.ok(htmlText.includes("<title>Pivoi"), "Default output must be a standalone HTML report.");
+  console.log(`Node ${nodeVersion} · standalone-html · PASS · ${standaloneHtml}`);
 } finally {
   await browser.close();
   server.closeAllConnections();

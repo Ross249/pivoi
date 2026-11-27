@@ -5,7 +5,7 @@
     "bundle": "dist/pivoi.mjs",
     "commands": {
       "run": {
-        "usage": "pivoi <url> [--jev-mode=OFF|ON] [--device both|desktop|mobile] [--viewport 1440x900] [--throttle none|4g] [--timeout MS] [--out ./report-dir] [--no-open] [--plain]",
+        "usage": "pivoi <url> [--jev-mode=OFF|ON] [--device both|desktop|mobile] [--viewport 1440x900] [--throttle none|4g] [--timeout MS] [--out ./report.html] [--artifacts] [--no-open] [--plain]",
         "alias": "pivoi run <url>",
         "targets": "Accept an HTTP(S) URL, bare domain with an optional path, or :port shorthand. Bare domains use HTTPS. Loopback targets (localhost, *.localhost, 127.x.x.x, [::1], 0.0.0.0, :port) use HTTP by default, accept self-signed local HTTPS certificates, bypass system proxies, and ignore persistent HMR/SSE background streams.",
         "exitCodes": {
@@ -33,7 +33,8 @@
           "--filter-tail-noise / --no-filter-tail-noise": "drop post-ready micro-flicker frames (mean < 0.00025 and peak < 0.04); enabled by default",
           "--attention-decay": "optional (default off): apply bounded temporal habituation (IOR) to prolonged static hotspots after 350 ms dwell",
           "--open / --no-open": "HTML viewer",
-          "--out": "report directory (default ~/Downloads/pivoi/<timestamp>-<pid>)",
+          "--out": "output .html file or directory (default ~/Downloads/pivoi/<YYYY-MM-DD_HH-mm-ss>_<site>[_<device>]-<run-id>.html; each run gets a UUID for concurrent output isolation)",
+          "--artifacts": "also write raw data/ (report.json, scanpath-filmstrip.png, statechart.mmd, state-trace.jsonl) inside an output folder",
           "--max-pcls": "score",
           "--max-ttfa": "milliseconds",
           "--max-hijacks": "integer",
@@ -46,8 +47,8 @@
         "exitCodes": { "0": "ready", "1": "required dependency missing or setup failed" }
       },
       "diff": {
-        "usage": "pivoi diff <baseline.json> <current.json>",
-        "purpose": "Compare pCLS, TTFA, hijacks and Churn across audits."
+        "usage": "pivoi diff <baseline> <current>",
+        "purpose": "Compare pCLS, TTFA, hijacks and Churn across standalone .html reports, audit folders, or report JSON files (single-device and dual-device bundles). Folder inputs read report.html as their sole entry point; JSON inputs require an explicit file path."
       },
       "self-verify": {
         "usage": "pivoi self-verify [--suite fast|full]",

@@ -4,7 +4,7 @@ import { copyFile, mkdir, readFile, readdir, writeFile } from "node:fs/promises"
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import sharp from "sharp";
-import { auditReportSchema, type AuditReport } from "@pivoi/contracts";
+import { auditReportBundleSchema, auditReportFileSchema, auditReportSchema, type AuditReport } from "@pivoi/contracts";
 import { CaptureProtocol } from "@pivoi/orchestrator";
 import { autoPruneRunDir, formatBytes } from "../../tooling/clean-artifacts.ts";
 import { fixtures } from "./scenes.ts";
@@ -86,7 +86,7 @@ const checks: Record<string, (report: AuditReport, directory: string) => void | 
   async "12-portrait-filmstrip"(report, directory) {
     assert.equal(report.viewport.width, 412);
     assert.equal(report.viewport.height, 839);
-    const { data, info } = await sharp(join(directory, "scanpath-filmstrip.png")).removeAlpha().raw()
+    const { data, info } = await sharp(join(directory, "data", "scanpath-filmstrip.png")).removeAlpha().raw()
       .toBuffer({ resolveWithObject: true });
     let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
     for (let y = 0; y < 236; y++) {
@@ -115,7 +115,11 @@ const checks: Record<string, (report: AuditReport, directory: string) => void | 
     assert.ok(report.frames.some(frame => frame.timestampMs > report.readyAtMs! && frame.dom?.nodes.some(node => node.selector === "#hud")));
   },
   async "14-device-cold-starts"(desktop, directory) {
-    const mobile = auditReportSchema.parse(JSON.parse(await readFile(join(directory, "mobile/report.json"), "utf8")));
+    assert.deepEqual((await readdir(directory)).sort(), ["data", "report.html"]);
+    const bundle = auditReportBundleSchema.parse(JSON.parse(await readFile(join(directory, "data", "report.json"), "utf8")));
+    assert.equal(bundle.devices.desktop.status, "ok");
+    assert.equal(bundle.devices.mobile.status, "ok");
+    const mobile = bundle.devices.mobile.report;
     for (const [report, expected, width, height] of [
       [desktop, "Cold desktop HUD", 1440, 900], [mobile, "Cold touch HUD", 412, 839],
     ] as const) {
@@ -128,8 +132,14 @@ const checks: Record<string, (report: AuditReport, directory: string) => void | 
     }
     const html = await readFile(join(directory, "report.html"), "utf8");
     assert.ok(html.includes("Cold desktop HUD") && html.includes("Cold touch HUD"));
-    assert.deepEqual(JSON.parse(await readFile(join(directory, "devices.json"), "utf8")),
-      { desktop: "report.json", mobile: "mobile/report.json" });
+    assert.equal(bundle.summary.desktop.status, "ok");
+    assert.equal(bundle.summary.mobile.status, "ok");
+    const combinedFilmstrip = await sharp(join(directory, "data", "scanpath-filmstrip.png")).metadata();
+    assert.equal(combinedFilmstrip.format, "png");
+    assert.ok((combinedFilmstrip.height ?? 0) > 400, "Combined desktop + mobile filmstrip must stack both devices.");
+    const mobileTrace = (await readFile(join(directory, "data", "mobile-state-trace.jsonl"), "utf8"))
+      .trim().split("\n").map(line => JSON.parse(line) as unknown);
+    assert.deepEqual(CaptureProtocol.validate(mobileTrace), { ok: true, value: "DONE" });
   },
   "15-always-animating"(report) {
     assert.equal(report.captureEnd, "READY_WINDOW");
@@ -173,7 +183,7 @@ async function verifyOfflineReplay(destination: string, cli: readonly string[], 
   const liveDir = join(destination, "live");
   const replayDir = join(destination, "replay");
   const args = ["run", `${server.origin}/fixtures/${offlineReplay}`, "--saliency", "heuristic",
-    "--cassettes", cassettes, "--no-open"];
+    "--cassettes", cassettes, "--artifacts", "--no-open"];
   try {
     const live = await runCli(cli, [...args, "--viewport", "412x839", "--jev-mode", "live", "--record", "--out", liveDir],
       { ...env, PIVOI_JEV_MOCK_ENDPOINT: `${server.origin}/jev?ok=1` }, 10_000);
@@ -182,7 +192,7 @@ async function verifyOfflineReplay(destination: string, cli: readonly string[], 
     await server.close();
   }
   const read = async (directory: string) =>
-    auditReportSchema.parse(JSON.parse(await readFile(join(directory, "report.json"), "utf8")));
+    auditReportSchema.parse(JSON.parse(await readFile(join(directory, "data", "report.json"), "utf8")));
   const recorded = await read(liveDir);
   assert.ok(recorded.frames.some(frame => frame.source === "live" && frame.focus && frame.confidence > 0.75),
     "Expected live, calibrated fixture focus.");
@@ -201,7 +211,7 @@ async function verifyOfflineReplay(destination: string, cli: readonly string[], 
   assert.deepEqual([...center], [237, 240, 247], "Use the icon pixels served by the audited site.");
   const html = await readFile(join(replayDir, "report.html"), "utf8");
   assert.ok(html.includes(`src="${recorded.favicon}"`), "Embed the captured icon in the offline report header.");
-  const trace = (await readFile(join(replayDir, "state-trace.jsonl"), "utf8")).trim().split("\n").map(line => JSON.parse(line));
+  const trace = (await readFile(join(replayDir, "data", "state-trace.jsonl"), "utf8")).trim().split("\n").map(line => JSON.parse(line));
   assert.deepEqual(CaptureProtocol.validate(trace), { ok: true, value: "DONE" });
   const missing = await runCli(cli,
     [...args, "--viewport", "413x839", "--jev-mode", "replay", "--out", join(destination, "missing")], offline, 10_000);
@@ -220,7 +230,7 @@ async function verifyOfflineReplay(destination: string, cli: readonly string[], 
   await writeFile(join(invalidCassettes, "captures", file), JSON.stringify({ key: file.slice(0, -5), bundle: null }));
   const invalid = await runCli(cli, [
     "run", `${server.origin}/fixtures/${offlineReplay}`, "--viewport", "412x839", "--saliency", "heuristic",
-    "--cassettes", invalidCassettes, "--jev-mode", "replay", "--no-open", "--out", join(destination, "invalid"),
+    "--cassettes", invalidCassettes, "--jev-mode", "replay", "--artifacts", "--no-open", "--out", join(destination, "invalid"),
   ], offline, 10_000);
   assert.equal(invalid.code, 1);
   assert.match(invalid.stderr, /CAPTURE_CASSETTE_INVALID/u);
@@ -254,7 +264,7 @@ async function verifyFixtures(destination: string, options: Options): Promise<bo
           "run", `${replay ? "https://pivoi-fixtures.test" : server.origin}/fixtures/${fixture}`,
           ...(fixture === "14-device-cold-starts" ? [] : ["--viewport", fixture === "12-portrait-filmstrip" ? "412x839" : "1440x900"]),
           "--saliency", "heuristic",
-          "--jev-mode", mock ? "ON" : replay ? "replay" : "OFF", "--out", directory,
+          "--jev-mode", mock ? "ON" : replay ? "replay" : "OFF", "--artifacts", "--out", directory,
           ...(replay ? ["--cassettes", options.cassettes, "--timeout", "8000"] : []),
         ], replay ? { ...env, PLAYWRIGHT_BROWSERS_PATH: join(destination, "no-browsers") }
           : mock ? { ...env, PIVOI_JEV_MOCK_ENDPOINT: `${server.origin}/jev?hang=${Number(timeout)}` } : env,
@@ -268,8 +278,16 @@ async function verifyFixtures(destination: string, options: Options): Promise<bo
           assert.match(child.stderr, /Ready · observing/u);
           assert.match(child.stderr, /Scoring \d+ frames · READY_WINDOW/u);
         }
-        const report = auditReportSchema.parse(JSON.parse(await readFile(join(directory, "report.json"), "utf8")));
-        const trace = (await readFile(join(directory, "state-trace.jsonl"), "utf8")).trim().split("\n").map(line => JSON.parse(line) as unknown);
+        const parsedFile = auditReportFileSchema.parse(JSON.parse(await readFile(join(directory, "data", "report.json"), "utf8")));
+        let report: AuditReport;
+        if (parsedFile.schemaVersion === "pivoi-report-bundle/1") {
+          assert.equal(parsedFile.devices.desktop.status, "ok");
+          report = parsedFile.devices.desktop.report;
+        } else {
+          report = parsedFile;
+        }
+        const traceName = parsedFile.schemaVersion === "pivoi-report-bundle/1" ? "desktop-state-trace.jsonl" : "state-trace.jsonl";
+        const trace = (await readFile(join(directory, "data", traceName), "utf8")).trim().split("\n").map(line => JSON.parse(line) as unknown);
         assert.deepEqual(CaptureProtocol.validate(trace), { ok: true, value: "DONE" });
         assert.ok(report.frames.some(frame => frame.candidates.length && !frame.staleDom), "Expected aligned DOM evidence.");
         const check = checks[fixture];
@@ -287,8 +305,11 @@ async function verifyFixtures(destination: string, options: Options): Promise<bo
     }
     const reference = join(destination, "02-focal-cls-hijack");
     if (run.find(item => item.name === "02-focal-cls-hijack" && item.exitCode === 0)) {
-      await Promise.all(["report.html", "scanpath-filmstrip.png", "statechart.mmd", "state-trace.jsonl"]
-        .map(file => copyFile(join(reference, file), join(destination, file))));
+      await Promise.all([
+        copyFile(join(reference, "report.html"), join(destination, "report.html")),
+        ...["scanpath-filmstrip.png", "statechart.mmd", "state-trace.jsonl"]
+          .map(file => copyFile(join(reference, "data", file), join(destination, file))),
+      ]);
     }
     if (!options.fast) {
       const budgetStart = performance.now();
@@ -296,11 +317,11 @@ async function verifyFixtures(destination: string, options: Options): Promise<bo
         const budgetDir = join(destination, "02-budget-exit-code");
         const budget = await runCli(options.cli, [
           "run", `${server.origin}/fixtures/02-focal-cls-hijack`, "--viewport", "1440x900", "--saliency", "heuristic",
-          "--jev-mode=OFF", "--max-pcls", "0.01", "--no-open", "--out", budgetDir,
+          "--jev-mode=OFF", "--max-pcls", "0.01", "--artifacts", "--no-open", "--out", budgetDir,
         ], env, 10_000);
         assert.equal(budget.code, 2, `Expected budget exit code 2, got ${budget.code}. ${budget.stderr}`);
         assert.match(budget.stderr, /Budget exceeded/u);
-        auditReportSchema.parse(JSON.parse(await readFile(join(budgetDir, "report.json"), "utf8")));
+        auditReportSchema.parse(JSON.parse(await readFile(join(budgetDir, "data", "report.json"), "utf8")));
         run.push({ name: "02-budget-exit-code", exitCode: 0, durationMs: Math.round(performance.now() - budgetStart) });
         process.stdout.write("PASS 02-budget-exit-code · exit 2 with written report\n");
       } catch (error) {
@@ -312,7 +333,7 @@ async function verifyFixtures(destination: string, options: Options): Promise<bo
       const diffStart = performance.now();
       try {
         const diffed = await runCli(options.cli, [
-          "diff", join(destination, "01-clean-baseline", "report.json"), join(reference, "report.json"),
+          "diff", join(destination, "01-clean-baseline", "report.html"), join(reference, "report.html"),
         ], env, 5_000);
         assert.equal(diffed.code, 0, diffed.stderr || "CLI diff failed");
         const delta = JSON.parse(diffed.stdout);

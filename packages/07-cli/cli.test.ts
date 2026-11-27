@@ -1,15 +1,15 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "bun:test";
 import sharp from "sharp";
 import {
-  arbiterChoiceSchema, captureBundleSchema, captureFcpLimitMs, captureLimitMs, count, failure, frameSchema, saliencyFrameSchema, score,
+  arbiterChoiceSchema, auditReportBundleSchema, captureBundleSchema, captureFcpLimitMs, captureLimitMs, count, failure, frameSchema, saliencyFrameSchema, score,
   success, timestampMs, type ArbiterPort, type CapturePort, type Clock, type MathPort, type SaliencyPort,
 } from "@pivoi/contracts";
 import { normalizeTargetUrl, parseArguments } from "./src/args.ts";
-import { main } from "./src/index.ts";
+import { formatRunFolderName, main } from "./src/index.ts";
 import { progressPrinter } from "./src/progress.ts";
 import { createProcessUi, renderCheckReport, type TerminalPort } from "./src/ui.ts";
 
@@ -28,9 +28,10 @@ test("CLI-1 parseArguments handles valid commands and rejects conflicting or mal
   assert.equal(captureLimitMs(replay.options.capture), 60_000);
   assert.equal(captureFcpLimitMs(replay.options.capture), 15_000);
   assert.equal(replay.options.bothDevices, true);
+  assert.equal(replay.options.artifacts, false);
 
-  const optedIn = parseArguments(["run", "https://example.test/", "--filter-tail-noise", "--attention-decay"]);
-  assert.ok(optedIn.kind === "run" && optedIn.options.filterTailNoise && optedIn.options.attentionDecay);
+  const optedIn = parseArguments(["run", "https://example.test/", "--filter-tail-noise", "--attention-decay", "--artifacts"]);
+  assert.ok(optedIn.kind === "run" && optedIn.options.filterTailNoise && optedIn.options.attentionDecay && optedIn.options.artifacts);
 
   const optedOut = parseArguments(["run", "https://example.test/", "--no-filter-tail-noise"]);
   assert.ok(optedOut.kind === "run" && optedOut.options.filterTailNoise === false);
@@ -81,6 +82,7 @@ test("CLI-1 parseArguments handles valid commands and rejects conflicting or mal
     ["run", "https://example.test/", "--saliency", "heuristic", "--model", "sum.onnx"],
     ["run", "https://example.test/", "--max-hijacks", "1.5"],
     ["run", "https://example.test/", "--out", "a", "--out", "b"],
+    ["run", "https://example.test/", "--artifacts", "--out", "report.html"],
     ["run", "https://example.test/", "--max-wait-for-load", "499"],
     ["run", "https://example.test/", "--max-wait-for-fcp", "120001"],
     ["diff", "only-one.json"],
@@ -103,7 +105,7 @@ test("CLI-4 a mobile-only budget miss or runtime error is attributed to mobile a
     for (const fail of [false, true]) {
       const out = join(root, fail ? "partial" : "budget");
       let stderr = "", opened = 0;
-      const code = await main(["run", "https://example.test", "--out", out, "--open", "--max-pcls", "0.1"], {
+      const code = await main(["run", "https://example.test", "--out", out, "--artifacts", "--open", "--max-pcls", "0.1"], {
         version: "test", directory: () => out, stdout: () => {}, stderr: text => { stderr += text; },
         ports: () => ({ ...desktop,
           capture: { capture: (options, ...rest) => fail && options.device === "mobile"
@@ -116,8 +118,12 @@ test("CLI-4 a mobile-only budget miss or runtime error is attributed to mobile a
       assert.equal(code, fail ? 1 : 2);
       assert.equal(opened, 1);
       assert.match(stderr, fail ? /\[mobile\] TARGET_GONE/u : /\[mobile\] Budget exceeded/u);
-      assert.ok((await stat(join(out, "report.json"))).size);
-      assert.ok((await stat(join(out, fail ? "mobile/error.json" : "mobile/scanpath-filmstrip.png"))).size);
+      assert.deepEqual((await readdir(out)).sort(), ["data", "report.html"]);
+      const bundle = auditReportBundleSchema.parse(JSON.parse(await readFile(join(out, "data", "report.json"), "utf8")));
+      assert.equal(bundle.devices.desktop.status, "ok");
+      assert.equal(bundle.devices.mobile.status, fail ? "error" : "ok");
+      assert.ok((await stat(join(out, "data", "scanpath-filmstrip.png"))).size > 0);
+      assert.ok((await stat(join(out, "data", "mobile-state-trace.jsonl"))).size > 0);
     }
   } finally { await rm(root, { recursive: true, force: true }); }
 });
@@ -209,35 +215,51 @@ test("CLI-2 main enforces metric budgets with exit code 2 while still writing fu
       return { code, stdout, stderr };
     };
 
-    const okDir = join(root, "ok");
+    const okHtml = join(root, "ok.html");
     const passed = await run(["run", "https://example.test/", "--saliency", "heuristic", "--no-open",
-      "--max-pcls", "0.08", "--max-ttfa", "400", "--max-hijacks", "0", "--max-churn", "1.15", "--out", okDir]);
+      "--max-pcls", "0.08", "--max-ttfa", "400", "--max-hijacks", "0", "--max-churn", "1.15", "--out", okHtml]);
     assert.equal(passed.code, 0, passed.stderr);
-    assert.ok((await stat(join(okDir, "report.json"))).size > 0);
+    assert.ok((await stat(okHtml)).size > 0);
 
-    const overPclsDir = join(root, "over-pcls");
+    const overPclsHtml = join(root, "over-pcls.html");
     const overPcls = await run(["run", "https://example.test/", "--saliency", "heuristic", "--no-open",
-      "--max-pcls", "0.05", "--out", overPclsDir], { pCLS: 0.12 });
+      "--max-pcls", "0.05", "--out", overPclsHtml], { pCLS: 0.12 });
     assert.equal(overPcls.code, 2);
     assert.match(overPcls.stderr, /Budget exceeded/u);
-    assert.ok((await stat(join(overPclsDir, "report.html"))).size > 0);
-    assert.ok((await stat(join(overPclsDir, "scanpath-filmstrip.png"))).size > 0);
+    assert.ok((await stat(overPclsHtml)).size > 0);
+
+    const artifactsDir = join(root, "with-artifacts");
+    const withArtifacts = await run(["run", "https://example.test/", "--saliency", "heuristic", "--no-open",
+      "--artifacts", "--max-pcls", "0.05", "--out", artifactsDir], { pCLS: 0.12 });
+    assert.equal(withArtifacts.code, 2);
+    assert.deepEqual((await readdir(artifactsDir)).sort(), ["data", "report.html"]);
+    assert.ok((await stat(join(artifactsDir, "data", "scanpath-filmstrip.png"))).size > 0);
 
     const nullTtfaDir = join(root, "null-ttfa");
     const nullTtfa = await run(["run", "https://example.test/", "--saliency", "heuristic", "--no-open",
       "--max-ttfa", "400", "--out", nullTtfaDir], { TTFA: null });
     assert.equal(nullTtfa.code, 2, "Unobserved TTFA must fail --max-ttfa with exit code 2.");
     assert.match(nullTtfa.stderr, /TTFA unobserved/u);
+    assert.deepEqual(await readdir(nullTtfaDir), ["report.html"]);
 
-    const diffed = await run(["diff", join(okDir, "report.json"), join(overPclsDir, "report.json")]);
-    assert.equal(diffed.code, 0, diffed.stderr);
-    const delta = JSON.parse(diffed.stdout);
-    assert.ok(Math.abs(delta.pCLS.delta - 0.12) < 1e-9);
-    assert.equal(delta.TTFA.delta, 0);
+    const diffedFromHtml = await run(["diff", okHtml, overPclsHtml]);
+    assert.equal(diffedFromHtml.code, 0, diffedFromHtml.stderr);
+    const delta = JSON.parse(diffedFromHtml.stdout);
+    assert.ok(Math.abs(delta.desktop.pCLS.delta - 0.12) < 1e-9);
+    assert.equal(delta.desktop.TTFA.delta, 0);
+    assert.ok(Math.abs(delta.mobile.pCLS.delta - 0.12) < 1e-9);
 
-    const nullDiff = await run(["diff", join(okDir, "report.json"), join(nullTtfaDir, "report.json")]);
-    assert.equal(nullDiff.code, 0);
-    assert.equal(JSON.parse(nullDiff.stdout).TTFA.delta, null);
+    const nullDiff = await run(["diff", okHtml, nullTtfaDir]);
+    assert.equal(nullDiff.code, 0, nullDiff.stderr);
+    assert.equal(JSON.parse(nullDiff.stdout).desktop.TTFA.delta, null);
+    assert.equal(JSON.parse(nullDiff.stdout).mobile.TTFA.delta, null);
+
+    const singleFile = join(root, "single-desktop.html");
+    const singleRun = await run(["run", "https://example.test/", "--device", "desktop", "--saliency", "heuristic", "--no-open", "--out", singleFile], { pCLS: 0.05 });
+    assert.equal(singleRun.code, 0, singleRun.stderr);
+    const mixedDiff = await run(["diff", singleFile, artifactsDir]);
+    assert.equal(mixedDiff.code, 0, mixedDiff.stderr);
+    assert.ok(Math.abs(JSON.parse(mixedDiff.stdout).pCLS.delta - 0.07) < 1e-9);
   } finally {
     await rm(root, { recursive: true, force: true });
   }
@@ -249,7 +271,7 @@ test("CLI-3 main returns exit code 1 and writes failure diagnostics when runAudi
     const out = join(root, "failed");
     let stderr = "";
     const ports = await makeMockPorts({ failCapture: true });
-    const code = await main(["run", "https://example.test/", "--saliency", "heuristic", "--no-open", "--out", out], {
+    const code = await main(["run", "https://example.test/", "--saliency", "heuristic", "--no-open", "--artifacts", "--out", out], {
       version: "0.2.0",
       directory: () => out,
       ports: () => ports,
@@ -261,13 +283,42 @@ test("CLI-3 main returns exit code 1 and writes failure diagnostics when runAudi
     });
     assert.equal(code, 1);
     assert.match(stderr, /TARGET_GONE/u);
+    assert.deepEqual((await readdir(out)).sort(), ["data", "error.json"]);
     const errorFile = JSON.parse(await readFile(join(out, "error.json"), "utf8"));
     assert.equal(errorFile.code, "TARGET_GONE");
-    assert.ok((await stat(join(out, "statechart.mmd"))).size > 0);
-    assert.ok((await stat(join(out, "state-trace.jsonl"))).size > 0);
+    assert.equal(errorFile.devices.desktop.code, "TARGET_GONE");
+    assert.equal(errorFile.devices.mobile.code, "TARGET_GONE");
+    assert.ok((await stat(join(out, "data", "desktop-statechart.mmd"))).size > 0);
+    assert.ok((await stat(join(out, "data", "desktop-state-trace.jsonl"))).size > 0);
+    assert.ok((await stat(join(out, "data", "mobile-statechart.mmd"))).size > 0);
+    assert.ok((await stat(join(out, "data", "mobile-state-trace.jsonl"))).size > 0);
+
+    const defaultOut = join(root, "failed-default.html");
+    const defaultCode = await main(["run", "https://example.test/", "--saliency", "heuristic", "--no-open", "--out", defaultOut], {
+      version: "0.2.0",
+      directory: () => defaultOut,
+      ports: () => ports,
+      stdout: () => {},
+      stderr: () => {},
+      open: async () => success(true),
+      review: async () => 0,
+      verify: async () => 0,
+    });
+    assert.equal(defaultCode, 1);
+    const defaultErr = JSON.parse(await readFile(join(root, "failed-default.error.json"), "utf8"));
+    assert.equal(defaultErr.code, "TARGET_GONE");
   } finally {
     await rm(root, { recursive: true, force: true });
   }
+});
+
+test("CLI-12 formatRunFolderName produces readable time-first local folder names", () => {
+  const sampleDate = new Date(2026, 10, 27, 9, 5, 3);
+  assert.equal(formatRunFolderName("https://www.google.com/", "both", sampleDate), "2026-11-27_09-05-03_google.com");
+  assert.equal(formatRunFolderName("https://example.com/pricing/pro?plan=a", "both", sampleDate), "2026-11-27_09-05-03_example.com-pricing-pro");
+  assert.equal(formatRunFolderName("http://localhost:3000/", "desktop", sampleDate), "2026-11-27_09-05-03_localhost-3000_desktop");
+  assert.equal(formatRunFolderName("http://[::1]:5173/dashboard", "mobile", sampleDate), "2026-11-27_09-05-03_localhost-5173-dashboard_mobile");
+  assert.equal(formatRunFolderName("https://www.com/", "both", sampleDate), "2026-11-27_09-05-03_www.com");
 });
 
 test("CLI-5 progressPrinter reports the fixed total limit and omits empty loading reasons", () => {

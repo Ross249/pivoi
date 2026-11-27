@@ -1,10 +1,21 @@
-import { captureLimitMs, errorMessage, timestampMs, type CaptureOptions, type Result, type TimeSeriesMetrics } from "@pivoi/contracts";
+import {
+  captureLimitMs,
+  errorMessage,
+  timestampMs,
+  type AuditReportFile,
+  type CaptureOptions,
+  type DeviceReportEntry,
+  type Result,
+  type TimeSeriesMetrics,
+} from "@pivoi/contracts";
 import { runAudit } from "@pivoi/orchestrator";
 import { readReport, writeAuditReports } from "@pivoi/reporter";
 import { mobileViewport, parseArguments, type RunOptions } from "./args.ts";
+import { formatRunFolderName } from "./output-dir.ts";
 import { progressPrinter } from "./progress.ts";
 import { createProcessUi, renderCheckReport, supportsProcessUi, type CheckReport, type SummaryRow, type TerminalPort } from "./ui.ts";
 
+export { formatRunFolderName };
 export type { RunOptions } from "./args.ts";
 export type { CheckItem, CheckReport, TerminalPort } from "./ui.ts";
 export type ExitCode = 0 | 1 | 2;
@@ -12,7 +23,7 @@ type Ports = Parameters<typeof runAudit>[0];
 
 interface Environment {
   version: string;
-  directory(): string;
+  directory(options: RunOptions): string;
   ports(options: RunOptions): Ports | Promise<Ports>;
   stdout(value: string): void;
   stderr(value: string): void;
@@ -28,7 +39,7 @@ const usage = `Pivoi · Visual attention audit for web pages
 Usage
   pivoi <url> [options]
   pivoi check [--setup]
-  pivoi diff <baseline.json> <current.json>
+  pivoi diff <baseline> <current>
 
 Examples
   pivoi example.com
@@ -42,8 +53,9 @@ Options
   --viewport <WxH>       Custom viewport, e.g. 1440x900
   --throttle <mode>      none | 4g (default: none)
   --timeout <ms>         Max wait time in ms (default: 60000)
-  --out <dir>            Output folder (default: ~/Downloads/pivoi/<run>)
-  --no-open              Do not open report.html automatically
+  --out <path>           Output .html file or folder (default: ~/Downloads/pivoi/<time>_<site>-<run-id>.html)
+  --artifacts            Also save data/ (report.json, filmstrip, traces) in a folder
+  --no-open              Do not open the HTML report automatically
   --plain                Plain text progress output
   -h, --help             Show this help
   -v, --version          Show version
@@ -64,6 +76,55 @@ function exceeded(budgets: RunOptions["budgets"], values: TimeSeriesMetrics): st
 
 function formatMetrics(metrics: TimeSeriesMetrics): string {
   return `TTFA ${metrics.TTFA === null ? "unobserved" : `${Math.round(metrics.TTFA)} ms`} · pCLS ${metrics.pCLS.toFixed(3)} · hijacks ${metrics.hijackCount} · churn ${metrics.churn.toFixed(2)}`;
+}
+
+function diffMetrics(baseline: TimeSeriesMetrics, current: TimeSeriesMetrics) {
+  return Object.fromEntries(
+    (["pCLS", "TTFA", "hijackCount", "churn"] as const).map((metric) => {
+      const a = baseline[metric];
+      const b = current[metric];
+      return [metric, { baseline: a, current: b, delta: a === null || b === null ? null : b - a }];
+    }),
+  );
+}
+
+function diffDeviceEntry(baseline: DeviceReportEntry, current: DeviceReportEntry) {
+  if (baseline.status === "ok" && current.status === "ok") {
+    return diffMetrics(baseline.report.metrics, current.report.metrics);
+  }
+  return {
+    baseline: baseline.status === "ok" ? "ok" : baseline.error,
+    current: current.status === "ok" ? "ok" : current.error,
+  };
+}
+
+function diffReportFiles(baseline: AuditReportFile, current: AuditReportFile) {
+  if (baseline.schemaVersion === "pivoi-report/1" && current.schemaVersion === "pivoi-report/1") {
+    return diffMetrics(baseline.metrics, current.metrics);
+  }
+  if (baseline.schemaVersion === "pivoi-report-bundle/1" && current.schemaVersion === "pivoi-report-bundle/1") {
+    return {
+      desktop: diffDeviceEntry(baseline.devices.desktop, current.devices.desktop),
+      mobile: diffDeviceEntry(baseline.devices.mobile, current.devices.mobile),
+    };
+  }
+  if (baseline.schemaVersion === "pivoi-report/1" && current.schemaVersion === "pivoi-report-bundle/1") {
+    const device = baseline.device ?? "desktop";
+    const match = current.devices[device];
+    if (match.status !== "ok") {
+      throw new Error(`Cannot compare ${device} report: current bundle recorded ${match.error.code}.`);
+    }
+    return diffMetrics(baseline.metrics, match.report.metrics);
+  }
+  if (baseline.schemaVersion === "pivoi-report-bundle/1" && current.schemaVersion === "pivoi-report/1") {
+    const device = current.device ?? "desktop";
+    const match = baseline.devices[device];
+    if (match.status !== "ok") {
+      throw new Error(`Cannot compare ${device} report: baseline bundle recorded ${match.error.code}.`);
+    }
+    return diffMetrics(match.report.metrics, current.metrics);
+  }
+  throw new Error("Unsupported report format combination.");
 }
 
 export async function main(argv: readonly string[], env: Environment): Promise<ExitCode> {
@@ -95,18 +156,13 @@ export async function main(argv: readonly string[], env: Environment): Promise<E
       if (!baseline.ok || !current.ok) {
         throw new Error(!baseline.ok ? baseline.error.message : current.ok ? "" : current.error.message);
       }
-      const diff = (["pCLS", "TTFA", "hijackCount", "churn"] as const).map((metric) => {
-        const a = baseline.value.metrics[metric];
-        const b = current.value.metrics[metric];
-        return [metric, { baseline: a, current: b, delta: a === null || b === null ? null : b - a }];
-      });
-      env.stdout(`${JSON.stringify(Object.fromEntries(diff), null, 2)}\n`);
+      env.stdout(`${JSON.stringify(diffReportFiles(baseline.value, current.value), null, 2)}\n`);
       return 0;
     }
     if (command.kind !== "run") throw new Error("Unrecognized command.");
 
     const { options } = command;
-    const directory = options.directory ?? env.directory();
+    const directory = options.directory ?? env.directory(options);
     const ports = await env.ports(options);
     const ui = createProcessUi({
       url: options.capture.url,
@@ -114,6 +170,7 @@ export async function main(argv: readonly string[], env: Environment): Promise<E
       bothDevices: options.bothDevices,
       primaryDevice: options.capture.device ?? "desktop",
       replaying: options.mode === "replay" && !options.recapture,
+      artifacts: options.artifacts,
       viewportLabel: `${options.capture.viewport.width}x${options.capture.viewport.height}`,
       plain: options.plain,
       terminal: env.terminal,
@@ -161,7 +218,7 @@ export async function main(argv: readonly string[], env: Environment): Promise<E
         ? await auditDevice({ ...options.capture, device: "mobile", viewport: mobileViewport })
         : undefined;
       if (ui.interactive) ui.writing();
-      saved = await writeAuditReports(directory, primary, mobile);
+      saved = await writeAuditReports(directory, primary, mobile, { artifacts: options.artifacts });
     } finally {
       ui.stop();
     }
@@ -196,15 +253,16 @@ export async function main(argv: readonly string[], env: Environment): Promise<E
       }
     }
 
+    const hasReport = primary.report.ok || mobile?.report.ok === true;
+    const outputFile = saved.value;
     if (ui.interactive) {
-      const file = primary.report.ok || mobile?.report.ok ? "report.html" : "error.json";
-      env.stdout(ui.signOff(options.capture.url, options.mode, `${saved.value}/${file}`, summaryRows));
+      env.stdout(ui.signOff(options.capture.url, options.mode, outputFile, summaryRows));
     } else {
       env.stdout(`pivoi wrote ${saved.value}\n`);
     }
 
-    if (options.open && (primary.report.ok || mobile?.report.ok)) {
-      const result = await env.open(saved.value);
+    if (options.open && hasReport) {
+      const result = await env.open(outputFile);
       if (!result.ok) {
         env.stderr(`${result.error.message}\n`);
         if (code === 0) return 1;

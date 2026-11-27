@@ -1,6 +1,6 @@
 # Pivoi
 
-Cold-start visual attention auditing for web pages. Pivoi captures first-screen loading in Chromium, aligns visual changes and layout shifts with visible DOM elements, and generates an offline HTML report and scanpath filmstrip.
+Cold-start visual attention auditing for web pages. Pivoi captures first-screen loading in Chromium, aligns visual changes and layout shifts with visible DOM elements, and saves a self-contained offline HTML report.
 
 ## Quick Start
 
@@ -47,7 +47,7 @@ npx @jimluo/pivoi example.com --jev-mode=ON
 ```sh
 pivoi <url> [options]                     Audit a page (desktop + mobile by default)
 pivoi check [--setup]                     Check dependencies and install Chromium
-pivoi diff <baseline.json> <current.json> Compare metrics between two audits
+pivoi diff <baseline> <current>           Compare two reports (.html, folder, or .json)
 pivoi --help                              Show help
 ```
 
@@ -60,22 +60,33 @@ pivoi --help                              Show help
 | `--viewport <WxH>` | Custom viewport size, e.g. `1440x900` |
 | `--throttle <mode>` | Network/CPU profile: `none` (default) or `4g` |
 | `--timeout <ms>` | Hard capture timeout in ms (default: `60000`) |
-| `--out <dir>` | Report output directory (default: `~/Downloads/pivoi/<run>`) |
-| `--no-open` | Do not open `report.html` automatically |
+| `--out <path>` | Output `.html` file or folder (default: `~/Downloads/pivoi/`) |
+| `--artifacts` | Save a folder with `report.html` plus raw `data/` files |
+| `--no-open` | Do not open the HTML report automatically |
 | `--plain` | Plain text progress output (no interactive terminal UI) |
 | `-h, --help` | Show help |
 | `-v, --version` | Show version |
 
 ## Output
 
-Each audit saves these files under `~/Downloads/pivoi/<timestamp>-<pid>/` by default.
+By default, each run saves one offline HTML report in `~/Downloads/pivoi/` (combining desktop and mobile in the same viewer):
 
-- `report.html` — interactive timeline, heatmap, DOM boxes, and gaze path
-- `report.json` — machine-readable metrics (`TTFA`, `pCLS`, `hijacks`, `churn`, `AHI`, `H(t)`)
-- `scanpath-filmstrip.png` — keyframe strip with gaze overlay
-- `statechart.mmd` & `state-trace.jsonl` — capture state machine trace
+```text
+~/Downloads/pivoi/2026-11-27_10-12-19_example.com-<id>.html
+```
 
-Exit codes: `0` pass, `1` runtime/input error, `2` metric budget exceeded.
+Single-device runs add `_desktop` or `_mobile`. Pass `--out <path>` to choose a custom file or folder.
+
+Add `--artifacts` to save a folder with raw data alongside `report.html`:
+
+- `report.html` — interactive desktop + mobile viewer
+- `data/report.json` — metrics (`TTFA`, `pCLS`, `hijacks`, `churn`, `AHI`, `H(t)`)
+- `data/scanpath-filmstrip.png` — keyframe strip with gaze overlay
+- `data/*statechart.mmd` & `data/*state-trace.jsonl` — capture state traces
+
+`pivoi diff` accepts `.html` reports, audit folders (reads `report.html`), or `.json` files.
+
+Exit codes: `0` pass, `1` error, `2` budget exceeded.
 
 ## Development
 
