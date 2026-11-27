@@ -20,6 +20,7 @@ import {
 import { nodeRoleSchema } from "./capture.ts";
 
 export const schemaVersion = "pivoi-report/1";
+export const bundleSchemaVersion = "pivoi-report-bundle/1";
 export const arbiterSchemaVersion = "pivoi-jev/5";
 export const visualChangeSchema = z.strictObject({
   mean: normalizedRatioSchema,
@@ -240,6 +241,93 @@ export type Hijack = z.infer<typeof hijackSchema>;
 export type ShiftAttribution = z.infer<typeof shiftAttributionSchema>;
 export type TimeSeriesMetrics = z.infer<typeof metricsSchema>;
 export type AuditReport = z.infer<typeof auditReportSchema>;
+
+const deviceSummaryMetricsSchema = metricsSchema.omit({ entropy: true });
+export const deviceSummarySchema = z.discriminatedUnion("status", [
+  z.strictObject({
+    status: z.literal("ok"),
+    url: urlSchema,
+    viewport: viewportSchema,
+    durationMs: timestampMsSchema,
+    ttiMs: timestampMsSchema,
+    captureEnd: captureEndSchema,
+    metrics: deviceSummaryMetricsSchema,
+  }),
+  z.strictObject({
+    status: z.literal("error"),
+    error: auditErrorSchema,
+  }),
+]);
+export const deviceReportEntrySchema = z.discriminatedUnion("status", [
+  z.strictObject({
+    status: z.literal("ok"),
+    report: auditReportSchema,
+  }),
+  z.strictObject({
+    status: z.literal("error"),
+    error: auditErrorSchema,
+  }),
+]);
+export const auditReportBundleSchema = z
+  .strictObject({
+    schemaVersion: z.literal(bundleSchemaVersion),
+    url: urlSchema,
+    mode: arbiterModeSchema,
+    saliencyModel: z.enum(["sum", "umsi", "heuristic"]),
+    summary: z.strictObject({
+      desktop: deviceSummarySchema,
+      mobile: deviceSummarySchema,
+    }),
+    devices: z.strictObject({
+      desktop: deviceReportEntrySchema,
+      mobile: deviceReportEntrySchema,
+    }),
+  })
+  .refine(
+    (bundle) => {
+      const pairs = [
+        [bundle.summary.desktop, bundle.devices.desktop],
+        [bundle.summary.mobile, bundle.devices.mobile],
+      ] as const;
+      return (
+        pairs.some(([, entry]) => entry.status === "ok") &&
+        pairs.every(([summary, entry]) => {
+          if (summary.status !== entry.status) return false;
+          if (summary.status === "error" && entry.status === "error") {
+            return summary.error.code === entry.error.code && summary.error.message === entry.error.message;
+          }
+          if (summary.status === "ok" && entry.status === "ok") {
+            const { report } = entry;
+            return (
+              summary.url === report.url &&
+              summary.viewport.width === report.viewport.width &&
+              summary.viewport.height === report.viewport.height &&
+              summary.durationMs === report.durationMs &&
+              summary.ttiMs === report.ttiMs &&
+              summary.captureEnd === report.captureEnd &&
+              summary.metrics.pCLS === report.metrics.pCLS &&
+              summary.metrics.rawCLS === report.metrics.rawCLS &&
+              summary.metrics.TTFA === report.metrics.TTFA &&
+              summary.metrics.AHI === report.metrics.AHI &&
+              summary.metrics.churn === report.metrics.churn &&
+              summary.metrics.closedLoopDistance === report.metrics.closedLoopDistance &&
+              summary.metrics.hijackCount === report.metrics.hijackCount &&
+              summary.metrics.focalDeadGazeMs === report.metrics.focalDeadGazeMs &&
+              summary.metrics.focalDeadGazeSelector === report.metrics.focalDeadGazeSelector
+            );
+          }
+          return false;
+        })
+      );
+    },
+    "Bundle summary must agree with device reports and include at least one successful audit",
+  );
+export const auditReportFileSchema = z.union([auditReportSchema, auditReportBundleSchema]);
+
+export type DeviceSummary = z.infer<typeof deviceSummarySchema>;
+export type DeviceReportEntry = z.infer<typeof deviceReportEntrySchema>;
+export type AuditReportBundle = z.infer<typeof auditReportBundleSchema>;
+export type AuditReportFile = z.infer<typeof auditReportFileSchema>;
 
 export const cassetteSchema = z.strictObject({
   schemaVersion: z.literal(arbiterSchemaVersion),

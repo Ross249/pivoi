@@ -11,7 +11,10 @@ import {
   attributionSchema,
   auditErrorCodeSchema,
   auditErrorSchema,
+  auditReportBundleSchema,
+  auditReportFileSchema,
   auditReportSchema,
+  bundleSchemaVersion,
   candidateFocusSchema,
   cassetteSchema,
   captureBundleSchema,
@@ -20,6 +23,8 @@ import {
   changeMapSchema,
   countSchema,
   cssSelectorSchema,
+  deviceReportEntrySchema,
+  deviceSummarySchema,
   domNodeSchema,
   domSnapshotSchema,
   faviconSchema,
@@ -166,6 +171,30 @@ const report = {
   metrics,
   degradations: [error],
 };
+const { entropy: _entropy, ...summaryMetrics } = metrics;
+const okSummary = {
+  status: "ok",
+  url,
+  viewport,
+  durationMs: 200,
+  ttiMs: 150,
+  captureEnd: "QUIET",
+  metrics: summaryMetrics,
+};
+const errorSummary = {
+  status: "error",
+  error,
+};
+const okDeviceEntry = { status: "ok", report };
+const errorDeviceEntry = { status: "error", error };
+const bundle = {
+  schemaVersion: bundleSchemaVersion,
+  url,
+  mode: "offline",
+  saliencyModel: "heuristic",
+  summary: { desktop: okSummary, mobile: errorSummary },
+  devices: { desktop: okDeviceEntry, mobile: errorDeviceEntry },
+};
 
 const samples = [
   [timestampMsSchema, timestampMs],
@@ -252,6 +281,13 @@ const samples = [
   [metricsSchema, metrics],
   [reportFrameSchema, reportFrame],
   [auditReportSchema, report],
+  [deviceSummarySchema, okSummary],
+  [deviceSummarySchema, errorSummary],
+  [deviceReportEntrySchema, okDeviceEntry],
+  [deviceReportEntrySchema, errorDeviceEntry],
+  [auditReportBundleSchema, bundle],
+  [auditReportFileSchema, report],
+  [auditReportFileSchema, bundle],
   [phaseSchema, "INIT"],
   [actionSchema, "begin"],
   [
@@ -299,6 +335,21 @@ test("Brands reject invalid values and schemas reject fabricated evidence", () =
     false,
   );
   assert.equal(auditReportSchema.safeParse({ ...report, metrics: { ...metrics, pCLS: 0.2 } }).success, false);
+  assert.equal(
+    auditReportBundleSchema.safeParse({
+      ...bundle,
+      summary: { desktop: errorSummary, mobile: errorSummary },
+      devices: { desktop: errorDeviceEntry, mobile: errorDeviceEntry },
+    }).success,
+    false,
+  );
+  assert.equal(
+    auditReportBundleSchema.safeParse({
+      ...bundle,
+      summary: { ...bundle.summary, desktop: { ...okSummary, ttiMs: 100 } },
+    }).success,
+    false,
+  );
   assert.equal(candidateFocusSchema.safeParse({ ...candidate, invented: true }).success, false);
   assert.equal(changeMapSchema.safeParse({ columns: 2, rows: 2, values: [0, 0.5] }).success, false);
   assert.equal(visualChangeSchema.safeParse({ ...visualChange, peak: 1.5 }).success, false);
