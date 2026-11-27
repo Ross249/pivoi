@@ -1398,7 +1398,6 @@ button.ev-code {
   --case-edge: #202020;
   --case-rim: #e7e7e3;
   --case-bezel: #1c1d1a;
-  --case-island: #0c0d0b;
   --case-metal: #e4e4e1;
   --case-side: #cdcdc9;
   --key-well: #dbdbd7;
@@ -1411,7 +1410,6 @@ button.ev-code {
   --case-edge: #eaede5;
   --case-rim: #333432;
   --case-bezel: #111210;
-  --case-island: #070807;
   --case-metal: #30312f;
   --case-side: #474846;
   --key-well: #1b1c19;
@@ -1443,20 +1441,6 @@ button.ev-code {
   corner-shape: superellipse(1.85);
   border: clamp(1px, var(--unit), 2.5px) solid var(--case-edge);
   box-shadow: inset 0 0 0 calc(1.7 * var(--unit)) var(--case-rim);
-}
-
-.device-bezel::after {
-  content: "";
-  position: absolute;
-  z-index: 2;
-  top: calc(-2.8 * var(--unit));
-  left: 50%;
-  width: calc(25 * var(--unit));
-  height: calc(4.8 * var(--unit));
-  border-radius: calc(1.4 * var(--unit));
-  background: var(--case-island);
-  transform: translateX(-50%);
-  pointer-events: none;
 }
 
 .device-base {
@@ -1519,13 +1503,6 @@ button.ev-code {
   border-radius: calc(32 * var(--unit));
   corner-shape: superellipse(2.07);
   box-shadow: inset 0 0 0 calc(1.7 * var(--unit)) var(--case-rim);
-}
-
-.stage-card[data-device="mobile"] .device-bezel::after {
-  top: calc(3.2 * var(--unit));
-  width: calc(29 * var(--unit));
-  height: calc(4.8 * var(--unit));
-  border-radius: 99px;
 }
 
 .stage-card[data-device="mobile"] #stage {

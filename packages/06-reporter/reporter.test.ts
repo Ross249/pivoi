@@ -170,6 +170,7 @@ test("REP-7 the offline device switch changes metrics, viewport and playback dat
       assert.equal(await page.locator("#focus").textContent(), expected.frames[0]?.focus?.label ?? "No focus observed");
       assert.equal(await page.locator("#overlay").getAttribute("viewBox"), `0 0 ${expected.viewport.width} ${expected.viewport.height}`);
       assert.equal(await page.locator(".device-shell").evaluate(shell => shell.getAnimations().length), 0);
+      assert.equal(await page.locator(".device-bezel").evaluate(el => getComputedStyle(el, "::after").content), "none");
       assert.equal(await page.locator("html").getAttribute("data-theme"), "dark");
       assert.equal(await page.locator("#heat").isHidden(), true);
     }
