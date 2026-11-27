@@ -1,10 +1,11 @@
 import { spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { count, failure, success, timestampMs } from "@pivoi/contracts";
-import { main, type ExitCode, type RunOptions } from "@pivoi/cli";
+import { formatRunFolderName, main, type ExitCode, type RunOptions } from "@pivoi/cli";
 import { coreMath } from "@pivoi/core-math";
 import { createCaptureDriver, createClock } from "@pivoi/driver-cdp";
 import { createFrameComparator, createSaliencyEngine } from "@pivoi/engine-saliency";
@@ -16,9 +17,12 @@ const root = fileURLToPath(new URL("../", import.meta.url));
 const version: string = JSON.parse(readFileSync(resolve(root, "package.json"), "utf8")).version;
 const runId = () => `${new Date().toISOString().replace(/[:.]/gu, "-")}-${process.pid}`;
 const artifact = (category: string) => resolve("artifacts", category, runId());
-const defaultAuditDirectory = () => {
+const defaultAuditDirectory = (options: RunOptions) => {
   const home = homedir();
-  return home ? join(home, "Downloads", "pivoi", runId()) : resolve("downloads", "pivoi", runId());
+  const base = home ? join(home, "Downloads", "pivoi") : resolve("downloads", "pivoi");
+  const stem = formatRunFolderName(options.capture.url, options.bothDevices ? "both" : (options.capture.device ?? "desktop"));
+  const name = `${stem}-${randomUUID()}`;
+  return join(base, options.artifacts ? name : `${name}.html`);
 };
 
 function run(bin: string, args: string[], cwd: string): Promise<ExitCode> {
@@ -139,10 +143,11 @@ process.exitCode = await main(process.argv.slice(2), {
   async open(path) {
     const executable =
       process.platform === "darwin" ? "open" : process.platform === "win32" ? "explorer.exe" : "xdg-open";
-    const code = await run(executable, [resolve(path, "report.html")], process.cwd());
+    const target = resolve(path);
+    const code = await run(executable, [target], process.cwd());
     return code === 0
       ? success(true)
-      : failure("REPORT_WRITE_FAILED", `Could not open ${resolve(path, "report.html")}.`);
+      : failure("REPORT_WRITE_FAILED", `Could not open ${target}.`);
   },
   async review(options) {
     const assets = resolve(root, "verification/golden-eval");

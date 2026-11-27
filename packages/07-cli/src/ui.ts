@@ -180,6 +180,7 @@ export function createProcessUi(config: {
   bothDevices: boolean;
   primaryDevice: string;
   replaying?: boolean;
+  artifacts?: boolean;
   viewportLabel: string;
   plain: boolean;
   terminal?: TerminalPort | undefined;
@@ -206,7 +207,7 @@ export function createProcessUi(config: {
     ...(config.bothDevices
       ? [{ key: "mobile", label: "mobile 412x839", state: "pending" as const, detail: "pending", ratio: 0 }]
       : []),
-    { key: "report", label: "report + filmstrip", state: "pending", detail: "pending", ratio: 0 },
+    { key: "report", label: config.artifacts ? "report + filmstrip" : "html report", state: "pending", detail: "pending", ratio: 0 },
   ];
 
   let activeStage = "STARTING";
@@ -356,7 +357,7 @@ export function createProcessUi(config: {
       const step = findStep("report");
       step.state = "active";
       step.ratio = 0.6;
-      step.detail = "rendering html + filmstrip";
+      step.detail = config.artifacts ? "rendering html + filmstrip" : "rendering html";
       activeStage = "WRITING";
       activeDevice = "report";
       activeStepNumber = steps.length;

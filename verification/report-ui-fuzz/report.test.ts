@@ -6,7 +6,7 @@ import { pathToFileURL } from "node:url";
 import { test } from "bun:test";
 import { chromium } from "playwright-core";
 import fc from "fast-check";
-import { auditReportSchema } from "@pivoi/contracts";
+import { auditReportFileSchema } from "@pivoi/contracts";
 import { runCli } from "../fixtures-server/verify.ts";
 import { verifyReportControls } from "../fixtures-server/report-controls.ts";
 import { verifyReportSelectors } from "../fixtures-server/report-selectors.ts";
@@ -22,10 +22,16 @@ test("50 interactions preserve a self-contained, responsive, error-free report",
   try {
     if (fixtures) {
       const audit = await runCli(["tooling/entry.ts"], ["run", fixtures.origin + "/fixtures/02-focal-cls-hijack",
-        "--offline-jev", "--saliency", "heuristic", "--out", reportDir], process.env, 10_000);
+        "--offline-jev", "--saliency", "heuristic", "--artifacts", "--out", reportDir], process.env, 10_000);
       assert.equal(audit.code, 0, audit.stderr);
     }
-    const report = auditReportSchema.parse(JSON.parse(await readFile(join(reportDir, "report.json"), "utf8")));
+    const parsed = auditReportFileSchema.parse(JSON.parse(await readFile(join(reportDir, "data", "report.json"), "utf8")));
+    const report = parsed.schemaVersion === "pivoi-report-bundle/1"
+      ? (() => {
+          assert.equal(parsed.devices.desktop.status, "ok");
+          return parsed.devices.desktop.report;
+        })()
+      : parsed;
     const context = await browser.newContext({ offline: true, viewport: { width: 1440, height: 900 }, serviceWorkers: "block" });
     const page = await context.newPage();
     const errors: string[] = [];

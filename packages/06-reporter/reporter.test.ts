@@ -1,15 +1,26 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "bun:test";
 import { chromium } from "playwright-core";
 import sharp from "sharp";
-import { auditReportSchema, frameId, pixelCoord, saliencyMapSchema, traceEntrySchema, type AuditReport, type TraceEntry } from "@pivoi/contracts";
+import {
+  auditReportBundleSchema,
+  auditReportSchema,
+  failure,
+  frameId,
+  pixelCoord,
+  saliencyMapSchema,
+  success,
+  traceEntrySchema,
+  type AuditReport,
+  type TraceEntry,
+} from "@pivoi/contracts";
 import { renderFilmstrip } from "./src/filmstrip.ts";
 import { buildFilmstripMark, buildGazeSketch } from "./src/gaze-sketch.ts";
 import { renderHtml } from "./src/html.ts";
-import { readReport, renderStatechart, writeFailure, writeReport } from "./src/index.ts";
+import { readReport, renderStatechart, writeAuditReports, writeFailure, writeReport } from "./src/index.ts";
 
 async function sampleReport(): Promise<AuditReport> {
   const png = (await sharp({ create: { width: 320, height: 200, channels: 3, background: "#f5f6fa" } }).png().toBuffer()).toString("base64");
@@ -165,28 +176,171 @@ test("REP-7 the offline device switch changes metrics, viewport and playback dat
   } finally { await browser.close(); }
 });
 
-test("REP-3 writeReport, readReport and writeFailure write atomically and refuse overwriting existing directories", async () => {
+test("REP-3 writeReport, readReport and writeFailure write standalone HTML by default, support --artifacts folders, and refuse overwriting existing targets", async () => {
   const root = await mkdtemp(join(tmpdir(), "pivoi-reporter-"));
   try {
     const report = await sampleReport();
+
+    const htmlFile = join(root, "2026-11-27_10-00-00_example.test.html");
+    const savedHtml = await writeReport(htmlFile, report, sampleTrace);
+    assert.equal(savedHtml.ok, true);
+    assert.deepEqual(await readdir(root), ["2026-11-27_10-00-00_example.test.html"]);
+    const loadedFromHtml = await readReport(htmlFile);
+    assert.deepEqual(loadedFromHtml, { ok: true, value: report });
+    const fileCollision = await writeReport(htmlFile, report, sampleTrace);
+    assert.equal(fileCollision.ok, false);
+    if (!fileCollision.ok) assert.equal(fileCollision.error.code, "REPORT_WRITE_FAILED");
+
+    const htmlOnlyDir = join(root, "html-only-dir");
+    const savedDir = await writeReport(htmlOnlyDir, report, sampleTrace);
+    assert.equal(savedDir.ok, true);
+    assert.deepEqual(await readdir(htmlOnlyDir), ["report.html"]);
+    assert.deepEqual(await readReport(htmlOnlyDir), { ok: true, value: report });
+
+    const failedHtml = join(root, "2026-11-27_10-00-01_example.test.html");
+    const savedFailedHtml = await writeFailure(failedHtml, { code: "TARGET_GONE", message: "Crashed" }, sampleTrace);
+    assert.equal(savedFailedHtml.ok, true);
+    if (savedFailedHtml.ok) assert.ok(savedFailedHtml.value.endsWith(".error.json"));
+    const failedHtmlJson = JSON.parse(await readFile(join(root, "2026-11-27_10-00-01_example.test.error.json"), "utf8"));
+    assert.equal(failedHtmlJson.code, "TARGET_GONE");
+
     const out = join(root, "run-1");
-    const saved = await writeReport(out, report, sampleTrace);
+    const saved = await writeReport(out, report, sampleTrace, { artifacts: true });
     assert.equal(saved.ok, true);
-    for (const file of ["report.json", "report.html", "scanpath-filmstrip.png", "statechart.mmd", "state-trace.jsonl"]) {
+    assert.deepEqual((await readdir(out)).sort(), ["data", "report.html"]);
+    for (const file of ["report.html", "data/report.json", "data/scanpath-filmstrip.png", "data/statechart.mmd", "data/state-trace.jsonl"]) {
       const info = await stat(join(out, file));
       assert.ok(info.size > 0, `Expected nonempty ${file}`);
     }
-    const loaded = await readReport(join(out, "report.json"));
-    assert.deepEqual(loaded, { ok: true, value: report });
-    const collision = await writeReport(out, report, sampleTrace);
+    const loadedFromFile = await readReport(join(out, "data", "report.json"));
+    assert.deepEqual(loadedFromFile, { ok: true, value: report });
+    const loadedFromDir = await readReport(out);
+    assert.deepEqual(loadedFromDir, { ok: true, value: report });
+    const collision = await writeReport(out, report, sampleTrace, { artifacts: true });
     assert.equal(collision.ok, false);
     if (!collision.ok) assert.equal(collision.error.code, "REPORT_WRITE_FAILED");
 
     const failedDir = join(root, "failed-1");
-    const failed = await writeFailure(failedDir, { code: "TARGET_GONE", message: "Crashed" }, sampleTrace);
+    const failed = await writeFailure(failedDir, { code: "TARGET_GONE", message: "Crashed" }, sampleTrace, { artifacts: true });
     assert.equal(failed.ok, true);
+    assert.deepEqual((await readdir(failedDir)).sort(), ["data", "error.json"]);
     const errorJson = JSON.parse(await readFile(join(failedDir, "error.json"), "utf8"));
     assert.equal(errorJson.code, "TARGET_GONE");
+    assert.ok((await stat(join(failedDir, "data", "statechart.mmd"))).size > 0);
+    assert.ok((await stat(join(failedDir, "data", "state-trace.jsonl"))).size > 0);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("REP-10 dual-device writeAuditReports aggregates desktop and mobile into a single HTML file by default and a data/ bundle with --artifacts", async () => {
+  const root = await mkdtemp(join(tmpdir(), "pivoi-reporter-dual-"));
+  try {
+    const desktop = auditReportSchema.parse({ ...(await sampleReport()), device: "desktop" });
+    const mobile = auditReportSchema.parse({
+      ...desktop,
+      device: "mobile",
+      viewport: { width: 412, height: 839 },
+      metrics: { ...desktop.metrics, TTFA: 180 },
+    });
+
+    const singleFile = join(root, "2026-11-27_10-00-00_example.test.html");
+    const savedSingle = await writeAuditReports(
+      singleFile,
+      { report: success(desktop), trace: sampleTrace },
+      { report: success(mobile), trace: sampleTrace },
+    );
+    assert.equal(savedSingle.ok, true);
+    assert.deepEqual(await readdir(root), ["2026-11-27_10-00-00_example.test.html"]);
+    const loadedBundleFromHtml = await readReport(singleFile);
+    assert.equal(loadedBundleFromHtml.ok, true);
+    if (loadedBundleFromHtml.ok) {
+      assert.equal(loadedBundleFromHtml.value.schemaVersion, "pivoi-report-bundle/1");
+      assert.equal(loadedBundleFromHtml.value.summary.desktop.status, "ok");
+      assert.equal(loadedBundleFromHtml.value.summary.mobile.status, "ok");
+      assert.equal(loadedBundleFromHtml.value.summary.desktop.metrics.TTFA, 100);
+      assert.equal(loadedBundleFromHtml.value.summary.mobile.metrics.TTFA, 180);
+    }
+
+    const partialFile = join(root, "2026-11-27_10-00-01_example.test.html");
+    const savedPartialFile = await writeAuditReports(
+      partialFile,
+      { report: success(desktop), trace: sampleTrace },
+      { report: failure("TARGET_GONE", "Mobile crashed"), trace: sampleTrace },
+    );
+    assert.equal(savedPartialFile.ok, true);
+    const loadedPartialFromHtml = await readReport(partialFile);
+    assert.equal(loadedPartialFromHtml.ok, true);
+    if (loadedPartialFromHtml.ok) {
+      assert.equal(loadedPartialFromHtml.value.schemaVersion, "pivoi-report-bundle/1");
+      assert.equal(loadedPartialFromHtml.value.devices.desktop.status, "ok");
+      assert.equal(loadedPartialFromHtml.value.devices.mobile.status, "error");
+    }
+
+    const bothDir = join(root, "both-ok");
+    const saved = await writeAuditReports(
+      bothDir,
+      { report: success(desktop), trace: sampleTrace },
+      { report: success(mobile), trace: sampleTrace },
+      { artifacts: true },
+    );
+    assert.equal(saved.ok, true);
+    assert.deepEqual((await readdir(bothDir)).sort(), ["data", "report.html"]);
+    assert.deepEqual((await readdir(join(bothDir, "data"))).sort(), [
+      "desktop-state-trace.jsonl",
+      "desktop-statechart.mmd",
+      "mobile-state-trace.jsonl",
+      "mobile-statechart.mmd",
+      "report.json",
+      "scanpath-filmstrip.png",
+    ]);
+
+    const bundle = auditReportBundleSchema.parse(JSON.parse(await readFile(join(bothDir, "data", "report.json"), "utf8")));
+    assert.equal(bundle.summary.desktop.status, "ok");
+    assert.equal(bundle.summary.mobile.status, "ok");
+    assert.equal(bundle.summary.desktop.metrics.TTFA, 100);
+    assert.equal(bundle.summary.mobile.metrics.TTFA, 180);
+    assert.deepEqual(await readReport(bothDir), { ok: true, value: bundle });
+
+    const [singleDesktopMeta, singleMobileMeta, combinedMeta] = await Promise.all([
+      sharp(await renderFilmstrip(desktop)).metadata(),
+      sharp(await renderFilmstrip(mobile)).metadata(),
+      sharp(join(bothDir, "data", "scanpath-filmstrip.png")).metadata(),
+    ]);
+    assert.equal(combinedMeta.format, "png");
+    assert.equal(combinedMeta.width, Math.max(singleDesktopMeta.width ?? 0, singleMobileMeta.width ?? 0));
+    assert.ok(
+      (combinedMeta.height ?? 0) > (singleDesktopMeta.height ?? 0) + (singleMobileMeta.height ?? 0),
+      "Combined filmstrip must stack desktop and mobile strips with labeled section headers.",
+    );
+
+    const partialDir = join(root, "partial");
+    const partial = await writeAuditReports(
+      partialDir,
+      { report: success(desktop), trace: sampleTrace },
+      { report: failure("TARGET_GONE", "Mobile crashed"), trace: sampleTrace },
+      { artifacts: true },
+    );
+    assert.equal(partial.ok, true);
+    assert.deepEqual((await readdir(partialDir)).sort(), ["data", "report.html"]);
+    const partialBundle = auditReportBundleSchema.parse(JSON.parse(await readFile(join(partialDir, "data", "report.json"), "utf8")));
+    assert.equal(partialBundle.devices.desktop.status, "ok");
+    assert.equal(partialBundle.devices.mobile.status, "error");
+    assert.equal(partialBundle.summary.mobile.status, "error");
+
+    const allFailedDir = join(root, "all-failed");
+    const allFailed = await writeAuditReports(
+      allFailedDir,
+      { report: failure("TARGET_GONE", "Desktop crashed"), trace: sampleTrace },
+      { report: failure("CAPTURE_HARD_TIMEOUT", "Mobile timed out"), trace: sampleTrace },
+      { artifacts: true },
+    );
+    assert.equal(allFailed.ok, true);
+    assert.deepEqual((await readdir(allFailedDir)).sort(), ["data", "error.json"]);
+    const err = JSON.parse(await readFile(join(allFailedDir, "error.json"), "utf8"));
+    assert.equal(err.code, "TARGET_GONE");
+    assert.equal(err.devices.desktop.code, "TARGET_GONE");
+    assert.equal(err.devices.mobile.code, "CAPTURE_HARD_TIMEOUT");
   } finally {
     await rm(root, { recursive: true, force: true });
   }

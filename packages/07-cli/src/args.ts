@@ -24,6 +24,7 @@ export interface RunOptions {
   saliency: RequestedSaliency;
   model: string | undefined;
   directory: string | undefined;
+  artifacts: boolean;
   cassettes: string | undefined;
   record: boolean;
   recapture: boolean;
@@ -88,6 +89,7 @@ const booleans = new Set([
   "attention-decay",
   "open",
   "no-open",
+  "artifacts",
   "bundle",
   "plain",
   "setup",
@@ -221,7 +223,7 @@ export function parseArguments(argv: readonly string[]): Command {
   if (kind === "diff") {
     const [baseline, current] = positional;
     if (positional.length !== 2 || !baseline || !current || flags.size) {
-      throw new Error("Usage: pivoi diff <baseline.json> <current.json>");
+      throw new Error("Usage: pivoi diff <baseline> <current>");
     }
     return { kind, baseline, current };
   }
@@ -284,6 +286,11 @@ export function parseArguments(argv: readonly string[]): Command {
   const hidden = flags.get("wait-hidden");
   const visible = flags.get("wait-for");
   if (hidden && visible) throw new Error("Choose one readiness signal: --wait-hidden or --wait-for.");
+  const directory = flags.get("out");
+  const artifacts = flags.has("artifacts");
+  if (artifacts && directory && /\.html?$/iu.test(directory)) {
+    throw new Error("--artifacts requires a directory path for --out, not an .html file.");
+  }
   return {
     kind: "run",
     options: {
@@ -302,7 +309,8 @@ export function parseArguments(argv: readonly string[]): Command {
       mode,
       saliency,
       model: flags.get("model"),
-      directory: flags.get("out"),
+      directory,
+      artifacts,
       cassettes: flags.get("cassettes"),
       record: flags.has("record"),
       recapture: flags.has("recapture"),

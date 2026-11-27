@@ -110,7 +110,7 @@ test("CLI-10 shrinking a running audit below 80x24 restores the terminal and swi
   assert.ok(screen.includes("\x1b[?25h"));
 });
 
-test("CLI-11 auditing a localhost dev server without --out writes process artifacts into ~/Downloads/pivoi", async () => {
+test("CLI-11 auditing a localhost dev server without --out writes a single standalone HTML report into ~/Downloads/pivoi", async () => {
   const workspace = await mkdtemp(join(tmpdir(), "pivoi-downloads-default-"));
   const home = join(workspace, "home");
   const cwd = join(workspace, "project");
@@ -145,12 +145,12 @@ test("CLI-11 auditing a localhost dev server without --out writes process artifa
     );
     assert.match(result.stdout, /Downloads[\\/]pivoi/u);
     const downloadsRoot = join(home, "Downloads", "pivoi");
-    const runs = await readdir(downloadsRoot);
-    assert.equal(runs.length, 1, `Expected one run folder under ${downloadsRoot}`);
-    const out = join(downloadsRoot, runs[0]!);
-    for (const file of ["report.html", "report.json", "scanpath-filmstrip.png", "statechart.mmd", "state-trace.jsonl"]) {
-      assert.ok((await stat(join(out, file))).size > 0, `Missing ${file} in ${out}`);
-    }
+    const entries = await readdir(downloadsRoot);
+    assert.equal(entries.length, 1, `Expected one standalone HTML report under ${downloadsRoot}`);
+    assert.match(entries[0]!, new RegExp(`^\\d{4}-\\d{2}-\\d{2}_\\d{2}-\\d{2}-\\d{2}_localhost-${address.port}_desktop-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\\.html$`, "u"));
+    const reportPath = join(downloadsRoot, entries[0]!);
+    assert.ok((await stat(reportPath)).isFile(), `Expected ${reportPath} to be a single file`);
+    assert.ok((await stat(reportPath)).size > 0, `Expected non-empty HTML report at ${reportPath}`);
     assert.deepEqual(await readdir(cwd), [], "Auditing without --out must not pollute the project working directory.");
   } finally {
     server.closeAllConnections();

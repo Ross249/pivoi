@@ -135,6 +135,12 @@ function payload(report: AuditReport, id: string, device: string): string {
   return `<script type="application/json" id="${id}" data-device="${device}">${metadata}</script>${images.join("")}`;
 }
 
+function noticePayload(notice?: CaptureNotice): string {
+  if (!notice || typeof notice === "string") return "";
+  const serialized = JSON.stringify(notice).replaceAll("<", "\\u003c").replaceAll("\u2028", "\\u2028").replaceAll("\u2029", "\\u2029");
+  return `<script type="application/json" id="notice-data">${serialized}</script>`;
+}
+
 const script = `(${mountStudio})(${mountPlayer}, ${mountPanels}, ${bindStudioTips}, ${heatPixels}, ${buildGazeSketch});`;
 
 export function renderHtml(report: AuditReport, mobile?: AuditReport, notice?: CaptureNotice): string {
@@ -144,6 +150,6 @@ export function renderHtml(report: AuditReport, mobile?: AuditReport, notice?: C
 <title>Pivoi · Visual Attention Audit</title><style>${styles}</style></head><body><div class="page">
 ${studioLayout(report, mobile, notice)}</div>
 ${alternate ? `<template id="alternate-panels">${mobile && (mobile.url !== report.url || mobile.favicon !== report.favicon) ? siteLink(mobile.url, mobile.favicon) : ""}${alternate.kpis}${alternate.inspector}</template>` : ""}
-${payload(report, "data", mobile ? "desktop" : report.device ?? "desktop")}${mobile ? payload(mobile, "mobile-data", "mobile") : ""}
+${payload(report, "data", mobile ? "desktop" : report.device ?? "desktop")}${mobile ? payload(mobile, "mobile-data", "mobile") : ""}${noticePayload(notice)}
 <script>${script}</script></body></html>`;
 }
