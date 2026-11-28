@@ -75,6 +75,13 @@
       }
     },
     {
+      "files": ["packages/*/src/**/*.ts", "tooling/**/*.ts", "verification/golden-eval/**/*.ts", "verification/cassettes/*.ts", "verification/fixtures-server/verify.ts"],
+      "excludeFiles": ["**/*.test.ts", "tooling/oxlint-plugin-gaze/**", "tooling/static.ts"],
+      "rules": {
+        "gaze/single-contract-format": "error"
+      }
+    },
+    {
       "files": ["**/*.test.ts"],
       "rules": {
         "no-control-regex": "off"

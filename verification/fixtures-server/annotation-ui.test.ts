@@ -44,7 +44,7 @@ async function exported(p: Page) {
     .split("\n")
     .map((s) => JSON.parse(s));
 }
-test("BOX-UI1 a drag creates a four-corner box from its endpoints, including reverse drags and cancellation", async () => {
+test("BOX-UI1 a drag creates a normalized rectangle from its endpoints, including reverse drags and cancellation", async () => {
   const p = await page();
   try {
     const target = p.locator("#after-paint");
@@ -54,77 +54,78 @@ test("BOX-UI1 a drag creates a four-corner box from its endpoints, including rev
     const move = (x: number, y: number) => p.mouse.move(box.x + box.width * x, box.y + box.height * y);
     await move(0.7, 0.65);
     await p.mouse.down();
-    // A detour must not turn a rectangle into a freehand polygon.
+    // Only the drag endpoints determine the rectangle.
     await move(0.9, 0.3);
     await move(0.2, 0.25);
-    const preview = await target.locator("polygon.active").getAttribute("points");
-    assert.equal(preview?.trim().split(/\s+/u).length, 4);
+    const preview = target.locator("rect.active");
+    assert.ok(Math.abs(Number(await preview.getAttribute("width")) - 500) < 2);
+    assert.ok(Math.abs(Number(await preview.getAttribute("height")) - 400) < 2);
     await p.mouse.up();
     await p.locator("#complete").click();
     const a = (await exported(p))[0];
-    assert.equal(a.source, "rectangle");
-    const expected = [[0.2, 0.25], [0.7, 0.25], [0.7, 0.65], [0.2, 0.65]];
-    assert.equal(a.regions[0].points.length, 4);
-    for (const [i, point] of a.regions[0].points.entries()) {
-      assert.ok(Math.abs(point.x - expected[i]![0]!) < 0.002);
-      assert.ok(Math.abs(point.y - expected[i]![1]!) < 0.002);
+    assert.ok(!("source" in a));
+    const expected = { x: 0.2, y: 0.25, width: 0.5, height: 0.4 };
+    for (const key of ["x", "y", "width", "height"] as const) {
+      assert.ok(Math.abs(a.regions[0].rect[key] - expected[key]) < 0.002);
+      assert.equal(a.regions[0].rect[key], Math.round(a.regions[0].rect[key] * 100000) / 100000);
     }
     await move(0.3, 0.3);
     await p.mouse.down();
     await move(0.6, 0.6);
     await p.keyboard.press("Escape");
     await p.mouse.up();
-    assert.equal(await target.locator("polygon").count(), 1);
+    assert.equal(await target.locator("rect").count(), 1);
     assert.match(await p.locator("#answer-status").innerText(), /Completed/u);
     await target.click({ position: { x: box.width * 0.4, y: box.height * 0.4 } });
-    assert.equal(await target.locator("polygon").count(), 1);
+    assert.equal(await target.locator("rect").count(), 1);
     // Pointer capture must clamp a drag released outside the image.
     await move(0.3, 0.3);
     await p.mouse.down();
     await move(1.2, 1.2);
     await p.mouse.up();
     await p.locator("#complete").click();
-    const edge = (await exported(p))[0].regions[1].points;
-    assert.deepEqual(edge[2], { x: 1, y: 1 });
+    const edge = (await exported(p))[0].regions[1].rect;
+    for (const key of ["x", "y", "width", "height"] as const)
+      assert.equal(edge[key], Math.round(edge[key] * 100000) / 100000);
+    assert.equal(edge.x + edge.width, 1);
+    assert.equal(edge.y + edge.height, 1);
     await p.locator("#undo").click();
-    assert.equal(await target.locator("polygon").count(), 1);
+    assert.equal(await target.locator("rect").count(), 1);
   } finally {
     await p.close();
   }
 });
 
-test("BOX-UI2 legacy freehand drafts survive reload and retain their geometry when a box is added", async () => {
+test("BOX-UI2 superseded polygon drafts are rejected and new rectangle drafts survive reload", async () => {
   const p = await page();
   try {
     const sheet = publicSheet(await readCorpus()), s = sheet.samples[0]!;
-    const legacy = {
-      ...emptyRecord(sheet.id, s, "legacy-box-compatibility"),
+    const obsolete = {
+      ...emptyRecord(sheet.id, s, "rectangle-schema-rejection"),
+      schemaVersion: "pivoi-review/4",
       source: "freehand",
       focusType: "regions",
       regions: [{ id: "original", points: [{ x: 0.1, y: 0.1 }, { x: 0.35, y: 0.1 }, { x: 0.2, y: 0.4 }] }],
     };
-    await p.addInitScript(({ id, sampleId, legacy }) => {
+    await p.addInitScript(({ id, sampleId, obsolete }) => {
       const prefix = "pivoi-paint-" + id;
-      localStorage.setItem(prefix + ":active", JSON.stringify(legacy.reviewer));
-      localStorage.setItem(prefix + ":reviewer:" + legacy.reviewer, JSON.stringify(sampleId));
-      const key = prefix + ":reviewer:" + legacy.reviewer + ":sample:" + sampleId;
-      if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify(legacy));
-    }, { id: sheet.id, sampleId: s.id, legacy });
+      localStorage.setItem(prefix + ":active", JSON.stringify(obsolete.reviewer));
+      localStorage.setItem(prefix + ":reviewer:" + obsolete.reviewer, JSON.stringify(sampleId));
+      const key = prefix + ":reviewer:" + obsolete.reviewer + ":sample:" + sampleId;
+      if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify(obsolete));
+    }, { id: sheet.id, sampleId: s.id, obsolete });
     await p.reload();
-    assert.equal(await p.locator("#after-paint polygon").count(), 1);
-    const b = await p.locator("#after-paint").boundingBox();
-    assert.ok(b);
-    await p.mouse.move(b.x + b.width * 0.5, b.y + b.height * 0.5);
-    await p.mouse.down();
-    await p.mouse.move(b.x + b.width * 0.8, b.y + b.height * 0.8);
-    await p.mouse.up();
+    assert.equal(await p.locator("#after-paint rect").count(), 0);
+    assert.match(await p.locator("#notice").innerText(), /saved draft does not match/u);
+    await draw(p);
     await p.locator("#complete").click();
     const result = (await exported(p))[0];
-    assert.equal(result.source, "mixed");
-    assert.deepEqual(result.regions[0], legacy.regions[0]);
-    assert.equal(result.regions[1].points.length, 4);
+    assert.equal(result.schemaVersion, "pivoi-review/5");
+    assert.ok(!("source" in result));
+    assert.equal(result.regions.length, 1);
+    assert.ok(result.regions[0].rect.width > 0 && result.regions[0].rect.height > 0);
     await p.reload();
-    assert.equal(await p.locator("#after-paint polygon").count(), 2);
+    assert.equal(await p.locator("#after-paint rect").count(), 1);
   } finally {
     await p.close();
   }
@@ -134,7 +135,7 @@ test("AUDIT-UI1 typing a name then directly drawing needs no Tab and notes prese
   try {
     await p.locator("#reviewer").fill("Direct");
     await draw(p);
-    assert.equal(await p.locator("#after-paint polygon").count(), 1);
+    assert.equal(await p.locator("#after-paint rect").count(), 1);
     await p.locator("#complete").click();
     if (await p.locator("#details").isHidden()) await p.locator("#details-toggle").click();
     await p.locator("#note").fill("After completing a drawing");
@@ -261,7 +262,7 @@ test("AUDIT-UI4 shortcuts, blank starts, shift recovery, zoom diff and Escape fo
     await p.keyboard.press("Escape");
     await p.mouse.up();
     assert.equal(await p.locator("#zoom").isVisible(), false);
-    assert.equal(await p.locator("#after-paint polygon").count(), 1);
+    assert.equal(await p.locator("#after-paint rect").count(), 1);
     await p.locator("#draw-tool").click();
     await p.keyboard.press("Space");
     assert.equal(await p.locator("#pair").getAttribute("data-side"), "before");
@@ -269,7 +270,7 @@ test("AUDIT-UI4 shortcuts, blank starts, shift recovery, zoom diff and Escape fo
     assert.equal(await p.locator("#pair").getAttribute("data-side"), "after");
     await draw(p);
     await p.keyboard.press("Z");
-    assert.equal(await p.locator("#after-paint polygon").count(), 1);
+    assert.equal(await p.locator("#after-paint rect").count(), 1);
     await p.keyboard.press("B");
     await p.keyboard.press("Enter");
     assert.match(await p.locator("#answer-status").innerText(), /Completed/u);
@@ -279,14 +280,14 @@ test("AUDIT-UI4 shortcuts, blank starts, shift recovery, zoom diff and Escape fo
     for (const key of ["Space", "D", "Z", "B", "Enter", "ArrowLeft", "ArrowRight"])
       await p.locator("#note").press(key);
     assert.equal(await p.locator("#sample").inputValue(), current);
-    assert.equal(await p.locator("#after-paint polygon").count(), 1);
+    assert.equal(await p.locator("#after-paint rect").count(), 1);
     await p.locator("#draw-tool").click();
     await p.keyboard.press("ArrowRight");
     assert.equal(await p.locator("#sample").inputValue(), String(Number(current) + 1));
     await p.keyboard.press("ArrowLeft");
     assert.equal(await p.locator("#sample").inputValue(), current);
     await p.locator("#clear").click();
-    assert.equal(await p.locator("#after-paint polygon").count(), 0);
+    assert.equal(await p.locator("#after-paint rect").count(), 0);
   } finally {
     await p.close();
   }
@@ -314,7 +315,7 @@ test("AUDIT-UI5 conflicting, malformed and multi-reviewer imports are atomic; re
       }),
     );
     await p.locator("#sample").selectOption("0");
-    assert.equal(await p.locator("#after-paint polygon").count(), 1);
+    assert.equal(await p.locator("#after-paint rect").count(), 1);
     for (const text of [
       "bad json",
       JSON.stringify(a) + "\n" + JSON.stringify({ ...a, reviewer: "Different" }),
@@ -322,7 +323,7 @@ test("AUDIT-UI5 conflicting, malformed and multi-reviewer imports are atomic; re
     ]) {
       await importText(text);
       assert.match(await p.locator("#notice").innerText(), /Import failed/u);
-      assert.equal(await p.locator("#after-paint polygon").count(), 1);
+      assert.equal(await p.locator("#after-paint rect").count(), 1);
     }
     const full = {
       ...a,
@@ -332,7 +333,7 @@ test("AUDIT-UI5 conflicting, malformed and multi-reviewer imports are atomic; re
     await importText(JSON.stringify(full));
     await p.locator("#sample").selectOption("0");
     await draw(p);
-    assert.equal(await p.locator("#after-paint polygon").count(), 12);
+    assert.equal(await p.locator("#after-paint rect").count(), 12);
     assert.match(await p.locator("#notice").innerText(), /up to 12/u);
   } finally {
     await p.close();
@@ -386,13 +387,13 @@ test("AUDIT-UI7 touch drags create boxes immediately after entering a name on mo
       });
     }
     await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-    assert.equal(await p.locator("#after-paint polygon").count(), 1);
+    assert.equal(await p.locator("#after-paint rect").count(), 1);
     await p.locator("#complete").click();
     const rows = await exported(p);
     assert.equal(rows.length, 1);
     assert.equal(rows[0].reviewer, "automated-touch-QA");
-    assert.equal(rows[0].regions[0].points.length, 4);
-    assert.equal(rows[0].source, "rectangle");
+    assert.ok(rows[0].regions[0].rect.width > 0 && rows[0].regions[0].rect.height > 0);
+    assert.ok(!("source" in rows[0]));
   } finally {
     await context.close();
   }
@@ -408,13 +409,13 @@ test("AUDIT-UI8 first-time reviewers draw without a name or scroll jump and relo
       const y = await p.evaluate(() => scrollY);
       if (viewport.width < 700) assert.ok(y > 0);
       await draw(p);
-      assert.equal(await p.locator("#after-paint polygon").count(), 1);
+      assert.equal(await p.locator("#after-paint rect").count(), 1);
       assert.ok(Math.abs((await p.evaluate(() => scrollY)) - y) < 2, "drawing must not scroll to the reviewer field");
       const reviewer = await p.locator("#reviewer").inputValue();
       assert.ok(reviewer.trim());
       await p.reload();
       assert.equal(await p.locator("#reviewer").inputValue(), reviewer);
-      assert.equal(await p.locator("#after-paint polygon").count(), 1);
+      assert.equal(await p.locator("#after-paint rect").count(), 1);
       await p.locator("#complete").click();
       const rows = await exported(p);
       assert.equal(rows[0].reviewer, reviewer);
@@ -450,7 +451,7 @@ test("AUDIT-UI9 queue filters preserve judgments and removing the last region ex
     assert.equal(await p.locator("#draw-tool").getAttribute("aria-pressed"), "true");
     assert.equal(await p.locator("#complete").isDisabled(), true);
     await p.locator("#undo").click();
-    assert.equal(await p.locator("#after-paint polygon").count(), 1);
+    assert.equal(await p.locator("#after-paint rect").count(), 1);
     await p.locator("#complete").click();
     await p.locator("#json-open").click();
     const answer = JSON.parse(await p.locator("#json-record").innerText());

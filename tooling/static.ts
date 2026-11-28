@@ -111,6 +111,18 @@ async function verifyLint(): Promise<void> {
     ["07-cli", "export function fail(): never { throw Error('boom'); }", "unicorn(throw-new-error)"],
     ["07-cli", "export function first(items: readonly string[]): string { return items[0]!; }", "typescript(no-non-null-assertion)"],
     ["07-cli", 'import { test } from "node:test"; void test;', "eslint(no-restricted-imports)"],
+    ["00-contracts", 'export const oldReport = "pivoi-report/1";', "gaze(single-contract-format)"],
+    ["00-contracts", 'export const oldBundle = "pivoi-report-bundle/1";', "gaze(single-contract-format)"],
+    ["07-cli", 'export const flag = "--offline-jev";', "gaze(single-contract-format)"],
+    ["07-cli", 'export const flag = "--max-wait-for-load";', "gaze(single-contract-format)"],
+    ["00-contracts", 'export const auditReportFileSchema = z.union([first, second]);', "gaze(single-contract-format)"],
+    ["00-contracts", 'export const report = { schemaVersion: 1 };', "gaze(single-contract-format)"],
+    ["00-contracts", 'export const schema = z.object({ "schemaVersion": z.literal(1) });', "gaze(single-contract-format)"],
+    ["00-contracts", 'export interface Snapshot { schemaVersion: number; }', "gaze(single-contract-format)"],
+    ["00-contracts", 'export const schema = z.object({ schemaVersion: z.union([old, current]) });', "gaze(single-contract-format)"],
+    ["00-contracts", 'export const auditReportSchema = z.union([old, current]);', "gaze(single-contract-format)"],
+    ["00-contracts", 'export const schema = z.discriminatedUnion("schemaVersion", [old, current]);', "gaze(single-contract-format)"],
+    ["00-contracts", 'export interface Snapshot { schemaVersion: "pivoi-format/1" | "pivoi-format/2"; }', "gaze(single-contract-format)"],
   ];
 
   const negativeDir = await mkdtemp(join(tmpdir(), "pivoi-negative-lint-"));
@@ -132,6 +144,16 @@ async function verifyLint(): Promise<void> {
     }
     const toolingDir = join(negativeDir, "tooling");
     await mkdir(toolingDir, { recursive: true });
+    const retiredCapture = join(toolingDir, "negative-capture.ts");
+    await writeFile(retiredCapture, 'export const captureVersion = "pivoi-capture/1";\n');
+    written.push({ file: retiredCapture, expected: "gaze(single-contract-format)" });
+    const currentContracts = join(toolingDir, "positive-contracts.ts");
+    await writeFile(currentContracts, [
+      'export const report = { schemaVersion: "pivoi-report/2", devices: {} };',
+      'export const captureVersion = "pivoi-capture/2";',
+      'export interface Snapshot { schemaVersion: "pivoi-verification/1"; }',
+      'export const port = { fallback: "local", clipboard: "copy" };',
+    ].join("\n") + "\n");
     const toolingSlop = join(toolingDir, "negative-slop.ts");
     await writeFile(toolingSlop, "// TODO workaround\nexport const sample = true;\n");
     written.push({ file: toolingSlop, expected: "gaze(no-comment-slop)" });
@@ -139,6 +161,8 @@ async function verifyLint(): Promise<void> {
       ["--config", negativeConfigPath, join(negativeDir, "packages"), toolingDir],
       negativeDir,
     );
+    assert.equal(diagnostics.some(diag => resolve(negativeDir, diag.filename) === resolve(currentContracts)), false,
+      `Current contracts and operational fallback must pass lint: ${JSON.stringify(diagnostics)}`);
     for (const { file, expected } of written) {
       const hit = diagnostics.some(diag => resolve(negativeDir, diag.filename) === resolve(file) && diag.code === expected);
       assert.ok(
@@ -176,7 +200,7 @@ async function verifyLint(): Promise<void> {
   } finally {
     await rm(weakDir, { recursive: true, force: true });
   }
-  console.log(`${examples.length + 2} negative lint examples rejected with repair guidance`);
+  console.log(`${examples.length + 3} negative lint examples rejected with repair guidance`);
 }
 
 interface PackageManifest {

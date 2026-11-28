@@ -81,13 +81,13 @@ test("PAINT-UI1 rectangular regions replace candidate choices and survive reload
     assert.doesNotMatch(masked ?? "", /"(?:candidates|weight|motion|transition|state|dom)"\s*:/u);
     await drawBox(page);
     await drawBox(page, "#after-paint", 0.72, 0.65);
-    assert.equal(await page.locator("#after-paint polygon").count(), 2);
+    assert.equal(await page.locator("#after-paint rect").count(), 2);
     await page.locator("#undo").click();
-    assert.equal(await page.locator("#after-paint polygon").count(), 1);
+    assert.equal(await page.locator("#after-paint rect").count(), 1);
     await page.locator("#enlarge").click();
     await drawBox(page, "#zoom-paint", 0.72, 0.65);
     await page.locator("#close").click();
-    assert.equal(await page.locator("#after-paint polygon").count(), 2);
+    assert.equal(await page.locator("#after-paint rect").count(), 2);
     await page.locator("#shift-tool").click();
     await page.locator("#before-paint").click({ position: { x: 60, y: 55 } });
     await page.locator("#after-paint").click({ position: { x: 150, y: 160 } });
@@ -96,28 +96,25 @@ test("PAINT-UI1 rectangular regions replace candidate choices and survive reload
     await page.locator("#complete").click();
     await page.reload();
     assert.equal(await page.locator("#sample").inputValue(), String(index));
-    assert.equal(await page.locator("#after-paint polygon").count(), 2);
+    assert.equal(await page.locator("#after-paint rect").count(), 2);
     const { path, rows } = await exported(page);
     assert.equal(rows.length, 1);
     const a = rows[0];
-    assert.equal(a.schemaVersion, "pivoi-review/4");
+    assert.equal(a.schemaVersion, "pivoi-review/5");
     assert.equal(a.regions.length, 2);
     assert.equal(a.hijacked, "yes");
     assert.ok(a.attentionShift);
-    assert.equal(a.source, "rectangle");
-    assert.ok(a.regions.every((r: { points: unknown[] }) => r.points.length === 4));
-    assert.ok(
-      a.regions[0].points.every(
-        (p: { x: number; y: number }) => p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1,
-      ),
-    );
+    assert.ok(!("source" in a));
+    assert.ok(a.regions.every((r: { rect: { width: number; height: number } }) => r.rect.width > 0 && r.rect.height > 0));
+    const rect = a.regions[0].rect;
+    assert.ok(rect.x >= 0 && rect.y >= 0 && rect.x + rect.width <= 1 && rect.y + rect.height <= 1);
     assert.ok(!("candidateIndex" in a) && !("presentedCandidateOrder" in a));
     const second = await pageAt();
     try {
       await second.locator("#import").setInputFiles(path);
       await second.waitForFunction(() => document.querySelector("#notice")?.textContent?.includes("Imported"));
       await second.locator("#sample").selectOption(String(index));
-      assert.equal(await second.locator("#after-paint polygon").count(), 2);
+      assert.equal(await second.locator("#after-paint rect").count(), 2);
     } finally {
       await second.close();
     }
@@ -161,14 +158,14 @@ for (const [width, height] of [
       await page.locator("#complete").click();
       const { rows } = await exported(page, `geometry-${width}.jsonl`);
       assert.equal(rows[0].viewedDiff, true);
-      assert.ok(Math.abs(rows[0].regions[0].points[0].x - 0.31) < 0.01);
-      assert.ok(Math.abs(rows[0].regions[0].points[0].y - 0.3) < 0.01);
+      assert.ok(Math.abs(rows[0].regions[0].rect.x - 0.31) < 0.01);
+      assert.ok(Math.abs(rows[0].regions[0].rect.y - 0.3) < 0.01);
       await page.locator("#mode").click();
       await drawBox(page);
       await page.locator("#complete").click();
       const flip = await exported(page, `flip-${width}.jsonl`);
-      assert.ok(Math.abs(flip.rows[0].regions.at(-1).points[0].x - 0.31) < 0.01);
-      assert.ok(Math.abs(flip.rows[0].regions.at(-1).points[0].y - 0.3) < 0.01);
+      assert.ok(Math.abs(flip.rows[0].regions.at(-1).rect.x - 0.31) < 0.01);
+      assert.ok(Math.abs(flip.rows[0].regions.at(-1).rect.y - 0.3) < 0.01);
       const evidence = process.env.PIVOI_VERIFY_DIR ?? process.env.PIVOI_REVIEW_EVIDENCE;
       if (evidence) await page.screenshot({ path: join(evidence, `paint-${width}.png`), fullPage: true });
     } finally {
@@ -183,7 +180,7 @@ test("PAINT-UI3 no-change, invalid samples and incomplete drawings retain distin
     await page.locator("#next").click();
     await drawBox(page);
     await page.reload();
-    assert.equal(await page.locator("#after-paint polygon").count(), 1);
+    assert.equal(await page.locator("#after-paint rect").count(), 1);
     const result = await exported(page, "partial.jsonl");
     assert.equal(result.rows.length, 1);
     assert.equal(result.rows[0].focusType, "no_clear_focus");
@@ -193,7 +190,7 @@ test("PAINT-UI3 no-change, invalid samples and incomplete drawings retain distin
     assert.equal(invalid.rows[1].focusType, "invalid_sample");
     assert.equal(invalid.rows[1].regions.length, 0);
     await page.locator("#undo").click();
-    assert.equal(await page.locator("#after-paint polygon").count(), 1);
+    assert.equal(await page.locator("#after-paint rect").count(), 1);
   } finally {
     await page.close();
   }

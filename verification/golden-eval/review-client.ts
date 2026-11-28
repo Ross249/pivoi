@@ -1,5 +1,5 @@
 import { emptyRecord, parseAnnotation, type Annotation, type ReviewSheet } from "./annotation.ts";
-import { polygonArea, type PaintPoint } from "./regions.ts";
+import { regionArea, type PaintPoint, type PaintRect } from "./regions.ts";
 const el = <T extends Element = HTMLElement>(id: string) => document.getElementById(id) as unknown as T;
 const input = (id: string) => el<HTMLInputElement>(id);
 const sheet: ReviewSheet = JSON.parse(el("corpus").textContent!);
@@ -28,7 +28,7 @@ let started = performance.now(),
 let stroke: { pointer: number; target: SVGSVGElement; start: PaintPoint; end: PaintPoint } | null = null;
 const histories = new Map<string, Annotation[]>();
 const sample = () => sheet.samples[current]!;
-const record = () => (answers[sample().id] ??= { ...emptyRecord(sheet.id, sample(), reviewer), source: "rectangle" });
+const record = () => (answers[sample().id] ??= emptyRecord(sheet.id, sample(), reviewer));
 const userKey = () => prefix + ":reviewer:" + encodeURIComponent(reviewer);
 const rowKey = (id: string) => userKey() + ":sample:" + encodeURIComponent(id);
 function readStored(key: string): unknown {
@@ -189,12 +189,12 @@ function svgNode<K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<str
   for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, value);
   return node;
 }
-function polygon(target: SVGSVGElement, points: PaintPoint[], active = false) {
+function rectangle(target: SVGSVGElement, rect: PaintRect, active = false) {
   target.append(
-    svgNode("polygon", {
-      points: points.map((p) => `${p.x * 1000},${p.y * 1000}`).join(" "),
+    svgNode("rect", {
+      x: String(rect.x * 1000), y: String(rect.y * 1000),
+      width: String(rect.width * 1000), height: String(rect.height * 1000),
       class: "region" + (active ? " active" : ""),
-      "fill-rule": "evenodd",
     }),
   );
 }
@@ -214,8 +214,8 @@ function paint(target: SVGSVGElement, which: "before" | "after") {
   target.replaceChildren();
   const a = record();
   if (which === "after") {
-    for (const region of a.regions) polygon(target, region.points);
-    if (stroke) polygon(target, rectanglePoints(stroke.start, stroke.end), true);
+    for (const region of a.regions) rectangle(target, region.rect);
+    if (stroke) rectangle(target, rectangleBounds(stroke.start, stroke.end), true);
     if (a.attentionShift) marker(target, a.attentionShift.to, "B");
   } else if (a.attentionShift || shiftFrom) marker(target, a.attentionShift?.from ?? shiftFrom!, "A");
 }
@@ -369,18 +369,21 @@ function renderRegions() {
     list.append(button);
   }
 }
+function round5(n: number): number {
+  return Math.round(n * 100000) / 100000;
+}
 function position(event: PointerEvent, target: SVGSVGElement): PaintPoint {
   const box = target.getBoundingClientRect();
-  const clamp = (n: number) => Math.round(Math.min(1, Math.max(0, n)) * 100000) / 100000;
+  const clamp = (n: number) => round5(Math.min(1, Math.max(0, n)));
   return {
     x: clamp((event.clientX - box.left) / box.width),
     y: clamp((event.clientY - box.top) / box.height),
   };
 }
-function rectanglePoints(start: PaintPoint, end: PaintPoint): PaintPoint[] {
+function rectangleBounds(start: PaintPoint, end: PaintPoint): PaintRect {
   const left = Math.min(start.x, end.x), right = Math.max(start.x, end.x);
   const top = Math.min(start.y, end.y), bottom = Math.max(start.y, end.y);
-  return [{ x: left, y: top }, { x: right, y: top }, { x: right, y: bottom }, { x: left, y: bottom }];
+  return { x: left, y: top, width: round5(right - left), height: round5(bottom - top) };
 }
 function attachCanvas(id: string, which: "before" | "after") {
   const target = el<SVGSVGElement>(id);
@@ -424,18 +427,17 @@ function attachCanvas(id: string, which: "before" | "after") {
   });
   target.addEventListener("pointerup", (event) => {
     if (!stroke || stroke.pointer !== event.pointerId || stroke.target !== target) return;
-    const points = rectanglePoints(stroke.start, position(event, target));
+    const rect = rectangleBounds(stroke.start, position(event, target));
     stroke = null;
     target.releasePointerCapture(event.pointerId);
-    if (polygonArea(points) < 0.00001) {
+    if (regionArea(rect) < 0.00001) {
       notice("Press and drag to the opposite corner to draw a box with visible area.");
       paintAll();
       return;
     }
     remember();
-    record().source = !record().regions.length || record().source === "rectangle" ? "rectangle" : "mixed";
     record().focusType = "regions";
-    record().regions.push({ id: crypto.randomUUID(), points });
+    record().regions.push({ id: crypto.randomUUID(), rect });
     edited();
   });
   target.addEventListener("pointercancel", (event) => {

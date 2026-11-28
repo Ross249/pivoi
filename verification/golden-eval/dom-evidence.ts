@@ -7,7 +7,7 @@ import { domNodeSchema, type DomNode } from "@pivoi/contracts";
 export interface DomEvidence {
   schemaVersion: "pivoi-dom/1";
   imageSha256: string;
-  source: "capture-snapshot" | "archived-regions" | "candidate-only";
+  source: "capture-snapshot";
   timestampMs: number;
   skewMs: number | null;
   nodes: DomNode[];
@@ -35,7 +35,7 @@ export async function readDom(
   const data: DomEvidence = JSON.parse(bytes.toString("utf8"));
   assert.equal(data.schemaVersion, "pivoi-dom/1");
   assert.equal(data.imageSha256, imageSha256, "DOM belongs to a different screenshot");
-  assert.ok(["capture-snapshot", "archived-regions", "candidate-only"].includes(data.source));
+  assert.equal(data.source, "capture-snapshot");
   assert.ok(Number.isFinite(data.timestampMs) && data.timestampMs >= 0);
   assert.ok(data.skewMs === null || (Number.isFinite(data.skewMs) && data.skewMs >= 0));
   data.nodes = domNodeSchema.array().max(900).parse(data.nodes);

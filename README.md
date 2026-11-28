@@ -84,7 +84,7 @@ Add `--artifacts` to save a folder with raw data alongside `report.html`:
 - `data/scanpath-filmstrip.png` — keyframe strip with gaze overlay
 - `data/*statechart.mmd` & `data/*state-trace.jsonl` — capture state traces
 
-HTML and JSON use one `pivoi-report/2` contract: `devices` contains desktop and/or mobile success or error entries, with matching `summary` entries. The HTML embeds the complete report in a single `#data` payload, including DOM evidence. Older report formats are rejected; regenerate them with the current CLI. Corpus manifests must select a device explicitly.
+HTML and JSON use one `pivoi-report/2` contract: `devices` contains desktop and/or mobile success or error entries, with matching `summary` entries. The HTML embeds the complete report in a single `#data` payload, including DOM evidence. Older report and annotation formats are rejected; regenerate them with the current CLI. Corpus manifests must select a device explicitly.
 
 `pivoi diff` accepts `.html` reports, audit folders (reads `report.html`), or `.json` files.
 

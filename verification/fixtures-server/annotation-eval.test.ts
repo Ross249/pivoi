@@ -20,12 +20,7 @@ async function answers() {
     regions: [
       {
         id: "whole",
-        points: [
-          { x: 0, y: 0 },
-          { x: 1, y: 0 },
-          { x: 1, y: 1 },
-          { x: 0, y: 1 },
-        ],
+        rect: { x: 0, y: 0, width: 1, height: 1 },
       },
     ],
     attentionShift: !s.beforeIsBlank && n++ % 2 === 0 ? { from: { x: 0, y: 0 }, to: { x: 1, y: 1 } } : null,

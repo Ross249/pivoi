@@ -230,7 +230,7 @@ test("GOLD-4 report-derived corpora quarantine the challenged and stale frame an
   }
 });
 
-test("GOLD-5 an exported freehand annotation requires complete judgments and valid screenshot-bound geometry", async () => {
+test("GOLD-5 an exported rectangle annotation requires complete judgments and valid screenshot-bound geometry", async () => {
   const { parseAnnotation, emptyRecord } = await import("./annotation.ts");
   const { publicSheet } = await import("./corpus.ts");
   const sheet = publicSheet(await loadCorpus()),
@@ -243,11 +243,7 @@ test("GOLD-5 an exported freehand annotation requires complete judgments and val
     regions: [
       {
         id: "r1",
-        points: [
-          { x: 0.1, y: 0.1 },
-          { x: 0.4, y: 0.1 },
-          { x: 0.4, y: 0.4 },
-        ],
+        rect: { x: 0.1, y: 0.1, width: 0.3, height: 0.3 },
       },
     ],
     hijacked: sample.beforeIsBlank ? "not_applicable" : "no",
@@ -260,11 +256,7 @@ test("GOLD-5 an exported freehand annotation requires complete judgments and val
       regions: [
         {
           id: "r1",
-          points: [
-            { x: 1.01, y: 0 },
-            { x: 0.4, y: 0.1 },
-            { x: 0.4, y: 0.4 },
-          ],
+          rect: { x: 0.4, y: 0, width: 0.61, height: 0.4 },
         },
       ],
     },

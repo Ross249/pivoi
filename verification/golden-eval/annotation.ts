@@ -1,10 +1,10 @@
-import { polygonArea, type PaintPoint } from "./regions.ts";
-const annotationVersion = "pivoi-review/4";
+import { regionArea, type PaintPoint, type PaintRect } from "./regions.ts";
+const annotationVersion = "pivoi-review/5";
 type FocusType = "regions" | "no_clear_focus" | "invalid_sample";
 type Hijacked = "yes" | "no" | "not_applicable";
 export interface Region {
   id: string;
-  points: PaintPoint[];
+  rect: PaintRect;
 }
 export interface PublicSample {
   id: string;
@@ -32,7 +32,6 @@ export interface Annotation {
   attentionShift: { from: PaintPoint; to: PaintPoint } | null;
   hijacked: Hijacked | null;
   elapsedMs: number;
-  source: "freehand" | "rectangle" | "mixed";
   viewedDiff: boolean;
   note: string;
   reviewedAt: string | null;
@@ -49,7 +48,6 @@ export function emptyRecord(corpusId: string, sample: PublicSample, reviewer: st
     attentionShift: null,
     hijacked: null,
     elapsedMs: 0,
-    source: "freehand",
     viewedDiff: false,
     note: "",
     reviewedAt: null,
@@ -100,7 +98,6 @@ export function parseAnnotation(
         "attentionShift",
         "hijacked",
         "elapsedMs",
-        "source",
         "viewedDiff",
         "note",
         "reviewedAt",
@@ -121,7 +118,7 @@ export function parseAnnotation(
       Object.keys(a.images).length === 2,
     "screenshot hashes",
   );
-  check(["freehand", "rectangle", "mixed"].includes(a.source) && typeof a.viewedDiff === "boolean", "source / viewedDiff");
+  check(typeof a.viewedDiff === "boolean", "viewedDiff");
   check(
     a.focusType === null || ["regions", "no_clear_focus", "invalid_sample"].includes(a.focusType),
     "focusType",
@@ -137,16 +134,13 @@ export function parseAnnotation(
       "region id",
     );
     ids.add(region.id);
-    check(
-      Object.keys(region).every((key) => key === "id" || key === "points"),
-      "region fields",
-    );
-    check(
-      Array.isArray(region.points) && region.points.length >= 3 && region.points.length <= 512,
-      "polygon points",
-    );
-    region.points.forEach(point);
-    check(polygonArea(region.points) >= 0.00001, "標註範圍太小，請框選一個區域");
+    check(Object.keys(region).length === 2 && Object.keys(region).every((key) => key === "id" || key === "rect"), "region fields");
+    const rect = region.rect;
+    check(rect && typeof rect === "object" && Object.keys(rect).length === 4 &&
+      Object.keys(rect).every((key) => ["x", "y", "width", "height"].includes(key)), "rectangle fields");
+    check([rect.x, rect.y, rect.width, rect.height].every((n) => typeof n === "number" && Number.isFinite(n) && n >= 0 && n <= 1) &&
+      rect.x + rect.width <= 1 && rect.y + rect.height <= 1, "rectangle coordinates");
+    check(regionArea(rect) >= 0.00001, "標註範圍太小，請框選一個區域");
   }
   check((a.focusType === "regions") === a.regions.length > 0, "focusType / regions");
   if (a.attentionShift !== null) {
