@@ -11,10 +11,9 @@ import {
   attributionSchema,
   auditErrorCodeSchema,
   auditErrorSchema,
-  auditReportBundleSchema,
-  auditReportFileSchema,
   auditReportSchema,
-  bundleSchemaVersion,
+  createAuditReport,
+  deviceReportSchema,
   candidateFocusSchema,
   cassetteSchema,
   captureBundleSchema,
@@ -154,7 +153,7 @@ const reportFrame = {
   qualityFlags: [],
 };
 const report = {
-  schemaVersion,
+  device: "desktop",
   url,
   viewport,
   durationMs: 200,
@@ -188,10 +187,7 @@ const errorSummary = {
 const okDeviceEntry = { status: "ok", report };
 const errorDeviceEntry = { status: "error", error };
 const bundle = {
-  schemaVersion: bundleSchemaVersion,
-  url,
-  mode: "off",
-  saliencyModel: "heuristic",
+  schemaVersion,
   summary: { desktop: okSummary, mobile: errorSummary },
   devices: { desktop: okDeviceEntry, mobile: errorDeviceEntry },
 };
@@ -278,14 +274,12 @@ const samples = [
   [hijackSchema, hijack],
   [metricsSchema, metrics],
   [reportFrameSchema, reportFrame],
-  [auditReportSchema, report],
+  [deviceReportSchema, report],
   [deviceSummarySchema, okSummary],
   [deviceSummarySchema, errorSummary],
   [deviceReportEntrySchema, okDeviceEntry],
   [deviceReportEntrySchema, errorDeviceEntry],
-  [auditReportBundleSchema, bundle],
-  [auditReportFileSchema, report],
-  [auditReportFileSchema, bundle],
+  [auditReportSchema, bundle],
   [phaseSchema, "INIT"],
   [actionSchema, "begin"],
   [
@@ -332,17 +326,17 @@ test("Brands reject invalid values and schemas reject fabricated evidence", () =
     frameSchema.safeParse({ ...frame, dom: { ...dom, timestampMs: 999, skewMs: 0 } }).success,
     false,
   );
-  assert.equal(auditReportSchema.safeParse({ ...report, metrics: { ...metrics, pCLS: 0.2 } }).success, false);
+  assert.equal(deviceReportSchema.safeParse({ ...report, metrics: { ...metrics, pCLS: 0.2 } }).success, false);
   assert.equal(
-    auditReportBundleSchema.safeParse({
+    auditReportSchema.safeParse({
       ...bundle,
-      summary: { desktop: errorSummary, mobile: errorSummary },
-      devices: { desktop: errorDeviceEntry, mobile: errorDeviceEntry },
+      summary: {},
+      devices: {},
     }).success,
     false,
   );
   assert.equal(
-    auditReportBundleSchema.safeParse({
+    auditReportSchema.safeParse({
       ...bundle,
       summary: { ...bundle.summary, desktop: { ...okSummary, ttiMs: 100 } },
     }).success,
@@ -359,5 +353,33 @@ test("isLoopbackHost recognizes local dev hosts and rejects public or malformed 
   }
   for (const host of ["example.com", "localhost.example.com", ".localhost", "..localhost", "127.0.0.256", "192.168.1.1", ""]) {
     assert.equal(isLoopbackHost(host), false, host);
+  }
+});
+
+
+test("Report contracts use one strict envelope for all device selections and failures", () => {
+  const desktop = deviceReportSchema.parse(report);
+  const mobile = deviceReportSchema.parse({ ...report, device: "mobile" });
+  const cases = [
+    { desktop: { status: "ok", report: desktop } },
+    { mobile: { status: "ok", report: mobile } },
+    { desktop: { status: "ok", report: desktop }, mobile: { status: "ok", report: mobile } },
+    { desktop: { status: "error", error: auditErrorSchema.parse(error) } },
+  ] as const;
+  for (const devices of cases) {
+    const audit = createAuditReport(devices);
+    assert.deepEqual(auditReportSchema.parse(JSON.parse(JSON.stringify(audit))), audit);
+    assert.deepEqual(Object.keys(audit.summary), Object.keys(devices));
+  }
+  assert.equal(auditReportSchema.safeParse({ ...bundle, schemaVersion: "pivoi-report/1" }).success, false);
+  assert.equal(auditReportSchema.safeParse({ ...bundle, schemaVersion: "pivoi-report-bundle/1" }).success, false);
+  assert.equal(auditReportSchema.safeParse(report).success, false);
+  assert.throws(() => createAuditReport({ desktop: { status: "ok", report: mobile } }));
+  const { device: _device, ...missingDevice } = report;
+  assert.equal(deviceReportSchema.safeParse(missingDevice).success, false);
+  for (const field of ["observation", "staticReferenceFrame", "dom", "qualityFlags"] as const) {
+    const missing = { ...reportFrame };
+    Reflect.deleteProperty(missing, field);
+    assert.equal(reportFrameSchema.safeParse(missing).success, false, field);
   }
 });

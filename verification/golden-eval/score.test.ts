@@ -103,7 +103,7 @@ test("GOLD-4 report-derived corpora quarantine the challenged and stale frame an
   const { tmpdir } = await import("node:os");
   const { join } = await import("node:path");
   const sharp = (await import("sharp")).default;
-  const { auditReportSchema, timestampMs } = await import("@pivoi/contracts");
+  const { deviceReportSchema, createAuditReport, timestampMs } = await import("@pivoi/contracts");
   const dir = await mkdtemp(join(tmpdir(), "pivoi-corpus-build-"));
   try {
     const frames = await Promise.all(
@@ -149,11 +149,15 @@ test("GOLD-4 report-derived corpora quarantine the challenged and stale frame an
           staticPeak: 1,
           entropy: 0,
           staleDom: false,
+          observation: { beforeBlank: i === 0, change: i, peak: i },
+          staticReferenceFrame: null,
+          dom: null,
+          qualityFlags: [],
         };
       }),
     );
-    const report = auditReportSchema.parse({
-      schemaVersion: "pivoi-report/1",
+    const report = deviceReportSchema.parse({
+      device: "desktop",
       url: "https://fixture.test/",
       viewport: { width: 320, height: 200 },
       durationMs: 200,
@@ -194,10 +198,11 @@ test("GOLD-4 report-derived corpora quarantine the challenged and stale frame an
         end.candidates = [{ ...end.candidates[0]!, selector: null }];
       }
       const file = id + ".json";
-      await writeFile(join(dir, file), JSON.stringify(auditReportSchema.parse(f)));
+      await writeFile(join(dir, file), JSON.stringify(createAuditReport({ desktop: { status: "ok", report: f } })));
       entries.push({
         id,
         report: file,
+        device: "desktop",
         beforeId: before.frameId,
         afterId: after.frameId,
         pageGroup: "fixtures",

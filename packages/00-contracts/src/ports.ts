@@ -4,7 +4,7 @@ import type {
   ArbiterChoice,
   ArbiterMode,
   ArbiterState,
-  AuditReport,
+  DeviceReport,
   CandidateFocus,
   FocusFrame,
   Hijack,
@@ -76,7 +76,7 @@ export interface CapturePort {
     progress?: (event: CaptureProgress) => void,
   ): Promise<Result<CaptureBundle>>;
 }
-export type SaliencyModel = AuditReport["saliencyModel"];
+export type SaliencyModel = DeviceReport["saliencyModel"];
 export interface SaliencyResult {
   frames: SaliencyFrame[];
   model: SaliencyModel;

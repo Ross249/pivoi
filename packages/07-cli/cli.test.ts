@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { test } from "bun:test";
 import sharp from "sharp";
 import {
-  arbiterChoiceSchema, auditReportBundleSchema, captureBundleSchema, captureFcpLimitMs, captureLimitMs, count, failure, frameSchema, saliencyFrameSchema, score,
+  arbiterChoiceSchema, auditReportSchema, captureBundleSchema, captureFcpLimitMs, captureLimitMs, count, failure, frameSchema, saliencyFrameSchema, score,
   success, timestampMs, type ArbiterPort, type CapturePort, type Clock, type MathPort, type SaliencyPort,
 } from "@pivoi/contracts";
 import { normalizeTargetUrl, parseArguments } from "./src/args.ts";
@@ -119,9 +119,9 @@ test("CLI-4 a mobile-only budget miss or runtime error is attributed to mobile a
       assert.equal(opened, 1);
       assert.match(stderr, fail ? /\[mobile\] TARGET_GONE/u : /\[mobile\] Budget exceeded/u);
       assert.deepEqual((await readdir(out)).sort(), ["data", "report.html"]);
-      const bundle = auditReportBundleSchema.parse(JSON.parse(await readFile(join(out, "data", "report.json"), "utf8")));
-      assert.equal(bundle.devices.desktop.status, "ok");
-      assert.equal(bundle.devices.mobile.status, fail ? "error" : "ok");
+      const bundle = auditReportSchema.parse(JSON.parse(await readFile(join(out, "data", "report.json"), "utf8")));
+      assert.equal(bundle.devices.desktop?.status, "ok");
+      assert.equal(bundle.devices.mobile?.status, fail ? "error" : "ok");
       assert.ok((await stat(join(out, "data", "scanpath-filmstrip.png"))).size > 0);
       assert.ok((await stat(join(out, "data", "mobile-state-trace.jsonl"))).size > 0);
     }
@@ -259,7 +259,7 @@ test("CLI-2 main enforces metric budgets with exit code 2 while still writing fu
     assert.equal(singleRun.code, 0, singleRun.stderr);
     const mixedDiff = await run(["diff", singleFile, artifactsDir]);
     assert.equal(mixedDiff.code, 0, mixedDiff.stderr);
-    assert.ok(Math.abs(JSON.parse(mixedDiff.stdout).pCLS.delta - 0.07) < 1e-9);
+    assert.ok(Math.abs(JSON.parse(mixedDiff.stdout).desktop.pCLS.delta - 0.07) < 1e-9);
   } finally {
     await rm(root, { recursive: true, force: true });
   }
@@ -284,10 +284,11 @@ test("CLI-3 main returns exit code 1 and writes failure diagnostics when runAudi
     assert.equal(code, 1);
     assert.match(stderr, /TARGET_GONE/u);
     assert.deepEqual((await readdir(out)).sort(), ["data", "error.json"]);
-    const errorFile = JSON.parse(await readFile(join(out, "error.json"), "utf8"));
-    assert.equal(errorFile.code, "TARGET_GONE");
-    assert.equal(errorFile.devices.desktop.code, "TARGET_GONE");
-    assert.equal(errorFile.devices.mobile.code, "TARGET_GONE");
+    const errorFile = auditReportSchema.parse(JSON.parse(await readFile(join(out, "error.json"), "utf8")));
+    assert.equal(errorFile.devices.desktop?.status, "error");
+    assert.equal(errorFile.devices.mobile?.status, "error");
+    if (errorFile.devices.desktop?.status === "error") assert.equal(errorFile.devices.desktop.error.code, "TARGET_GONE");
+    if (errorFile.devices.mobile?.status === "error") assert.equal(errorFile.devices.mobile.error.code, "TARGET_GONE");
     assert.ok((await stat(join(out, "data", "desktop-statechart.mmd"))).size > 0);
     assert.ok((await stat(join(out, "data", "desktop-state-trace.jsonl"))).size > 0);
     assert.ok((await stat(join(out, "data", "mobile-statechart.mmd"))).size > 0);
@@ -305,8 +306,9 @@ test("CLI-3 main returns exit code 1 and writes failure diagnostics when runAudi
       verify: async () => 0,
     });
     assert.equal(defaultCode, 1);
-    const defaultErr = JSON.parse(await readFile(join(root, "failed-default.error.json"), "utf8"));
-    assert.equal(defaultErr.code, "TARGET_GONE");
+    const defaultErr = auditReportSchema.parse(JSON.parse(await readFile(join(root, "failed-default.error.json"), "utf8")));
+    assert.equal(defaultErr.devices.desktop?.status, "error");
+    if (defaultErr.devices.desktop?.status === "error") assert.equal(defaultErr.devices.desktop.error.code, "TARGET_GONE");
   } finally {
     await rm(root, { recursive: true, force: true });
   }

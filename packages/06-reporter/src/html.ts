@@ -1,7 +1,7 @@
-import type { AuditReport } from "@pivoi/contracts";
+import type { AuditReport, DeviceReport } from "@pivoi/contracts";
 import { buildGazeSketch } from "./gaze-sketch.ts";
 import { heatPixels } from "./heat.ts";
-import { siteLink, studioLayout, type CaptureNotice } from "./studio-layout.ts";
+import { siteLink, studioLayout } from "./studio-layout.ts";
 import { bindStudioTips, mountPanels, studioPanels } from "./studio-panels.ts";
 import { mountPlayer } from "./studio-player.ts";
 import styles from "./studio.css" with { type: "text" };
@@ -21,7 +21,7 @@ function mountStudio(
   const devices = document.querySelectorAll<HTMLButtonElement>("button[data-device]");
   const themes = document.querySelectorAll<HTMLButtonElement>("button[data-theme]");
   const alternate = document.querySelector<HTMLTemplateElement>("#alternate-panels");
-  const reports = new Map<string, AuditReport>();
+  const payload: AuditReport = JSON.parse(byId("data").textContent ?? "");
   const shell = requireElement(document.querySelector<HTMLElement>(".device-shell"), ".device-shell");
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
   let stop: (() => void) | undefined;
@@ -56,20 +56,10 @@ function mountStudio(
   applyTheme("light");
   tips();
 
-  function read(device: string) {
-    const cached = reports.get(device);
-    if (cached) return cached;
-    const sourceSelector = 'script[type="application/json"][data-device="' + device + '"]';
-    const source = requireElement(document.querySelector<HTMLScriptElement>(sourceSelector), sourceSelector);
-    const report: AuditReport = JSON.parse(source.textContent ?? "");
-    for (const [index, frame] of report.frames.entries()) {
-      const image = byId(source.id + "-shot-" + index);
-      frame.screenshot = image.textContent ?? "";
-      image.remove();
-    }
-    source.remove();
-    reports.set(device, report);
-    return report;
+  function read(device: string): DeviceReport {
+    const entry = device === "desktop" ? payload.devices.desktop : payload.devices.mobile;
+    if (!entry || entry.status !== "ok") throw new Error(`Missing ${device} report`);
+    return entry.report;
   }
 
   function show(device: string) {
@@ -121,35 +111,24 @@ function mountStudio(
       if (button.dataset.device) select(button.dataset.device);
     };
   }
-  const initialDevice = byId("data").dataset.device;
-  if (initialDevice) select(initialDevice);
-}
-
-function payload(report: AuditReport, id: string, device: string): string {
-  const images: string[] = [];
-  const frames = report.frames.map(({ screenshot, dom, ...frame }, index) => {
-    images.push(`<script type="application/octet-stream" id="${id}-shot-${index}">${screenshot.replaceAll("<", "\\u003c")}</script>`);
-    return frame;
-  });
-  const metadata = JSON.stringify({ ...report, frames }).replaceAll("<", "\\u003c").replaceAll("\u2028", "\\u2028").replaceAll("\u2029", "\\u2029");
-  return `<script type="application/json" id="${id}" data-device="${device}">${metadata}</script>${images.join("")}`;
-}
-
-function noticePayload(notice?: CaptureNotice): string {
-  if (!notice || typeof notice === "string") return "";
-  const serialized = JSON.stringify(notice).replaceAll("<", "\\u003c").replaceAll("\u2028", "\\u2028").replaceAll("\u2029", "\\u2029");
-  return `<script type="application/json" id="notice-data">${serialized}</script>`;
+  const initialDevice = payload.devices.desktop?.status === "ok" ? "desktop" : "mobile";
+  select(initialDevice);
 }
 
 const script = `(${mountStudio})(${mountPlayer}, ${mountPanels}, ${bindStudioTips}, ${heatPixels}, ${buildGazeSketch});`;
 
-export function renderHtml(report: AuditReport, mobile?: AuditReport, notice?: CaptureNotice): string {
-  const alternate = mobile && studioPanels(mobile);
+export function renderHtml(audit: AuditReport): string {
+  const desktop = audit.devices.desktop, mobile = audit.devices.mobile;
+  const report = desktop?.status === "ok" ? desktop.report : mobile?.status === "ok" ? mobile.report : undefined;
+  if (!report) throw new Error("HTML requires a successful device audit");
+  const secondary = desktop?.status === "ok" && mobile?.status === "ok" ? mobile.report : undefined;
+  const alternate = secondary && studioPanels(secondary);
+  const serialized = JSON.stringify(audit).replaceAll("<", "\\u003c").replaceAll("\u2028", "\\u2028").replaceAll("\u2029", "\\u2029");
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none';img-src data:;style-src 'unsafe-inline';script-src 'unsafe-inline';base-uri 'none';form-action 'none'">
 <title>Pivoi · Visual Attention Audit</title><style>${styles}</style></head><body><div class="page">
-${studioLayout(report, mobile, notice)}</div>
-${alternate ? `<template id="alternate-panels">${mobile && (mobile.url !== report.url || mobile.favicon !== report.favicon) ? siteLink(mobile.url, mobile.favicon) : ""}${alternate.kpis}${alternate.inspector}</template>` : ""}
-${payload(report, "data", mobile ? "desktop" : report.device ?? "desktop")}${mobile ? payload(mobile, "mobile-data", "mobile") : ""}${noticePayload(notice)}
+${studioLayout(audit, report, secondary)}</div>
+${alternate ? `<template id="alternate-panels">${secondary && (secondary.url !== report.url || secondary.favicon !== report.favicon) ? siteLink(secondary.url, secondary.favicon) : ""}${alternate.kpis}${alternate.inspector}</template>` : ""}
+<script type="application/json" id="data">${serialized}</script>
 <script>${script}</script></body></html>`;
 }

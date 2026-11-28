@@ -1,4 +1,4 @@
-import type { AuditError, AuditReport } from "@pivoi/contracts";
+import type { AuditError, AuditReport, DeviceReport } from "@pivoi/contracts";
 import { escapeHtml } from "./escape.ts";
 import { studioPanels, studioSymbols } from "./studio-panels.ts";
 
@@ -42,16 +42,16 @@ export function siteLink(url: string, favicon?: string): string {
   return `<div id="studio-site" class="topbar-left"><span class="site-favicon${image ? " has-icon" : ""}" aria-hidden="true"><span${image ? " hidden" : ""}>${initial}</span>${image}</span>${link}</div>`;
 }
 
-export type CaptureNotice = string | { device: "desktop" | "mobile"; error: AuditError };
-
-function failureBanner(notice: CaptureNotice): string {
-  const contents = typeof notice === "string" ? escapeHtml(notice) :
-    `${icon(notice.device)}<code class="failure-code">${escapeHtml(notice.error.code)}</code><span>${escapeHtml(notice.error.message)}</span>`;
-  return `<div class="failure-banner" role="alert"${typeof notice === "string" ? "" : ` aria-label="${notice.device} capture failed"`}>${contents}</div>`;
+function failureBanner(device: "desktop" | "mobile", error: AuditError): string {
+  return `<div class="failure-banner" role="alert" aria-label="${device} capture failed">${icon(device)}<code class="failure-code">${escapeHtml(error.code)}</code><span>${escapeHtml(error.message)}</span></div>`;
 }
 
-export function studioLayout(report: AuditReport, secondary?: AuditReport, notice?: CaptureNotice): string {
-  const device = report.device ?? "desktop";
+export function studioLayout(audit: AuditReport, report: DeviceReport, secondary?: DeviceReport): string {
+  const notices = (["desktop", "mobile"] as const).map(device => {
+    const entry = audit.devices[device];
+    return entry?.status === "error" ? failureBanner(device, entry.error) : "";
+  }).join("");
+  const device = report.device;
   const { kpis, inspector } = studioPanels(report);
   const deviceSwitch = secondary
     ? `<div class="pill-switcher" role="group" aria-label="Device viewport">${switchButton("device", "desktop", device === "desktop")}${switchButton("device", "mobile", device === "mobile")}</div>`
@@ -64,7 +64,7 @@ export function studioLayout(report: AuditReport, secondary?: AuditReport, notic
     <div class="pill-switcher" role="group" aria-label="Color theme">${switchButton("theme", "light", true)}${switchButton("theme", "dark", false)}</div>
   </div>
 </header>
-${notice ? failureBanner(notice) : ""}
+${notices}
 <main class="studio-grid">
   <div class="primary-col">
     <section class="stage-card" id="stage-card" data-device="${device}" style="--screen-ratio:${report.viewport.width / report.viewport.height}" aria-label="Captured viewport">

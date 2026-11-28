@@ -1,9 +1,8 @@
 import {
-  auditReportSchema,
+  deviceReportSchema,
   count,
   errorMessage,
   normalizedRatio,
-  schemaVersion,
   success,
   timestampMs,
   type ArbiterMode,
@@ -11,7 +10,7 @@ import {
   type ArbiterState,
   type AuditError,
   type AuditProgress,
-  type AuditReport,
+  type DeviceReport,
   type Anomaly,
   type CaptureEvent,
   type CaptureOptions,
@@ -37,7 +36,7 @@ interface Ports {
 }
 
 interface Run {
-  report: Result<AuditReport>;
+  report: Result<DeviceReport>;
   trace: TraceEntry[];
 }
 
@@ -194,8 +193,7 @@ export async function runAudit(
       ...arbitrationErrors,
       ...measured.degradations,
     ];
-    const parsed = auditReportSchema.safeParse({
-      schemaVersion,
+    const parsed = deviceReportSchema.safeParse({
       url: bundle.url,
       ...(bundle.favicon ? { favicon: bundle.favicon } : {}),
       viewport: bundle.viewport,

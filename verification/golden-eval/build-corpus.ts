@@ -4,7 +4,7 @@ import { access, mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import sharp from "sharp";
-import { auditReportFileSchema, type AuditReport, type AuditReportFile } from "@pivoi/contracts";
+import { auditReportSchema, type DeviceReport, type AuditReport } from "@pivoi/contracts";
 import { stateFor } from "@pivoi/arbiter-jev";
 import { transitionFor } from "@pivoi/orchestrator";
 import {
@@ -31,7 +31,7 @@ interface Request {
   homepage?: boolean;
 }
 const digest = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
-type Frame = AuditReport["frames"][number];
+type Frame = DeviceReport["frames"][number];
 
 async function snapshot(frame: Frame, directory: string, cache: Map<string, string>) {
   const source = Buffer.from(frame.screenshot, "base64");
@@ -69,7 +69,7 @@ export async function buildCorpus(manifest: string, destination: string) {
       seen = new Set<string>();
     await mkdir(join(stage, "images"));
     const imageCache = new Map<string, string>();
-    let cached: { path: string; file: AuditReportFile; hash: string } | undefined;
+    let cached: { path: string; file: AuditReport; hash: string } | undefined;
     for (const request of requests) {
       assert.ok(
         [request.id, request.report, request.context, request.pageGroup].every(
@@ -86,26 +86,18 @@ export async function buildCorpus(manifest: string, destination: string) {
         const bytes = await readFile(path);
         cached = {
           path,
-          file: auditReportFileSchema.parse(JSON.parse(bytes.toString("utf8"))),
+          file: auditReportSchema.parse(JSON.parse(bytes.toString("utf8"))),
           hash: digest(bytes),
         };
       }
-      let report: AuditReport;
-      if (cached.file.schemaVersion === "pivoi-report-bundle/1") {
-        assert.ok(request.device, "Bundle report requires device: desktop or mobile.");
-        const entry = cached.file.devices[request.device];
-        if (entry.status === "error") {
-          throw new Error(`${request.device} report failed: ${entry.error.code}: ${entry.error.message}`);
-        }
-        report = entry.report;
-      } else {
-        report = cached.file;
+      assert.ok(request.device, "Report requires device: desktop or mobile.");
+      const device = request.device;
+      const entry = cached.file.devices[device];
+      assert.ok(entry, `Report has no ${device} device.`);
+      if (entry.status === "error") {
+        throw new Error(`${device} report failed: ${entry.error.code}: ${entry.error.message}`);
       }
-      assert.ok(
-        request.device === undefined || report.device === undefined || request.device === report.device,
-        `Requested ${request.device} does not match report device ${report.device}.`,
-      );
-      const device = request.device ?? report.device;
+      const report = entry.report;
       const i = report.frames.findIndex((frame) => frame.frameId === request.beforeId);
       const before = report.frames[i],
         after = report.frames[i + 1];
@@ -202,7 +194,7 @@ export async function buildCorpus(manifest: string, destination: string) {
             after.timestampMs,
             report.anomalies.filter((event) => event.frameId === after.frameId),
           ),
-          ...(after.observation ? { observation: { ...after.observation, beforeBlank: beforeIsBlank } } : {}),
+          observation: { ...after.observation, beforeBlank: beforeIsBlank },
         }),
         provenance: {
           capture: cached.hash,
