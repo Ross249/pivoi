@@ -160,7 +160,7 @@ const report = {
   durationMs: 200,
   ttiMs: 150,
   captureEnd: "QUIET",
-  mode: "offline",
+  mode: "off",
   saliencyModel: "heuristic",
   modelId: "jev-test",
   frames: [reportFrame],
@@ -190,7 +190,7 @@ const errorDeviceEntry = { status: "error", error };
 const bundle = {
   schemaVersion: bundleSchemaVersion,
   url,
-  mode: "offline",
+  mode: "off",
   saliencyModel: "heuristic",
   summary: { desktop: okSummary, mobile: errorSummary },
   devices: { desktop: okDeviceEntry, mobile: errorDeviceEntry },

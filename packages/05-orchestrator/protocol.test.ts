@@ -163,7 +163,7 @@ test("TLA-3 runAudit completes with a validated trace and handles capture backpr
       },
     },
   });
-  const result = await runAudit(ports, captureOptions, "offline", timestampMs(5000));
+  const result = await runAudit(ports, captureOptions, "off", timestampMs(5000));
   assert.equal(result.report.ok, true);
   assert.deepEqual(CaptureProtocol.validate(result.trace), { ok: true, value: "DONE" });
   assert.ok(result.trace.some(entry => entry.action === "drop" && entry.frameId === second.id));
@@ -178,7 +178,7 @@ test("TLA-4 runAudit terminates cleanly in ABORTED on target crash and hard dead
       },
     },
   });
-  const crashed = await runAudit(crash.ports, captureOptions, "offline", timestampMs(5000));
+  const crashed = await runAudit(crash.ports, captureOptions, "off", timestampMs(5000));
   assert.equal(crashed.report.ok, false);
   if (!crashed.report.ok) assert.equal(crashed.report.error.code, "TARGET_GONE");
   assert.deepEqual(CaptureProtocol.validate(crashed.trace), { ok: true, value: "ABORTED" });
@@ -194,7 +194,7 @@ test("TLA-4 runAudit terminates cleanly in ABORTED on target crash and hard dead
       },
     },
   });
-  const timedOut = await runAudit(deadline.ports, captureOptions, "offline", timestampMs(1000));
+  const timedOut = await runAudit(deadline.ports, captureOptions, "off", timestampMs(1000));
   assert.equal(timedOut.report.ok, false);
   if (!timedOut.report.ok) assert.equal(timedOut.report.error.code, "AUDIT_DEADLINE");
   assert.deepEqual(CaptureProtocol.validate(timedOut.trace), { ok: true, value: "ABORTED" });
@@ -213,7 +213,7 @@ test("TLA-5 runAudit aborts when orphan shift attribution violates NoOrphanShift
       };
     },
   };
-  const result = await runAudit(ports, captureOptions, "offline", timestampMs(5000));
+  const result = await runAudit(ports, captureOptions, "off", timestampMs(5000));
   assert.equal(result.report.ok, false);
   if (!result.report.ok) assert.equal(result.report.error.code, "SHIFT_ATTRIBUTION_MISSING");
   assert.deepEqual(CaptureProtocol.validate(result.trace), { ok: true, value: "ABORTED" });

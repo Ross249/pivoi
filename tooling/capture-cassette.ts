@@ -5,16 +5,13 @@ import {
   captureBundleSchema, captureFcpLimitMs, captureLimitMs, errorMessage, failure, success, type CaptureOptions, type CapturePort,
 } from "@pivoi/contracts";
 
-function location(directory: string, options: CaptureOptions, legacy = false, filterTailNoise = true) {
-  const limits = legacy
-    ? [options.timeoutMs ?? (options.throttle === "4g" ? 12000 : 8000), ...(options.timeoutMs === undefined ? ["adaptive-60s"] : [])]
-    : [captureLimitMs(options), captureFcpLimitMs(options)];
+function location(directory: string, options: CaptureOptions, filterTailNoise = true) {
   const key = createHash("sha256").update(JSON.stringify([
-    legacy ? "pivoi-capture/1" : "pivoi-capture/2", new URL(options.url).href, options.viewport.width, options.viewport.height,
-    options.throttle, options.quietMs, ...limits,
+    "pivoi-capture/2", new URL(options.url).href, options.viewport.width, options.viewport.height,
+    options.throttle, options.quietMs, captureLimitMs(options), captureFcpLimitMs(options),
     ...(options.wait ? [options.wait.state, options.wait.selector] : []),
     ...(options.device === "mobile" ? ["pixel-7"] : []),
-    ...(!legacy && !filterTailNoise ? ["no-filter-tail-noise"] : []),
+    ...(!filterTailNoise ? ["no-filter-tail-noise"] : []),
   ])).digest("hex");
   const folder = join(directory, "captures");
   return { key, folder, path: join(folder, `${key}.json`) };
@@ -25,7 +22,7 @@ export function recordCapture(directory: string, driver: CapturePort, filterTail
     async capture(options, signal, notify, progress) {
       const captured = await driver.capture(options, signal, notify, progress);
       if (!captured.ok) return captured;
-      const { key, folder, path } = location(directory, options, false, filterTailNoise);
+      const { key, folder, path } = location(directory, options, filterTailNoise);
       const staging = join(folder, `.${key}.${randomUUID()}.tmp`);
       try {
         await mkdir(folder, { recursive: true });
@@ -48,14 +45,10 @@ export function recordCapture(directory: string, driver: CapturePort, filterTail
 export function replayCapture(directory: string, filterTailNoise = true): CapturePort {
   return {
     async capture(options, signal, notify) {
-      let { key, path } = location(directory, options, false, filterTailNoise);
+      const { key, path } = location(directory, options, filterTailNoise);
       const missing = (error: unknown) => error instanceof Error && "code" in error && error.code === "ENOENT";
       try {
-        const source = await readFile(path, { encoding: "utf8", signal }).catch(error => {
-          if (!missing(error) || !filterTailNoise || options.maxWaitForLoadMs !== undefined || options.maxWaitForFcpMs !== undefined) throw error;
-          ({ key, path } = location(directory, options, true));
-          return readFile(path, { encoding: "utf8", signal });
-        });
+        const source = await readFile(path, { encoding: "utf8", signal });
         const record: unknown = JSON.parse(source);
         if (!record || typeof record !== "object" || !("key" in record) || record.key !== key || !("bundle" in record)) {
           return failure("CAPTURE_CASSETTE_INVALID", `Capture ${key} does not match the requested profile.`);
@@ -72,7 +65,7 @@ export function replayCapture(directory: string, filterTailNoise = true): Captur
       } catch (error) {
         if (signal.aborted) return failure("AUDIT_DEADLINE", "Capture replay was cancelled.");
         if (missing(error)) {
-          return failure("CAPTURE_CASSETTE_MISS", `No capture for ${key}. Record the same URL and capture options with --jev-mode live --record.`);
+          return failure("CAPTURE_CASSETTE_MISS", `No capture for ${key}. Record the same URL and capture options with --jev-mode ON --record.`);
         }
         return failure("CAPTURE_CASSETTE_INVALID", `Could not read capture ${key}. ${errorMessage(error).slice(0, 200)}`);
       }

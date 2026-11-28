@@ -34,7 +34,7 @@
     "build": "bun tooling/build.ts",
     "prepack": "bun run build",
     "pivoi": "bun tooling/entry.ts",
-    "audit": "bun tooling/entry.ts run",
+    "audit": "bun tooling/entry.ts",
     "typecheck": "bun --bun run tsc --noEmit",
     "lint": "bun --bun run oxlint packages verification tooling",
     "verify:knip": "bun --bun run knip",

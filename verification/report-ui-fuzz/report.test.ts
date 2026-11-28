@@ -22,8 +22,8 @@ test("50 interactions preserve a self-contained, responsive, error-free report",
   const browser = await chromium.launch({ headless: true });
   try {
     if (fixtures) {
-      const audit = await runCli(["tooling/entry.ts"], ["run", fixtures.origin + "/fixtures/02-focal-cls-hijack",
-        "--offline-jev", "--saliency", "heuristic", "--artifacts", "--out", reportDir], process.env, 10_000);
+      const audit = await runCli(["tooling/entry.ts"], [fixtures.origin + "/fixtures/02-focal-cls-hijack",
+        "--jev-mode", "off", "--saliency", "heuristic", "--artifacts", "--out", reportDir], process.env, 10_000);
       assert.equal(audit.code, 0, audit.stderr);
     }
     const parsed = auditReportFileSchema.parse(JSON.parse(await readFile(join(reportDir, "data", "report.json"), "utf8")));

@@ -28,7 +28,7 @@ test("F11 repeated Jev states report the same calibrated choice that can be repl
       });
     }) as unknown as typeof fetch);
     const input: ArbiterInput = {
-      mode: "live", transition: "initial", viewport: viewportSchema.parse({ width: 412, height: 839 }),
+      mode: "on", transition: "initial", viewport: viewportSchema.parse({ width: 412, height: 839 }),
       candidates: [candidateFocusSchema.parse({
         frameId: 2, selector: "#headline", label: "Top story", role: "heading",
         rect: { x: 0, y: 0, width: 412, height: 100 }, point: { x: 206, y: 50 },
@@ -71,7 +71,7 @@ test("F11 --jev-mode replay --recapture fetches live capture while keeping stric
     const env: NodeJS.ProcessEnv = { ...process.env, JEV_API_KEY: "", PIVOI_JEV_MOCK_ENDPOINT: "" };
     const cassettes = join(directory, "empty-cassettes");
     const base = [
-      "run", url, "--viewport", "640x480", "--saliency", "heuristic",
+      url, "--viewport", "640x480", "--saliency", "heuristic",
       "--jev-mode", "replay", "--cassettes", cassettes, "--no-open",
     ];
     const withoutRecapture = await runCli([resolve("dist/pivoi.mjs")], [...base, "--out", join(directory, "no-recapture")], env, 10_000);

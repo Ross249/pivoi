@@ -1,6 +1,7 @@
 import {
+  arbiterModeSchema,
   captureOptionsSchema,
-  defaultMaxWaitForLoadMs,
+  defaultCaptureTimeoutMs,
   deviceSchema,
   isLoopbackHost,
   score,
@@ -67,7 +68,6 @@ const values = new Set([
   "model",
   "timeout",
   "max-wait-for-fcp",
-  "max-wait-for-load",
   "quiet-window",
   "wait-hidden",
   "wait-for",
@@ -81,7 +81,6 @@ const values = new Set([
   "annotations",
 ]);
 const booleans = new Set([
-  "offline-jev",
   "record",
   "recapture",
   "filter-tail-noise",
@@ -122,15 +121,6 @@ export function normalizeTargetUrl(raw: string): string | undefined {
   return undefined;
 }
 
-function parseJevMode(raw: string | undefined): ArbiterMode {
-  if (raw === undefined) return "offline";
-  const normalized = raw.trim().toLowerCase();
-  if (normalized === "off" || normalized === "offline") return "offline";
-  if (normalized === "on" || normalized === "live") return "live";
-  if (normalized === "replay") return "replay";
-  throw new Error(`Invalid --jev-mode value ${raw}. Use ON or OFF.`);
-}
-
 function number(value: string | undefined, fallback?: number): number | undefined {
   if (value === undefined) return fallback;
   if (!/^(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/iu.test(value) || !Number.isFinite(Number(value))) {
@@ -150,8 +140,8 @@ export function parseArguments(argv: readonly string[]): Command {
   if (argv.length === 1 && ["--version", "-v"].includes(argv[0] ?? "")) return { kind: "version" };
   const input = [...argv];
   const first = input[0] ?? "";
-  const aliases = ["run", "check", "diff", "self-verify", "review"];
-  const kind = aliases.includes(first)
+  const commands = ["check", "diff", "self-verify", "review"];
+  const kind = commands.includes(first)
     ? input.shift()
     : normalizeTargetUrl(first) !== undefined
       ? "run"
@@ -251,15 +241,14 @@ export function parseArguments(argv: readonly string[]): Command {
     flags.get("viewport") ?? (device === "mobile" ? `${mobileViewport.width}x${mobileViewport.height}` : "1440x900"),
   );
   if (!dimensions) throw new Error("Viewport must be WIDTHxHEIGHT, for example 1440x900.");
-  const mode = parseJevMode(flags.get("jev-mode"));
-  if (flags.has("offline-jev") && flags.has("jev-mode") && mode !== "offline") {
-    throw new Error("Conflicting Jev modes.");
-  }
+  const parsedMode = arbiterModeSchema.safeParse((flags.get("jev-mode") ?? "off").trim().toLowerCase());
+  if (!parsedMode.success) throw new Error("Invalid --jev-mode. Use ON, OFF or replay.");
+  const mode = parsedMode.data;
   if (flags.has("open") && flags.has("no-open")) throw new Error("Conflicting report opening options.");
   if (flags.has("filter-tail-noise") && flags.has("no-filter-tail-noise")) {
     throw new Error("Conflicting tail noise filter options.");
   }
-  if (flags.has("record") && mode !== "live") throw new Error("--record requires --jev-mode=ON.");
+  if (flags.has("record") && mode !== "on") throw new Error("--record requires --jev-mode=ON.");
   if (flags.has("recapture") && mode !== "replay") throw new Error("--recapture requires --jev-mode replay.");
   const explicitSaliency = flags.get("saliency");
   if (
@@ -280,9 +269,8 @@ export function parseArguments(argv: readonly string[]): Command {
   }
   const throttle = flags.get("throttle") ?? "none";
   const timeoutMs = number(flags.get("timeout"));
-  const maxWaitForLoadMs = number(flags.get("max-wait-for-load"));
   const maxWaitForFcpMs = number(flags.get("max-wait-for-fcp"));
-  const defaultQuiet = Math.min(1150, timeoutMs ?? maxWaitForLoadMs ?? defaultMaxWaitForLoadMs);
+  const defaultQuiet = Math.min(1150, timeoutMs ?? defaultCaptureTimeoutMs);
   const hidden = flags.get("wait-hidden");
   const visible = flags.get("wait-for");
   if (hidden && visible) throw new Error("Choose one readiness signal: --wait-hidden or --wait-for.");
@@ -302,7 +290,6 @@ export function parseArguments(argv: readonly string[]): Command {
         throttle,
         quietMs: number(flags.get("quiet-window"), defaultQuiet),
         timeoutMs,
-        maxWaitForLoadMs,
         maxWaitForFcpMs,
         ...(hidden || visible ? { wait: { state: hidden ? "hidden" : "visible", selector: hidden ?? visible } } : {}),
       }),

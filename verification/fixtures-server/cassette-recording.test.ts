@@ -28,7 +28,7 @@ test("record:cassettes consumes the current artifact layout for all eight fixtur
       const report = auditReportSchema.parse({
         schemaVersion: "pivoi-report/1", url: `https://fixtures.test/${fixture}`,
         viewport: { width: 320, height: 200 }, device: "desktop", durationMs: 200, ttiMs: 100,
-        captureEnd: "QUIET", mode: "offline", saliencyModel: "heuristic", modelId: "fixture",
+        captureEnd: "QUIET", mode: "off", saliencyModel: "heuristic", modelId: "fixture",
         frames: [{
           frameId: 1, timestampMs: 100, focus: candidate, candidates: [candidate], confidence: 1,
           source: "rule", attribution: "NORMAL", screenshot,

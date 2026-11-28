@@ -21,7 +21,7 @@ test("CLI-1 parseArguments handles valid commands and rejects conflicting or mal
   assert.deepEqual(parseArguments(["self-verify", "--suite", "full", "--out", "./out"]), {
     kind: "self-verify", suite: "full", directory: "./out",
   });
-  const replay = parseArguments(["run", "https://example.test/", "--jev-mode", "replay", "--recapture"]);
+  const replay = parseArguments(["https://example.test/", "--jev-mode", "replay", "--recapture"]);
   assert.ok(replay.kind === "run" && replay.options.recapture);
   assert.equal(replay.options.filterTailNoise, true);
   assert.equal(replay.options.attentionDecay, false);
@@ -30,14 +30,14 @@ test("CLI-1 parseArguments handles valid commands and rejects conflicting or mal
   assert.equal(replay.options.bothDevices, true);
   assert.equal(replay.options.artifacts, false);
 
-  const optedIn = parseArguments(["run", "https://example.test/", "--filter-tail-noise", "--attention-decay", "--artifacts"]);
+  const optedIn = parseArguments(["https://example.test/", "--filter-tail-noise", "--attention-decay", "--artifacts"]);
   assert.ok(optedIn.kind === "run" && optedIn.options.filterTailNoise && optedIn.options.attentionDecay && optedIn.options.artifacts);
 
-  const optedOut = parseArguments(["run", "https://example.test/", "--no-filter-tail-noise"]);
+  const optedOut = parseArguments(["https://example.test/", "--no-filter-tail-noise"]);
   assert.ok(optedOut.kind === "run" && optedOut.options.filterTailNoise === false);
 
   const shorthand = parseArguments(["https://example.test/", "--viewport=1280x720", "--throttle", "4g",
-    "--offline-jev", "--saliency", "heuristic", "--no-open", "--max-pcls", "0.08", "--max-hijacks", "0"]);
+    "--jev-mode", "off", "--saliency", "heuristic", "--no-open", "--max-pcls", "0.08", "--max-hijacks", "0"]);
   assert.equal(shorthand.kind, "run");
   if (shorthand.kind === "run") {
     assert.equal(shorthand.options.capture.viewport.width, 1280);
@@ -45,46 +45,46 @@ test("CLI-1 parseArguments handles valid commands and rejects conflicting or mal
     assert.equal(shorthand.options.capture.throttle, "4g");
     assert.equal(captureLimitMs(shorthand.options.capture), 60_000);
     assert.equal(captureFcpLimitMs(shorthand.options.capture), 20_000);
-    assert.equal(shorthand.options.mode, "offline");
+    assert.equal(shorthand.options.mode, "off");
     assert.equal(shorthand.options.open, false);
     assert.equal(shorthand.options.budgets.pCLS, 0.08);
     assert.equal(shorthand.options.budgets.hijackCount, 0);
   }
-  const explicitTimeout = parseArguments(["run", "https://example.test/", "--throttle", "4g", "--timeout", "5000"]);
+  const explicitTimeout = parseArguments(["https://example.test/", "--throttle", "4g", "--timeout", "5000"]);
   assert.ok(explicitTimeout.kind === "run" && explicitTimeout.options.capture.timeoutMs === 5000);
   assert.equal(captureFcpLimitMs(explicitTimeout.options.capture), 5000);
-  const configured = parseArguments(["run", "https://example.test/", "--max-wait-for-load", "45000", "--max-wait-for-fcp=12000"]);
+  const configured = parseArguments(["https://example.test/", "--timeout", "45000", "--max-wait-for-fcp=12000"]);
   assert.equal(configured.kind, "run");
   assert.equal(captureLimitMs(configured.options.capture), 45_000);
   assert.equal(captureFcpLimitMs(configured.options.capture), 12_000);
-  const override = parseArguments(["run", "https://example.test/", "--max-wait-for-load", "45000", "--max-wait-for-fcp", "11000", "--timeout", "8000"]);
+  const override = parseArguments(["https://example.test/", "--max-wait-for-fcp", "11000", "--timeout", "8000"]);
   assert.equal(override.kind, "run");
   assert.equal(captureLimitMs(override.options.capture), 8000);
   assert.equal(captureFcpLimitMs(override.options.capture), 8000);
-  const manual = parseArguments(["run", "https://example.test/", "--wait-hidden", ".spinner"]);
+  const manual = parseArguments(["https://example.test/", "--wait-hidden", ".spinner"]);
   assert.ok(manual.kind === "run");
   assert.deepEqual(manual.options.capture.wait, { state: "hidden", selector: ".spinner" });
   for (const ms of [500, 120_000]) {
-    const run = parseArguments(["run", "https://example.test/", "--timeout", String(ms)]);
+    const run = parseArguments(["https://example.test/", "--timeout", String(ms)]);
     assert.ok(run.kind === "run" && run.options.capture.timeoutMs === ms);
   }
 
   for (const invalid of [
     ["unknown"],
     ["run"],
-    ["run", "https://example.test/", "--viewport", "bad"],
-    ["run", "https://example.test/", "--wait-hidden", ".spinner", "--wait-for", "#hud"],
-    ["run", "https://example.test/", "--offline-jev", "--jev-mode", "live"],
-    ["run", "https://example.test/", "--open", "--no-open"],
-    ["run", "https://example.test/", "--filter-tail-noise", "--no-filter-tail-noise"],
-    ["run", "https://example.test/", "--record"],
-    ["run", "https://example.test/", "--recapture"],
-    ["run", "https://example.test/", "--saliency", "heuristic", "--model", "sum.onnx"],
-    ["run", "https://example.test/", "--max-hijacks", "1.5"],
-    ["run", "https://example.test/", "--out", "a", "--out", "b"],
-    ["run", "https://example.test/", "--artifacts", "--out", "report.html"],
-    ["run", "https://example.test/", "--max-wait-for-load", "499"],
-    ["run", "https://example.test/", "--max-wait-for-fcp", "120001"],
+    ["https://example.test/", "--viewport", "bad"],
+    ["https://example.test/", "--wait-hidden", ".spinner", "--wait-for", "#hud"],
+    ["https://example.test/", "--offline-jev", "--jev-mode", "on"],
+    ["https://example.test/", "--open", "--no-open"],
+    ["https://example.test/", "--filter-tail-noise", "--no-filter-tail-noise"],
+    ["https://example.test/", "--record"],
+    ["https://example.test/", "--recapture"],
+    ["https://example.test/", "--saliency", "heuristic", "--model", "sum.onnx"],
+    ["https://example.test/", "--max-hijacks", "1.5"],
+    ["https://example.test/", "--out", "a", "--out", "b"],
+    ["https://example.test/", "--artifacts", "--out", "report.html"],
+    ["https://example.test/", "--timeout", "499"],
+    ["https://example.test/", "--max-wait-for-fcp", "120001"],
     ["diff", "only-one.json"],
     ["diff", "a.json", "b.json", "--attention-decay"],
     ["self-verify", "--suite", "invalid"],
@@ -105,7 +105,7 @@ test("CLI-4 a mobile-only budget miss or runtime error is attributed to mobile a
     for (const fail of [false, true]) {
       const out = join(root, fail ? "partial" : "budget");
       let stderr = "", opened = 0;
-      const code = await main(["run", "https://example.test", "--out", out, "--artifacts", "--open", "--max-pcls", "0.1"], {
+      const code = await main(["https://example.test", "--out", out, "--artifacts", "--open", "--max-pcls", "0.1"], {
         version: "test", directory: () => out, stdout: () => {}, stderr: text => { stderr += text; },
         ports: () => ({ ...desktop,
           capture: { capture: (options, ...rest) => fail && options.device === "mobile"
@@ -216,27 +216,27 @@ test("CLI-2 main enforces metric budgets with exit code 2 while still writing fu
     };
 
     const okHtml = join(root, "ok.html");
-    const passed = await run(["run", "https://example.test/", "--saliency", "heuristic", "--no-open",
+    const passed = await run(["https://example.test/", "--saliency", "heuristic", "--no-open",
       "--max-pcls", "0.08", "--max-ttfa", "400", "--max-hijacks", "0", "--max-churn", "1.15", "--out", okHtml]);
     assert.equal(passed.code, 0, passed.stderr);
     assert.ok((await stat(okHtml)).size > 0);
 
     const overPclsHtml = join(root, "over-pcls.html");
-    const overPcls = await run(["run", "https://example.test/", "--saliency", "heuristic", "--no-open",
+    const overPcls = await run(["https://example.test/", "--saliency", "heuristic", "--no-open",
       "--max-pcls", "0.05", "--out", overPclsHtml], { pCLS: 0.12 });
     assert.equal(overPcls.code, 2);
     assert.match(overPcls.stderr, /Budget exceeded/u);
     assert.ok((await stat(overPclsHtml)).size > 0);
 
     const artifactsDir = join(root, "with-artifacts");
-    const withArtifacts = await run(["run", "https://example.test/", "--saliency", "heuristic", "--no-open",
+    const withArtifacts = await run(["https://example.test/", "--saliency", "heuristic", "--no-open",
       "--artifacts", "--max-pcls", "0.05", "--out", artifactsDir], { pCLS: 0.12 });
     assert.equal(withArtifacts.code, 2);
     assert.deepEqual((await readdir(artifactsDir)).sort(), ["data", "report.html"]);
     assert.ok((await stat(join(artifactsDir, "data", "scanpath-filmstrip.png"))).size > 0);
 
     const nullTtfaDir = join(root, "null-ttfa");
-    const nullTtfa = await run(["run", "https://example.test/", "--saliency", "heuristic", "--no-open",
+    const nullTtfa = await run(["https://example.test/", "--saliency", "heuristic", "--no-open",
       "--max-ttfa", "400", "--out", nullTtfaDir], { TTFA: null });
     assert.equal(nullTtfa.code, 2, "Unobserved TTFA must fail --max-ttfa with exit code 2.");
     assert.match(nullTtfa.stderr, /TTFA unobserved/u);
@@ -255,7 +255,7 @@ test("CLI-2 main enforces metric budgets with exit code 2 while still writing fu
     assert.equal(JSON.parse(nullDiff.stdout).mobile.TTFA.delta, null);
 
     const singleFile = join(root, "single-desktop.html");
-    const singleRun = await run(["run", "https://example.test/", "--device", "desktop", "--saliency", "heuristic", "--no-open", "--out", singleFile], { pCLS: 0.05 });
+    const singleRun = await run(["https://example.test/", "--device", "desktop", "--saliency", "heuristic", "--no-open", "--out", singleFile], { pCLS: 0.05 });
     assert.equal(singleRun.code, 0, singleRun.stderr);
     const mixedDiff = await run(["diff", singleFile, artifactsDir]);
     assert.equal(mixedDiff.code, 0, mixedDiff.stderr);
@@ -271,7 +271,7 @@ test("CLI-3 main returns exit code 1 and writes failure diagnostics when runAudi
     const out = join(root, "failed");
     let stderr = "";
     const ports = await makeMockPorts({ failCapture: true });
-    const code = await main(["run", "https://example.test/", "--saliency", "heuristic", "--no-open", "--artifacts", "--out", out], {
+    const code = await main(["https://example.test/", "--saliency", "heuristic", "--no-open", "--artifacts", "--out", out], {
       version: "0.2.0",
       directory: () => out,
       ports: () => ports,
@@ -294,7 +294,7 @@ test("CLI-3 main returns exit code 1 and writes failure diagnostics when runAudi
     assert.ok((await stat(join(out, "data", "mobile-state-trace.jsonl"))).size > 0);
 
     const defaultOut = join(root, "failed-default.html");
-    const defaultCode = await main(["run", "https://example.test/", "--saliency", "heuristic", "--no-open", "--out", defaultOut], {
+    const defaultCode = await main(["https://example.test/", "--saliency", "heuristic", "--no-open", "--out", defaultOut], {
       version: "0.2.0",
       directory: () => defaultOut,
       ports: () => ports,
@@ -322,7 +322,7 @@ test("CLI-12 formatRunFolderName produces readable time-first local folder names
 });
 
 test("CLI-5 progressPrinter reports the fixed total limit and omits empty loading reasons", () => {
-  const capture = parseArguments(["run", "https://example.test/"]);
+  const capture = parseArguments(["https://example.test/"]);
   assert.equal(capture.kind, "run");
   const lines: string[] = [];
   const print = progressPrinter(capture.options.capture, line => lines.push(line));
@@ -360,22 +360,22 @@ test("CLI-6 bare domains, --jev-mode=ON/OFF, -h, and check command parse cleanly
   assert.equal(bare.kind, "run");
   if (bare.kind === "run") {
     assert.equal(bare.options.capture.url, "https://example.com/");
-    assert.equal(bare.options.mode, "offline");
+    assert.equal(bare.options.mode, "off");
     assert.equal(bare.options.saliency, "auto");
     assert.equal(bare.options.plain, false);
   }
   const jevOn = parseArguments(["example.com", "--jev-mode=ON"]);
   assert.equal(jevOn.kind, "run");
   if (jevOn.kind === "run") {
-    assert.equal(jevOn.options.mode, "live");
+    assert.equal(jevOn.options.mode, "on");
   }
   const jevOff = parseArguments(["example.com", "--jev-mode=off", "--plain"]);
   assert.equal(jevOff.kind, "run");
   if (jevOff.kind === "run") {
-    assert.equal(jevOff.options.mode, "offline");
+    assert.equal(jevOff.options.mode, "off");
     assert.equal(jevOff.options.plain, true);
   }
-  assert.throws(() => parseArguments(["example.com", "--jev-mode=maybe"]), /Use ON or OFF/u);
+  assert.throws(() => parseArguments(["example.com", "--jev-mode=maybe"]), /Use ON, OFF or replay/u);
   assert.throws(() => parseArguments(["example.com", "--dark"]), /Unknown option --dark/u);
   assert.throws(() => parseArguments(["example.com", "--setup"]), /pivoi check/u);
   assert.throws(() => parseArguments(["check", "extra"]), /Usage: pivoi check/u);
@@ -428,7 +428,7 @@ test("CLI-7 check command and left-aligned native-styled process UI render witho
   };
   const config = {
     url: "https://example.com/",
-    mode: "offline" as const,
+    mode: "off" as const,
     bothDevices: true,
     viewportLabel: "1440x900",
     primaryDevice: "desktop",
@@ -461,7 +461,7 @@ test("CLI-7 check command and left-aligned native-styled process UI render witho
   assert.equal(screen.includes("###"), false, "Interactive UI must omit wave animation.");
   assert.equal(customColorEscape.test(screen), false, "Interactive UI must not emit custom ANSI colors.");
 
-  const signoff = ui.signOff("https://example.com/", "offline", "/tmp/out/report.html", [{ device: "desktop", ok: true, text: "TTFA 100 ms" }]);
+  const signoff = ui.signOff("https://example.com/", "off", "/tmp/out/report.html", [{ device: "desktop", ok: true, text: "TTFA 100 ms" }]);
   assert.match(signoff, /no-jev/u);
   assert.equal(signoff.includes("cold-start audit"), false);
   assert.match(signoff, /report\.html/u);
@@ -470,7 +470,7 @@ test("CLI-7 check command and left-aligned native-styled process UI render witho
 
   const plainUi = createProcessUi({
     url: "https://example.com/",
-    mode: "live",
+    mode: "on",
     bothDevices: false,
     viewportLabel: "1440x900",
     primaryDevice: "desktop",

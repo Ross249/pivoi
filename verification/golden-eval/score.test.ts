@@ -159,7 +159,7 @@ test("GOLD-4 report-derived corpora quarantine the challenged and stale frame an
       durationMs: 200,
       ttiMs: 200,
       captureEnd: "QUIET",
-      mode: "offline",
+      mode: "off",
       saliencyModel: "heuristic",
       modelId: "test",
       frames,

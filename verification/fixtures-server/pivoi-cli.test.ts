@@ -7,7 +7,7 @@ import { join, resolve } from "node:path";
 import { test } from "bun:test";
 import { promisify } from "node:util";
 import { chromium } from "playwright-core";
-import { count } from "@pivoi/contracts";
+import { captureLimitMs, captureOptionsSchema, count } from "@pivoi/contracts";
 import { createProcessUi } from "../../packages/07-cli/src/ui.ts";
 import { parseArguments } from "../../packages/07-cli/src/args.ts";
 
@@ -91,7 +91,7 @@ test("CLI-10 shrinking a running audit below 80x24 restores the terminal and swi
   let cols = 80, screen = "";
   let tick = () => {};
   const ui = createProcessUi({
-    url: "https://example.com/", mode: "offline", plain: false,
+    url: "https://example.com/", mode: "off", plain: false,
     bothDevices: true, primaryDevice: "desktop", viewportLabel: "1440x900",
     terminal: {
       isTTY: true, columns: () => count(cols), rows: () => count(24),
@@ -158,3 +158,19 @@ test("CLI-11 auditing a localhost dev server without --out writes a single stand
     await rm(workspace, { recursive: true, force: true });
   }
 }, 25_000);
+
+
+test("CLI-13 retired commands, mode aliases and overlapping capture limits fail fast", () => {
+  for (const args of [
+    ["run", "https://example.com"],
+    ["https://example.com", "--offline-jev"],
+    ["https://example.com", "--jev-mode", "offline"],
+    ["https://example.com", "--jev-mode", "live"],
+    ["https://example.com", "--max-wait-for-load", "45000"],
+  ]) assert.throws(() => parseArguments(args), args.join(" "));
+  const command = parseArguments(["example.com", "--timeout", "45000"]);
+  assert.ok(command.kind === "run");
+  assert.equal(captureLimitMs(command.options.capture), 45_000);
+  assert.equal(command.options.mode, "off");
+  assert.equal(captureOptionsSchema.safeParse({ ...command.options.capture, maxWaitForLoadMs: 60000 }).success, false);
+});

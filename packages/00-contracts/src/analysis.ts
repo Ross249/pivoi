@@ -75,7 +75,7 @@ export const saliencyFrameSchema = z.strictObject({
   entropy: scoreSchema,
   anomalies: z.array(anomalySchema),
 });
-export const arbiterModeSchema = z.enum(["live", "replay", "offline"]);
+export const arbiterModeSchema = z.enum(["off", "on", "replay"]);
 export const attributionSchema = z.enum([
   "NORMAL",
   "CLS_HIJACK",

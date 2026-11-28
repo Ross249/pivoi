@@ -52,7 +52,7 @@ test("OPT-4 state retains previous visible focus to distinguish reflow from atte
     const { candidateFocusSchema, viewportSchema } = await import("@pivoi/contracts");
     const before = candidateFocusSchema.parse({ frameId: 1, selector: "#title", label: "Original title", role: "heading", rect: { x: 100, y: 100, width: 400, height: 80 }, point: { x: 300, y: 140 }, saliency: 0.8, motion: 0, interactive: false, pendingHydration: false });
     const after = candidateFocusSchema.parse({ ...before, frameId: 2, prevRect: before.rect, rect: { ...before.rect, y: 200 }, point: { ...before.point, y: 240 } });
-    const result = stateFor({ candidates: [after], previousFocus: before, viewport: viewportSchema.parse({ width: 1000, height: 900 }), mode: "offline", transition: "layout" });
+    const result = stateFor({ candidates: [after], previousFocus: before, viewport: viewportSchema.parse({ width: 1000, height: 900 }), mode: "off", transition: "layout" });
     assert.deepEqual((result as unknown as {
         priorFocus: unknown;
     }).priorFocus, { label: "Original title", role: "heading", currentIndex: 0, stationary: false });
@@ -73,7 +73,7 @@ test("OPT-6 a growing box with unchanged origin can still move the focus point",
     const { candidateFocusSchema, viewportSchema, arbiterChoiceSchema } = await import("@pivoi/contracts");
     const before = candidateFocusSchema.parse({ frameId: 1, selector: "#panel", label: "Panel", role: "banner", rect: { x: 100, y: 100, width: 400, height: 80 }, point: { x: 300, y: 140 }, saliency: 0.8, motion: 0, interactive: false, pendingHydration: false });
     const after = candidateFocusSchema.parse({ ...before, frameId: 2, prevRect: before.rect, rect: { ...before.rect, height: 400 }, point: { x: 300, y: 300 } });
-    const state = stateFor({ candidates: [after], previousFocus: before, viewport: viewportSchema.parse({ width: 1000, height: 900 }), mode: "offline", transition: "layout" });
+    const state = stateFor({ candidates: [after], previousFocus: before, viewport: viewportSchema.parse({ width: 1000, height: 900 }), mode: "off", transition: "layout" });
     const choice = arbiterChoiceSchema.parse({ index: 0, probabilities: [0.9, 0.1], confidence: 0.9, attribution: "CLS_HIJACK", tokens: 10 });
     assert.equal(constrainAttribution(state, choice).attribution, "CLS_HIJACK");
 });

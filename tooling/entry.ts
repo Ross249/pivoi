@@ -37,7 +37,7 @@ function run(bin: string, args: string[], cwd: string): Promise<ExitCode> {
 }
 
 function auditArbiter(options: RunOptions, directory: string) {
-  if (options.mode === "offline") return createLocalArbiter();
+  if (options.mode === "off") return createLocalArbiter();
   const mockEndpoint = process.env.PIVOI_JEV_MOCK_ENDPOINT
     ? new URL(process.env.PIVOI_JEV_MOCK_ENDPOINT)
     : undefined;
@@ -51,7 +51,7 @@ function auditArbiter(options: RunOptions, directory: string) {
     throw new Error("Fixture Jev endpoint must be HTTP on 127.0.0.1.");
   }
   const exportedKey = process.env.JEV_API_KEY?.trim();
-  if (options.mode === "live" && !mockEndpoint && !exportedKey) {
+  if (options.mode === "on" && !mockEndpoint && !exportedKey) {
     throw new Error(
       'JEV_API_KEY is not set.\nRun: export JEV_API_KEY="your-api-key"\nOr run locally without Jev using --jev-mode=OFF (default).',
     );

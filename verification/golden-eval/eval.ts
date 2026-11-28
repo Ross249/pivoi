@@ -7,12 +7,12 @@ const { values } = parseArgs({
     dataset: { type: "string" },
     corpus: { type: "string" },
     out: { type: "string" },
-    mode: { type: "string", default: "live" },
+    mode: { type: "string", default: "on" },
     concurrency: { type: "string", default: "3" },
     cassettes: { type: "string" },
   },
 });
-if (!["offline", "live", "replay"].includes(values.mode)) throw new Error("Use --mode offline|live|replay.");
+if (!["off", "on", "replay"].includes(values.mode)) throw new Error("Use --mode off|on|replay.");
 const thresholds = {
   ...defaultThresholds,
   tokensPer15Frames: Number(process.env.PIVOI_JEV_MAX_PAGE_TOKENS ?? defaultThresholds.tokensPer15Frames),

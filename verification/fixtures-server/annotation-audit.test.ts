@@ -120,7 +120,7 @@ test("AUDIT-4 state carries measured before-blank, regional change and opaque-ov
   const state = stateFor({
     candidates: [c],
     viewport: viewportSchema.parse({ width: 1000, height: 1000 }),
-    mode: "offline",
+    mode: "off",
     transition: "steady",
     observation: { beforeBlank: true, change: normalizedRatio(0.6), peak: normalizedRatio(0.9) },
   });

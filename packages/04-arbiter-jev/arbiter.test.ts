@@ -198,7 +198,7 @@ test("JEV-4 offline ruleChoice handles all five transition types and empty candi
   assert.equal(skeleton.attribution, "SKELETON_TOPOLOGY_MISMATCH");
 
   const arbiter = createArbiter({ directory: committed });
-  const offline = await arbiter.choose({ ...sample.input, mode: "offline" }, signal);
+  const offline = await arbiter.choose({ ...sample.input, mode: "off" }, signal);
   assert.equal(offline.ok, true);
   if (offline.ok) {
     assert.equal(offline.value.source, "rule");
@@ -208,7 +208,7 @@ test("JEV-4 offline ruleChoice handles all five transition types and empty candi
 
 test("JEV-5 live mode degrades with registered error codes on HTTP 503, timeout, bad model, oversized body, and respects AbortSignal", async () => {
   const noKey = await createArbiter({ directory: committed }).choose(
-    { ...sample.input, mode: "live" },
+    { ...sample.input, mode: "on" },
     signal,
   );
   assert.equal(noKey.ok, true);
@@ -234,7 +234,7 @@ test("JEV-5 live mode degrades with registered error codes on HTTP 503, timeout,
   const arbiter = createArbiter({ directory: committed, apiKey: "test-key", timeoutMs: timestampMs(500) });
   for (const current of ["503", "bad-model", "oversized"] as const) {
     mode = current;
-    const degraded = await arbiter.choose({ ...sample.input, mode: "live" }, signal);
+    const degraded = await arbiter.choose({ ...sample.input, mode: "on" }, signal);
     assert.equal(degraded.ok, true);
     if (degraded.ok) {
       assert.equal(degraded.value.source, "rule");
@@ -246,7 +246,7 @@ test("JEV-5 live mode degrades with registered error codes on HTTP 503, timeout,
   }
 
   mode = "timeout";
-  const timedOut = await arbiter.choose({ ...sample.input, mode: "live" }, signal);
+  const timedOut = await arbiter.choose({ ...sample.input, mode: "on" }, signal);
   assert.equal(timedOut.ok, true);
   if (timedOut.ok) {
     assert.equal(timedOut.value.source, "rule");
@@ -256,7 +256,7 @@ test("JEV-5 live mode degrades with registered error codes on HTTP 503, timeout,
 
   const cancelled = new AbortController();
   cancelled.abort("deadline");
-  const aborted = await arbiter.choose({ ...sample.input, mode: "live" }, cancelled.signal);
+  const aborted = await arbiter.choose({ ...sample.input, mode: "on" }, cancelled.signal);
   assert.equal(aborted.ok, false);
   if (!aborted.ok) assert.equal(aborted.error.code, "AUDIT_DEADLINE");
 });
@@ -283,7 +283,7 @@ test("JEV-6 live System One protocol sends readable text with choice+noul and va
   const layoutInput: ArbiterInput = {
     viewport: viewportSchema.parse({ width: 1000, height: 800 }),
     transition: "layout",
-    mode: "live",
+    mode: "on",
     observation: { beforeBlank: false, change: 0.5 as never, peak: 1 as never },
     candidates: candidateFocusSchema.array().parse([
       {
@@ -367,7 +367,7 @@ test("JEV-7 settled-view with >=2 candidates omits none from criteria and append
   const twoCandidates: ArbiterInput = {
     viewport: viewportSchema.parse({ width: 1000, height: 800 }),
     transition: "steady",
-    mode: "live",
+    mode: "on",
     observation: { beforeBlank: false, change: 0 as never, peak: 0 as never },
     candidates: candidateFocusSchema.array().parse([
       {
@@ -506,7 +506,7 @@ test("JEV-8 local no-Jev arbiter scores frames deterministically without network
   assert.deepEqual(localChoice(saliencyState), distinct);
   const cancelled = await local.choose(sample.input, AbortSignal.abort());
   assert.equal(cancelled.ok ? null : cancelled.error.code, "AUDIT_DEADLINE");
-  const res = await local.choose({ ...sample.input, mode: "offline" }, signal);
+  const res = await local.choose({ ...sample.input, mode: "off" }, signal);
   assert.equal(res.ok, true);
   if (res.ok) {
     assert.equal(res.value.source, "local");
@@ -769,7 +769,7 @@ test("JEV-11 remote arbiter aligns weak settled-view, near-settled micro-noise, 
   const weakSettledInput: ArbiterInput = {
     viewport,
     transition: "steady",
-    mode: "live",
+    mode: "on",
     observation: { beforeBlank: false, change: 0 as never, peak: 0 as never },
     candidates: candidateFocusSchema.array().parse([
       {
@@ -798,7 +798,7 @@ test("JEV-11 remote arbiter aligns weak settled-view, near-settled micro-noise, 
   const nearSettledZeroFrameInput: ArbiterInput = {
     viewport,
     transition: "steady",
-    mode: "live",
+    mode: "on",
     observation: { beforeBlank: false, change: 0 as never, peak: 0.08 as never },
     candidates: candidateFocusSchema.array().parse([
       {
@@ -829,7 +829,7 @@ test("JEV-11 remote arbiter aligns weak settled-view, near-settled micro-noise, 
   const nearSettledTinyFrameInput: ArbiterInput = {
     viewport,
     transition: "steady",
-    mode: "live",
+    mode: "on",
     observation: { beforeBlank: false, change: 0.01 as never, peak: 0.03 as never },
     candidates: candidateFocusSchema.array().parse([
       {
@@ -858,7 +858,7 @@ test("JEV-11 remote arbiter aligns weak settled-view, near-settled micro-noise, 
   const nonStrongMicroJitterInput: ArbiterInput = {
     viewport,
     transition: "steady",
-    mode: "live",
+    mode: "on",
     observation: { beforeBlank: false, change: 0.001 as never, peak: 0.035 as never },
     candidates: candidateFocusSchema.array().parse([
       {
@@ -887,7 +887,7 @@ test("JEV-11 remote arbiter aligns weak settled-view, near-settled micro-noise, 
   const giantBackdropInput: ArbiterInput = {
     viewport,
     transition: "steady",
-    mode: "live",
+    mode: "on",
     observation: { beforeBlank: false, change: 0.003 as never, peak: 0.135 as never },
     candidates: candidateFocusSchema.array().parse([
       {
@@ -918,7 +918,7 @@ test("JEV-11 remote arbiter aligns weak settled-view, near-settled micro-noise, 
   const edgeMagnetInput: ArbiterInput = {
     viewport,
     transition: "steady",
-    mode: "live",
+    mode: "on",
     observation: { beforeBlank: false, change: 0.004 as never, peak: 0.12 as never },
     candidates: candidateFocusSchema.array().parse([
       {
@@ -971,7 +971,7 @@ test("JEV-12 synthetic visual fallback, quiet anchored steady media, shimmer anc
   const syntheticVisualState = stateFor({
     viewport: mobileViewport,
     transition: "steady",
-    mode: "live",
+    mode: "on",
     observation: { beforeBlank: false, change: 0.003 as never, peak: 0.24 as never },
     candidates: candidateFocusSchema.array().parse([
       {
@@ -987,7 +987,7 @@ test("JEV-12 synthetic visual fallback, quiet anchored steady media, shimmer anc
   const shimmerAnchorInput: ArbiterInput = {
     viewport: mobileViewport,
     transition: "steady",
-    mode: "live",
+    mode: "on",
     observation: { beforeBlank: false, change: 0.0086 as never, peak: 0.067 as never },
     candidates: candidateFocusSchema.array().parse([
       {
@@ -1022,7 +1022,7 @@ test("JEV-12 synthetic visual fallback, quiet anchored steady media, shimmer anc
   const quietMediaInput: ArbiterInput = {
     viewport,
     transition: "steady",
-    mode: "live",
+    mode: "on",
     observation: { beforeBlank: false, change: 0.003 as never, peak: 0.18 as never },
     candidates: candidateFocusSchema.array().parse([
       {
@@ -1054,7 +1054,7 @@ test("JEV-12 synthetic visual fallback, quiet anchored steady media, shimmer anc
   const edgeNavInput: ArbiterInput = {
     viewport,
     transition: "steady",
-    mode: "live",
+    mode: "on",
     observation: { beforeBlank: false, change: 0 as never, peak: 0 as never },
     candidates: candidateFocusSchema.array().parse([
       {
@@ -1078,7 +1078,7 @@ test("JEV-12 synthetic visual fallback, quiet anchored steady media, shimmer anc
   const newWeakHeadingInput: ArbiterInput = {
     viewport,
     transition: "steady",
-    mode: "live",
+    mode: "on",
     observation: { beforeBlank: false, change: 0 as never, peak: 0 as never },
     candidates: candidateFocusSchema.array().parse([
       {
@@ -1102,7 +1102,7 @@ test("JEV-12 synthetic visual fallback, quiet anchored steady media, shimmer anc
   const weakAreaNoiseState = stateFor({
     viewport: mobileViewport,
     transition: "steady",
-    mode: "live",
+    mode: "on",
     observation: { beforeBlank: false, change: 0.009 as never, peak: 0.2 as never },
     candidates: candidateFocusSchema.array().parse([
       {

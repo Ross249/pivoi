@@ -233,7 +233,7 @@ test("LOAD-7 manual visibility follows all matches; inline progress and offscree
   } finally { await browser.close(); }
 });
 
-test("READY-9 both caps are from cold start, and --timeout overrides the total even during the tail", async () => {
+test("READY-9 both caps are from cold start, and --timeout bounds the total even during the tail", async () => {
   for (const [options, limit] of [
     [{ throttle: "4g" }, 20_000], [{ maxWaitForFcpMs: 900 }, 900], [{ throttle: "4g", timeoutMs: 30_000 }, 15_000],
     [{ timeoutMs: 500, maxWaitForFcpMs: 900 }, 500],
@@ -243,7 +243,7 @@ test("READY-9 both caps are from cold start, and --timeout overrides the total e
     blank.advance(limit);
     assert.equal(await blank.window.settled, "HARD_TIMEOUT");
   }
-  for (const [options, limit] of [[{}, 60_000], [{ maxWaitForLoadMs: 45_000 }, 45_000]] as const) {
+  for (const [options, limit] of [[{}, 60_000], [{ timeoutMs: 45_000 }, 45_000]] as const) {
     const slow = harness(options);
     slow.paintAndLoad();
     slow.window.request("world", "scene");
@@ -251,7 +251,7 @@ test("READY-9 both caps are from cold start, and --timeout overrides the total e
     assert.equal(await slow.window.settled, "HARD_TIMEOUT");
     assert.equal(slow.window.limitMs, limit);
   }
-  const bounded = harness({ timeoutMs: 8000, maxWaitForLoadMs: 45_000 });
+  const bounded = harness({ timeoutMs: 8000 });
   bounded.paintAndLoad();
   bounded.window.domState(true, false);
   bounded.advance(7800);
