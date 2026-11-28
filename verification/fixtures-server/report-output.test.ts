@@ -25,7 +25,7 @@ async function report(device: "desktop" | "mobile", ttfa = 100): Promise<AuditRe
   return auditReportSchema.parse({
     schemaVersion: "pivoi-report/1", url: "https://output.test/", device,
     viewport: { width: 320, height: 200 }, durationMs: 200, ttiMs: 200, captureEnd: "QUIET",
-    mode: "offline", saliencyModel: "heuristic", modelId: "test",
+    mode: "off", saliencyModel: "heuristic", modelId: "test",
     frames: [{ frameId: 1, timestampMs: 100, screenshot, focus: null, candidates: [], confidence: 0,
       source: "rule", attribution: "NORMAL", map: { columns: 1, rows: 1, values: [1] },
       pixelChange: 0, motionPeak: 0, staticPeak: 1, entropy: 0, staleDom: true }],

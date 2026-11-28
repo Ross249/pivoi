@@ -6,7 +6,6 @@
     "commands": {
       "run": {
         "usage": "pivoi <url> [--jev-mode=OFF|ON] [--device both|desktop|mobile] [--viewport 1440x900] [--throttle none|4g] [--timeout MS] [--out ./report.html] [--artifacts] [--no-open] [--plain]",
-        "alias": "pivoi run <url>",
         "targets": "Accept an HTTP(S) URL, bare domain with an optional path, or :port shorthand. Bare domains use HTTPS. Loopback targets (localhost, *.localhost, 127.x.x.x, [::1], 0.0.0.0, :port) use HTTP by default, accept self-signed local HTTPS certificates, bypass system proxies, and ignore persistent HMR/SSE background streams.",
         "exitCodes": {
           "0": "pass",
@@ -26,8 +25,7 @@
           "--recapture": "fetch the site in replay mode; still replay Jev",
           "--quiet-window": "100–5000 ms for network/CPU quiet and visual quiet in the tail (default 1150)",
           "--max-wait-for-fcp": "100–120000 ms, default 15000 (4g without --timeout: 20000), capped by total limit",
-          "--max-wait-for-load": "500–120000 ms total from cold start, including the up-to-3s tail (default 60000)",
-          "--timeout": "500–120000 ms hard per capture; overrides --max-wait-for-load",
+          "--timeout": "500–120000 ms total from cold start, including the up-to-3s tail (default 60000)",
           "--wait-hidden": "CSS selector: require a visible match to disappear instead of automatic loader detection",
           "--wait-for": "CSS selector: require a visible match instead of automatic loader detection",
           "--filter-tail-noise / --no-filter-tail-noise": "drop post-ready micro-flicker frames (mean < 0.00025 and peak < 0.04); enabled by default",

@@ -14,7 +14,7 @@ import {
 } from "@pivoi/arbiter-jev";
 import { corpusRoot, loadCorpus, type Sample } from "./corpus.ts";
 import { scorePredictions, type Prediction } from "./score.ts";
-export type EvaluationMode = "offline" | "live" | "replay";
+export type EvaluationMode = "off" | "on" | "replay";
 export const defaultThresholds = {
   agreement: 0.82,
   recall: 0.9,
@@ -73,33 +73,33 @@ export async function evaluate(options: Options, request = requestChoice) {
   if (!Number.isInteger(options.concurrency) || options.concurrency < 1 || options.concurrency > 3)
     throw new Error("Concurrency must be 1–3.");
   const info = {
-    model: options.mode === "offline" ? localModelId : jevModel,
+    model: options.mode === "off" ? localModelId : jevModel,
     samples: rows.length,
     reviewed: ready.reviewed.length,
     valid: ready.valid.length,
     thresholds,
     mode: options.mode,
-    acceptanceEligible: options.mode === "live",
+    acceptanceEligible: options.mode === "on",
   };
   await mkdir(options.destination, { recursive: true });
   const save = async (record: object) => {
     await writeFile(join(options.destination, "calibration.json"), JSON.stringify(record, null, 2) + "\n");
     return record;
   };
-  if (ready.status !== "ready" && options.mode !== "offline")
+  if (ready.status !== "ready" && options.mode !== "off")
     return save({ ...info, status: ready.status, onlineRequests: 0, metrics: null });
   const predictions: Prediction[] = [],
     requests: { id: string; key: string; latencyMs: number; source: EvaluationMode }[] = [];
   let onlineRequests = 0;
   try {
     const apiKey = process.env.JEV_API_KEY;
-    if (options.mode === "live" && !apiKey) throw new Error("Set JEV_API_KEY for live calibration.");
+    if (options.mode === "on" && !apiKey) throw new Error("Set JEV_API_KEY for live calibration.");
     if (options.mode === "replay" && !bundled && !options.cassettes)
       throw new Error("Replay of a custom corpus requires --cassettes DIRECTORY.");
     let cursor = 0;
     const recordDirectory =
       options.cassettes ?? join(options.mode === "replay" ? corpusRoot : options.destination, "cassettes");
-    if (options.mode === "live") {
+    if (options.mode === "on") {
       await mkdir(dirname(recordDirectory), { recursive: true });
       try {
         await mkdir(recordDirectory);
@@ -120,7 +120,7 @@ export async function evaluate(options: Options, request = requestChoice) {
           started = performance.now();
         let choice: ArbiterChoice,
           latencyMs = 0;
-        if (options.mode === "offline") choice = localChoice(row.state);
+        if (options.mode === "off") choice = localChoice(row.state);
         else if (options.mode === "replay") {
           const cached = await readCassette(recordDirectory, row.state, jevModel);
           if (!cached.ok) throw new Error(cached.error.message);
@@ -160,9 +160,9 @@ export async function evaluate(options: Options, request = requestChoice) {
       }
     }
     const workers = await Promise.allSettled(
-      Array.from({ length: options.mode === "offline" ? 1 : options.concurrency }, () => worker()),
+      Array.from({ length: options.mode === "off" ? 1 : options.concurrency }, () => worker()),
     );
-    if (options.mode === "live" && requests.length) {
+    if (options.mode === "on" && requests.length) {
       await writeFile(
         join(recordDirectory, "latencies.json"),
         JSON.stringify(Object.fromEntries(requests.map((r) => [r.id + ":" + r.key, r.latencyMs])), null, 2) +
@@ -177,7 +177,7 @@ export async function evaluate(options: Options, request = requestChoice) {
     const status =
       ready.status !== "ready"
         ? ready.status
-        : options.mode === "offline"
+        : options.mode === "off"
           ? "offline-complete"
           : options.mode === "replay"
             ? assessment!.status === "pass" ? "replay-complete" : "replay-failed"

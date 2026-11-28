@@ -97,7 +97,7 @@ export function createArbiter(options: Options): ArbiterPort {
     async choose(input, signal) {
       const state = stateFor(input);
       if (signal.aborted) return failure("AUDIT_DEADLINE", "Jev arbitration was cancelled.");
-      if (input.mode === "offline" || !state.candidates.length) {
+      if (input.mode === "off" || !state.candidates.length) {
         return success({ choice: constrainAttribution(state, ruleChoice(state)), source: "rule", degradations: [] });
       }
       if (input.mode === "replay") {

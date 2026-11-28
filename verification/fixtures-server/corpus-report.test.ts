@@ -35,7 +35,7 @@ async function deviceReport(device: "desktop" | "mobile"): Promise<AuditReport> 
   }));
   return auditReportSchema.parse({
     schemaVersion: "pivoi-report/1", url: "https://fixture.test/", viewport, device,
-    durationMs: 400, ttiMs: 400, captureEnd: "QUIET", mode: "offline",
+    durationMs: 400, ttiMs: 400, captureEnd: "QUIET", mode: "off",
     saliencyModel: "heuristic", modelId: "test", frames,
     captureEvents: [], shifts: [], hijacks: [], anomalies: [], degradations: [],
     metrics: {

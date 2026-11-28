@@ -105,7 +105,7 @@ test("AUDIT-EVAL2 CLI offline output distinguishes pending, insufficient and com
         [
           "verification/golden-eval/eval.ts",
           "--mode",
-          "offline",
+          "off",
           "--dataset",
           file,
           "--out",
@@ -147,7 +147,7 @@ test("AUDIT-EVAL3 live orchestration respects its concurrency limit and records 
       peak = 0,
       index = 0;
     const result = (await evaluate(
-      { annotations: file, destination: join(dir, "live"), mode: "live", concurrency: 3 },
+      { annotations: file, destination: join(dir, "live"), mode: "on", concurrency: 3 },
       async (state) => {
         const row = rows[index++]!;
         active++;
@@ -170,7 +170,7 @@ test("AUDIT-EVAL3 live orchestration respects its concurrency limit and records 
     assert.equal(result.status, "pass");
     const cassettes = join(dir, "live", "cassettes");
     const reused = (await evaluate(
-      { annotations: file, destination: join(dir, "retry"), mode: "live", concurrency: 3, cassettes },
+      { annotations: file, destination: join(dir, "retry"), mode: "on", concurrency: 3, cassettes },
       () => {
         throw new Error("An existing recording must be rejected before any live calls");
       },

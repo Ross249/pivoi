@@ -110,11 +110,11 @@ function captureCard(report: AuditReport): string {
     HARD_TIMEOUT: "The capture reached its maximum allowed duration.",
   };
   const model = report.saliencyModel === "heuristic" ? "Heuristic" : report.saliencyModel.toUpperCase();
-  const mode = report.mode === "offline" ? "local" : `${report.mode} Jev`;
-  const method = `${report.saliencyModel} saliency · ${report.mode === "offline" ? "local (no Jev)" : mode}`;
+  const mode = report.mode === "off" ? "local" : `${report.mode} Jev`;
+  const method = `${report.saliencyModel} saliency · ${report.mode === "off" ? "local (no Jev)" : mode}`;
   const modeDescription = {
-    offline: "The local engine selected the focus using the saliency estimates.",
-    live: "The Jev service evaluated the candidates during capture.",
+    off: "The local engine selected the focus using the saliency estimates.",
+    on: "The Jev service evaluated the candidates during capture.",
     replay: "The arbiter used previously recorded Jev responses.",
   };
   const info = (label: string, value: string, valueHelp = "", labelHelp = "") =>

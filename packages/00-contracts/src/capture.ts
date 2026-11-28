@@ -15,10 +15,10 @@ export const deviceSchema = z.enum(["desktop", "mobile"]);
 export const throttleSchema = z.enum(["none", "4g"]);
 const loadLimitSchema = timestampMsSchema.refine(value => value >= 500 && value <= 120_000, "Capture limit must be 500–120000 ms");
 
-export const defaultMaxWaitForLoadMs = timestampMs(60_000);
+export const defaultCaptureTimeoutMs = timestampMs(60_000);
 
-export function captureLimitMs(options: { timeoutMs?: TimestampMs | undefined; maxWaitForLoadMs?: TimestampMs | undefined }) {
-  return options.timeoutMs ?? options.maxWaitForLoadMs ?? defaultMaxWaitForLoadMs;
+export function captureLimitMs(options: { timeoutMs?: TimestampMs | undefined }) {
+  return options.timeoutMs ?? defaultCaptureTimeoutMs;
 }
 
 export const captureOptionsSchema = z.strictObject({
@@ -28,7 +28,6 @@ export const captureOptionsSchema = z.strictObject({
   throttle: throttleSchema,
   quietMs: timestampMsSchema.refine(value => value >= 100 && value <= 5000),
   timeoutMs: loadLimitSchema.optional(),
-  maxWaitForLoadMs: loadLimitSchema.optional(),
   maxWaitForFcpMs: timestampMsSchema.refine(value => value >= 100 && value <= 120_000, "FCP limit must be 100–120000 ms").optional(),
   wait: z.strictObject({ state: z.enum(["hidden", "visible"]), selector: cssSelectorSchema }).optional(),
 }).refine(value => captureLimitMs(value) >= value.quietMs, "Capture limit must cover the quiet window");

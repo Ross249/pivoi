@@ -41,7 +41,7 @@ for (const fixture of Object.keys(fixtures).slice(0, 8)) {
     const cached = await readCassette(directory, state, jevModel);
     if (!cached.ok) {
       if (cached.error.code !== "JEV_CASSETTE_MISS") throw new Error(cached.error.message);
-      const recording = await arbiter.choose({ ...input, mode: "live" }, new AbortController().signal);
+      const recording = await arbiter.choose({ ...input, mode: "on" }, new AbortController().signal);
       if (!recording.ok) throw new Error(recording.error.message);
       if (recording.value.source !== "live")
         throw new Error(

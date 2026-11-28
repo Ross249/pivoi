@@ -18,6 +18,7 @@ export const testSuites = {
     "verification/fixtures-server/output-race.test.ts",
     "verification/fixtures-server/report-output.test.ts",
     "verification/fixtures-server/cassette-recording.test.ts",
+    "verification/fixtures-server/capture-cassette.test.ts",
     "verification/fixtures-server/clean-artifacts.test.ts",
   ],
   "eval-unit": [

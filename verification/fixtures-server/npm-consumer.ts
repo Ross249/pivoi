@@ -20,7 +20,7 @@ interface ConsumerReport {
 }
 
 interface ExpectedArtifacts {
-  mode: "offline" | "live";
+  mode: "off" | "on";
   saliencyModel: string;
   verifyHtml: boolean;
 }
@@ -173,7 +173,7 @@ async function assertUsableArtifacts(browser: Browser, reportDir: string, expect
   assert.equal(report.viewport.height, 480);
   assert.ok(Number.isFinite(report.metrics.pCLS), "Expected finite pCLS metric.");
   assert.ok(Number.isFinite(report.metrics.churn), "Expected finite churn metric.");
-  if (expected.mode === "offline") {
+  if (expected.mode === "off") {
     assert.equal(report.modelId, "local-saliency");
   } else {
     assert.match(report.modelId, /^jev-/u, `Expected Jev modelId, got ${report.modelId}`);
@@ -232,16 +232,16 @@ try {
   const runs: readonly {
     name: string;
     jevMode: "OFF" | "ON";
-    mode: "offline" | "live";
+    mode: "off" | "on";
     saliency: string;
     file?: string;
     env: NodeJS.ProcessEnv;
     verifyHtml: boolean;
   }[] = [
-    { name: "no-jev-heuristic", jevMode: "OFF", mode: "offline", saliency: "heuristic", env: noJevEnv, verifyHtml: true },
-    { name: "no-jev-sum-onnx", jevMode: "OFF", mode: "offline", saliency: "sum", file: "saliency-probe.onnx", env: noJevEnv, verifyHtml: false },
-    { name: "no-jev-umsi-onnx", jevMode: "OFF", mode: "offline", saliency: "umsi", file: "saliency-image-probe.onnx", env: noJevEnv, verifyHtml: false },
-    { name: "live-jev-heuristic", jevMode: "ON", mode: "live", saliency: "heuristic", env: jevEnv, verifyHtml: true },
+    { name: "no-jev-heuristic", jevMode: "OFF", mode: "off", saliency: "heuristic", env: noJevEnv, verifyHtml: true },
+    { name: "no-jev-sum-onnx", jevMode: "OFF", mode: "off", saliency: "sum", file: "saliency-probe.onnx", env: noJevEnv, verifyHtml: false },
+    { name: "no-jev-umsi-onnx", jevMode: "OFF", mode: "off", saliency: "umsi", file: "saliency-image-probe.onnx", env: noJevEnv, verifyHtml: false },
+    { name: "live-jev-heuristic", jevMode: "ON", mode: "on", saliency: "heuristic", env: jevEnv, verifyHtml: true },
   ];
   for (const spec of runs) {
     const out = resolve(output, spec.name);

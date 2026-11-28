@@ -43,7 +43,7 @@ async function sampleReport(): Promise<AuditReport> {
     durationMs: 400,
     ttiMs: 350,
     captureEnd: "QUIET",
-    mode: "offline",
+    mode: "off",
     saliencyModel: "heuristic",
     modelId: "jev-test",
     frames: [
@@ -547,7 +547,7 @@ test("REP-9 hand-drawn gaze sketch separates active, historical, and hijack shap
     durationMs: 1200,
     ttiMs: 1000,
     captureEnd: "QUIET",
-    mode: "offline",
+    mode: "off",
     saliencyModel: "heuristic",
     modelId: "jev-test",
     frames: [

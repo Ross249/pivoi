@@ -182,10 +182,10 @@ async function verifyOfflineReplay(destination: string, cli: readonly string[], 
   const cassettes = join(destination, "cassettes");
   const liveDir = join(destination, "live");
   const replayDir = join(destination, "replay");
-  const args = ["run", `${server.origin}/fixtures/${offlineReplay}`, "--saliency", "heuristic",
+  const args = [`${server.origin}/fixtures/${offlineReplay}`, "--saliency", "heuristic",
     "--cassettes", cassettes, "--artifacts", "--no-open"];
   try {
-    const live = await runCli(cli, [...args, "--viewport", "412x839", "--jev-mode", "live", "--record", "--out", liveDir],
+    const live = await runCli(cli, [...args, "--viewport", "412x839", "--jev-mode", "on", "--record", "--out", liveDir],
       { ...env, PIVOI_JEV_MOCK_ENDPOINT: `${server.origin}/jev?ok=1` }, 10_000);
     assert.equal(live.code, 0, live.stderr);
   } finally {
@@ -229,7 +229,7 @@ async function verifyOfflineReplay(destination: string, cli: readonly string[], 
   await mkdir(join(invalidCassettes, "captures"), { recursive: true });
   await writeFile(join(invalidCassettes, "captures", file), JSON.stringify({ key: file.slice(0, -5), bundle: null }));
   const invalid = await runCli(cli, [
-    "run", `${server.origin}/fixtures/${offlineReplay}`, "--viewport", "412x839", "--saliency", "heuristic",
+    `${server.origin}/fixtures/${offlineReplay}`, "--viewport", "412x839", "--saliency", "heuristic",
     "--cassettes", invalidCassettes, "--jev-mode", "replay", "--artifacts", "--no-open", "--out", join(destination, "invalid"),
   ], offline, 10_000);
   assert.equal(invalid.code, 1);
@@ -261,7 +261,7 @@ async function verifyFixtures(destination: string, options: Options): Promise<bo
           continue;
         }
         const child = await runCli(options.cli, [
-          "run", `${replay ? "https://pivoi-fixtures.test" : server.origin}/fixtures/${fixture}`,
+          `${replay ? "https://pivoi-fixtures.test" : server.origin}/fixtures/${fixture}`,
           ...(fixture === "14-device-cold-starts" ? [] : ["--viewport", fixture === "12-portrait-filmstrip" ? "412x839" : "1440x900"]),
           "--saliency", "heuristic",
           "--jev-mode", mock ? "ON" : replay ? "replay" : "OFF", "--artifacts", "--out", directory,
@@ -316,7 +316,7 @@ async function verifyFixtures(destination: string, options: Options): Promise<bo
       try {
         const budgetDir = join(destination, "02-budget-exit-code");
         const budget = await runCli(options.cli, [
-          "run", `${server.origin}/fixtures/02-focal-cls-hijack`, "--viewport", "1440x900", "--saliency", "heuristic",
+          `${server.origin}/fixtures/02-focal-cls-hijack`, "--viewport", "1440x900", "--saliency", "heuristic",
           "--jev-mode=OFF", "--max-pcls", "0.01", "--artifacts", "--no-open", "--out", budgetDir,
         ], env, 10_000);
         assert.equal(budget.code, 2, `Expected budget exit code 2, got ${budget.code}. ${budget.stderr}`);

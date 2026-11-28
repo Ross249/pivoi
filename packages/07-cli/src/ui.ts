@@ -92,11 +92,11 @@ function formatSec(ms: number): string {
 }
 
 function modeTag(mode: ArbiterMode): string {
-  return mode === "live" ? "jev-on" : mode === "replay" ? "replay" : "no-jev";
+  return mode === "on" ? "jev-on" : mode === "replay" ? "replay" : "no-jev";
 }
 
 function modeBadge(mode: ArbiterMode): string {
-  return mode === "live" ? " JEV ON " : mode === "replay" ? " REPLAY " : " JEV OFF ";
+  return mode === "on" ? " JEV ON " : mode === "replay" ? " REPLAY " : " JEV OFF ";
 }
 
 class Canvas {
@@ -242,7 +242,7 @@ export function createProcessUi(config: {
     canvas.clear();
     drawLockup(canvas, modeTag(config.mode));
 
-    const cmdFlag = config.mode === "live" ? "ON" : config.mode === "replay" ? "replay" : "OFF";
+    const cmdFlag = config.mode === "on" ? "ON" : config.mode === "replay" ? "replay" : "OFF";
     canvas.text(0, 8, "$", "dim");
     canvas.text(2, 8, truncate(`pivoi ${config.url} --jev-mode=${cmdFlag}`, contentWidth - 2), "bold");
 
