@@ -133,7 +133,7 @@ process.exitCode = await main(process.argv.slice(2), {
       capture,
       saliency: createSaliencyEngine({
         kind: resolvedSaliency,
-        path: options.model ?? (resolvedSaliency === "sum" ? sumPath : process.env.PIVOI_UMSI_ONNX),
+        path: options.model ?? sumPath,
         attentionDecay: options.attentionDecay,
       }),
       arbiter,

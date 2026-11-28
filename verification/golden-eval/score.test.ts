@@ -140,7 +140,7 @@ test("GOLD-4 report-derived corpora quarantine the challenged and stale frame an
           candidates: [candidate],
           focus: candidate,
           screenshot,
-          source: "rule",
+          source: "local",
           attribution: "NORMAL",
           confidence: 1,
           map: { columns: 1, rows: 1, values: [1] },

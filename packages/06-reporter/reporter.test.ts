@@ -53,7 +53,7 @@ async function sampleReport(): Promise<AuditReport> {
         focus: candidate,
         candidates: [candidate],
         confidence: 0.82,
-        source: "rule",
+        source: "local",
         attribution: "PERIPHERAL_MOTION_DISTRACTION",
         screenshot: png,
         map: { columns: 2, rows: 1, values: [0.2, 0.8] },
@@ -104,7 +104,7 @@ async function sampleReport(): Promise<AuditReport> {
       entropy: [{ frameId: 1, timestampMs: 100, bits: 0.72 }],
     },
     degradations: [
-      { code: "JEV_TIMEOUT_FALLBACK_USED", message: "The Jev deadline elapsed and rule arbitration completed the frame." },
+      { code: "JEV_TIMEOUT_FALLBACK_USED", message: "The Jev deadline elapsed and local arbitration completed the frame." },
     ],
   });
 }
@@ -365,7 +365,7 @@ test("REP-4 renderFilmstrip blends dense 15-frame saliency heatmaps without SVG 
       focus: null,
       candidates: [],
       confidence: 0,
-      source: "rule",
+      source: "local",
       attribution: "NORMAL",
       screenshot: png,
       map: { columns, rows, values: normalized },

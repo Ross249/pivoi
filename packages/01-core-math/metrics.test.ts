@@ -151,7 +151,7 @@ test("MATH-7 TTFA uses the first observed focus and AHI counts eligible transiti
       const candidate = candidateFocusSchema.parse({ frameId: i + 1, selector: "#item" + i, label: "focus", role: "text",
         rect: { ...box, x: i % 2 * 250 }, point: { x: i % 2 * 250 + 5, y: 5 }, saliency: 1, motion: 1, interactive: false, pendingHydration: false });
       return focusFrameSchema.parse({ frameId: i + 1, timestampMs: i * 100, focus: visible ? candidate : null,
-        candidates: visible ? [candidate] : [], confidence: visible ? 1 : 0, source: "rule", attribution: "NORMAL" });
+        candidates: visible ? [candidate] : [], confidence: visible ? 1 : 0, source: "local", attribution: "PERIPHERAL_MOTION_DISTRACTION" });
     });
     const { metrics } = coreMath.measure(bundle, senses, focused);
     const expectedFirst = flags.indexOf(true);
@@ -163,7 +163,7 @@ test("MATH-7 TTFA uses the first observed focus and AHI counts eligible transiti
   }), settings);
 });
 
-test("MATH-9 non-rule semantic NORMAL attribution vetoes false-positive hijacks while preserving rule and confirmed hijacks", async () => {
+test("MATH-9 semantic NORMAL attribution vetoes false-positive hijacks for every source", async () => {
   const { coreMath } = await import("./src/index.ts");
   const { candidateFocusSchema, captureBundleSchema, focusFrameSchema, saliencyFrameSchema } = await import("@pivoi/contracts");
   const frames = [
@@ -200,21 +200,17 @@ test("MATH-9 non-rule semantic NORMAL attribution vetoes false-positive hijacks 
     frameId: 2, selector: "#banner", label: "Promo", role: "banner",
     rect: bannerRect, point: { x: 190, y: 340 }, saliency: 0.9, motion: 0.8, interactive: false, pendingHydration: false,
   });
-  const mkFocus = (source: "local" | "rule" | "live" | "replay", attribution: "NORMAL" | "CLS_HIJACK") => [
+  const mkFocus = (source: "local" | "live" | "replay", attribution: "NORMAL" | "CLS_HIJACK") => [
     focusFrameSchema.parse({ frameId: 1, timestampMs: 0, focus: hero, candidates: [hero], confidence: 0.9, source, attribution: "NORMAL" }),
     focusFrameSchema.parse({ frameId: 2, timestampMs: 500, focus: banner, candidates: [banner], confidence: 0.9, source, attribution }),
   ];
-  const vetoed = coreMath.measure(bundle, senses, mkFocus("replay", "NORMAL"));
-  assert.equal(vetoed.metrics.hijackCount, 0, "Replayed Jev NORMAL attribution must veto false-positive hijacks.");
-  assert.ok(vetoed.metrics.pCLS > 0, "pCLS still records the measured focal shift.");
-  const localVetoed = coreMath.measure(bundle, senses, mkFocus("local", "NORMAL"));
-  assert.equal(localVetoed.metrics.hijackCount, 0, "Local semantic NORMAL attribution must veto false-positive hijacks.");
-  const localConfirmed = coreMath.measure(bundle, senses, mkFocus("local", "CLS_HIJACK"));
-  assert.ok(localConfirmed.hijacks.some(event => event.category === "CLS_HIJACK"));
-  const confirmed = coreMath.measure(bundle, senses, mkFocus("replay", "CLS_HIJACK"));
-  assert.ok(confirmed.hijacks.some(event => event.category === "CLS_HIJACK"));
-  const offline = coreMath.measure(bundle, senses, mkFocus("rule", "NORMAL"));
-  assert.ok(offline.hijacks.some(event => event.category === "CLS_HIJACK"));
+  for (const source of ["local", "live", "replay"] as const) {
+    const vetoed = coreMath.measure(bundle, senses, mkFocus(source, "NORMAL"));
+    assert.equal(vetoed.metrics.hijackCount, 0, `${source} NORMAL attribution must veto false-positive hijacks.`);
+    assert.ok(vetoed.metrics.pCLS > 0, "pCLS still records the measured focal shift.");
+    const confirmed = coreMath.measure(bundle, senses, mkFocus(source, "CLS_HIJACK"));
+    assert.ok(confirmed.hijacks.some(event => event.category === "CLS_HIJACK"));
+  }
 });
 
 test("MATH-10 grounding preserves aligned DOM across stationary stale-DOM frames without fabricating across shifts", async () => {

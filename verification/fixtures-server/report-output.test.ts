@@ -27,7 +27,7 @@ async function report(device: "desktop" | "mobile", ttfa = 100): Promise<AuditRe
     viewport: { width: 320, height: 200 }, durationMs: 200, ttiMs: 200, captureEnd: "QUIET",
     mode: "off", saliencyModel: "heuristic", modelId: "test",
     frames: [{ frameId: 1, timestampMs: 100, screenshot, focus: null, candidates: [], confidence: 0,
-      source: "rule", attribution: "NORMAL", map: { columns: 1, rows: 1, values: [1] },
+      source: "local", attribution: "NORMAL", map: { columns: 1, rows: 1, values: [1] },
       pixelChange: 0, motionPeak: 0, staticPeak: 1, entropy: 0, staleDom: true }],
     captureEvents: [], shifts: [], hijacks: [], anomalies: [], degradations: [],
     metrics: { pCLS: 0, rawCLS: 0, TTFA: ttfa, AHI: 0, churn: 1, closedLoopDistance: 0,
@@ -121,7 +121,7 @@ test("REPORT-IO3 CLI opens the report file inside an HTML-named output folder", 
         })] });
       } },
       arbiter: { modelId: "test", async choose() {
-        return success({ source: "rule", degradations: [], choice: arbiterChoiceSchema.parse({
+        return success({ source: "local", degradations: [], choice: arbiterChoiceSchema.parse({
           index: null, confidence: 1, probabilities: [1], attribution: "NORMAL", tokens: null,
         }) });
       } },

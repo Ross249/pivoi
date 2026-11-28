@@ -31,7 +31,7 @@ test("record:cassettes consumes the current artifact layout for all eight fixtur
         captureEnd: "QUIET", mode: "off", saliencyModel: "heuristic", modelId: "fixture",
         frames: [{
           frameId: 1, timestampMs: 100, focus: candidate, candidates: [candidate], confidence: 1,
-          source: "rule", attribution: "NORMAL", screenshot,
+          source: "local", attribution: "NORMAL", screenshot,
           map: { columns: 1, rows: 1, values: [1] }, pixelChange: 0, motionPeak: 0,
           staticPeak: 1, entropy: 0, staleDom: false,
         }],

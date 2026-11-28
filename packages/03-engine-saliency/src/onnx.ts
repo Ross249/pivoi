@@ -1,8 +1,7 @@
 import { availableParallelism } from "node:os";
 import { Worker } from "node:worker_threads";
-import { saliencyWeight, type CapturedFrame, type SaliencyModel, type SaliencyWeight } from "@pivoi/contracts";
+import { saliencyWeight, type CapturedFrame, type SaliencyWeight } from "@pivoi/contracts";
 
-type ModelKind = Exclude<SaliencyModel, "heuristic">;
 interface BatchItem {
   frame: CapturedFrame;
   grid: { columns: number; rows: number };
@@ -25,9 +24,7 @@ parentPort.on("message", async message => {
   try {
     const input = new Float32Array(message.buffer);
     const feeds = { [workerData.imageName]: new Tensor("float32", input, [1, 3, workerData.h, workerData.w]) };
-    if (workerData.conditionName) {
-      feeds[workerData.conditionName] = new Tensor("float32", new Float32Array([0, 0, 0, 1]), [1, 4]);
-    }
+    feeds[workerData.conditionName] = new Tensor("float32", new Float32Array([0, 0, 0, 1]), [1, 4]);
     const result = (await session.run(feeds))[workerData.outputName];
     if (!result || result.type !== "float32") throw Error("ONNX output is missing a float32 saliency map.");
     const width = result.dims.at(-1) ?? 0;
@@ -79,7 +76,7 @@ async function runWorkerPool(
   inputs: Float32Array<ArrayBuffer>[],
   items: readonly BatchItem[],
   workerCount: number,
-  workerData: { ortUrl: string; path: string; imageName: string; conditionName: string | null; outputName: string; w: number; h: number },
+  workerData: { ortUrl: string; path: string; imageName: string; conditionName: string; outputName: string; w: number; h: number },
   signal: AbortSignal,
 ): Promise<SaliencyWeight[][]> {
   const outputs = Array.from<SaliencyWeight[]>({ length: items.length });
@@ -165,24 +162,24 @@ async function runWorkerPool(
   });
 }
 
-export async function loadStaticModel(path: string, kind: ModelKind): Promise<StaticModel> {
+export async function loadStaticModel(path: string): Promise<StaticModel> {
   const { InferenceSession, Tensor } = await import("onnxruntime-node");
   const session = await InferenceSession.create(path, { executionProviders: ["cpu"], intraOpNumThreads: 2 });
   try {
     const image = session.inputMetadata.find(input => input.isTensor && input.type === "float32" && input.shape.length === 4);
     if (!image?.isTensor) throw new Error("ONNX graph needs a float32 NCHW image input.");
-    const [, channels, h, w] = image.shape;
-    if (channels !== 3 || typeof h !== "number" || typeof w !== "number" || h < 1 || w < 1 || h * w > 1_048_576) {
+    const [batch, channels, h, w] = image.shape;
+    if (batch !== 1 || channels !== 3 || typeof h !== "number" || typeof w !== "number" || h < 1 || w < 1 || h * w > 1_048_576) {
       throw new Error("ONNX graph needs a fixed, valid RGB input shape.");
     }
     const condition = session.inputMetadata.find(input => input.isTensor && input.type === "float32"
-      && input.shape.length === 2 && input.shape[1] === 4);
-    if (kind === "sum" && !condition) throw new Error("SUM needs a float32 [1,4] input for UI condition 3.");
-    if (session.inputMetadata.length !== (condition ? 2 : 1)) throw new Error("ONNX graph has unsupported extra inputs.");
+      && input.shape.length === 2 && input.shape[0] === 1 && input.shape[1] === 4);
+    if (!condition) throw new Error("SUM needs a float32 [1,4] input for UI condition 3.");
+    if (session.inputMetadata.length !== 2) throw new Error("ONNX graph has unsupported extra inputs.");
     const outputName = session.outputNames[0];
     if (!outputName || session.outputNames.length !== 1) throw new Error("ONNX graph must expose one saliency map.");
     const imageName = image.name;
-    const conditionName = condition?.name ?? null;
+    const conditionName = condition.name;
     const outName = outputName;
     const inputHeight = h;
     const inputWidth = w;
@@ -190,7 +187,7 @@ export async function loadStaticModel(path: string, kind: ModelKind): Promise<St
 
     async function predictOne(input: Float32Array<ArrayBuffer>, grid: { columns: number; rows: number }): Promise<SaliencyWeight[]> {
       const feeds: Record<string, InstanceType<typeof Tensor>> = { [imageName]: new Tensor("float32", input, [1, 3, inputHeight, inputWidth]) };
-      if (conditionName) feeds[conditionName] = new Tensor("float32", new Float32Array([0, 0, 0, 1]), [1, 4]);
+      feeds[conditionName] = new Tensor("float32", new Float32Array([0, 0, 0, 1]), [1, 4]);
       const result = (await session.run(feeds))[outName];
       if (!result || result.type !== "float32") throw new Error("ONNX output is missing a float32 saliency map.");
       const width = result.dims.at(-1) ?? 0, height = result.dims.at(-2) ?? 0;

@@ -47,7 +47,7 @@ test("SAL-1 missing or corrupt ONNX graphs degrade gracefully to heuristic and r
     assert.equal(noPath.value.model, "heuristic");
     assert.ok(noPath.value.degradations.some(error => error.code === "SALIENCY_MODEL_UNAVAILABLE"));
   }
-  const missing = await createSaliencyEngine({ kind: "umsi", path: "/nonexistent/pivoi-umsi.onnx" }).analyze(bundle, new AbortController().signal);
+  const missing = await createSaliencyEngine({ kind: "sum", path: "/nonexistent/pivoi-sum.onnx" }).analyze(bundle, new AbortController().signal);
   assert.equal(missing.ok, true);
   if (missing.ok) {
     assert.equal(missing.value.model, "heuristic");
@@ -68,7 +68,7 @@ test("SAL-1 missing or corrupt ONNX graphs degrade gracefully to heuristic and r
   }
   const mismatch = await createSaliencyEngine({
     kind: "sum",
-    path: resolve(import.meta.dirname, "../../verification/fixtures-server/saliency-image-probe.onnx"),
+    path: resolve(import.meta.dirname, "../../verification/fixtures-server/saliency-invalid-image-only.onnx"),
   }).analyze(bundle, new AbortController().signal);
   assert.equal(mismatch.ok, true);
   if (mismatch.ok) {
@@ -122,7 +122,7 @@ test("SAL-2 detects Lab color and vertical spacing section discontinuities witho
   assert.ok(spacingAnomaly && spacingAnomaly.magnitude >= 35, "Expected section gap std-dev >= 35px spacing discontinuity.");
 });
 
-async function checkOnnxInference(kind: "sum" | "umsi", modelPath: string) {
+async function checkOnnxInference(modelPath: string) {
   const heroPng = await pngFromSvg('<svg width="360" height="240" xmlns="http://www.w3.org/2000/svg"><rect width="360" height="240" fill="#f5f6fa"/><rect x="30" y="50" width="220" height="44" fill="#15152a"/><rect x="30" y="115" width="110" height="36" fill="#06796a"/></svg>');
   const subtlePng = await pngFromSvg('<svg width="360" height="240" xmlns="http://www.w3.org/2000/svg"><rect width="360" height="240" fill="#f5f6fa"/><rect x="30" y="50" width="220" height="44" fill="#15152a"/><rect x="30" y="115" width="110" height="36" fill="#06796a"/><rect x="316" y="16" width="24" height="24" fill="#b8b8c4"/></svg>');
   const promoPng = await pngFromSvg('<svg width="360" height="240" xmlns="http://www.w3.org/2000/svg"><rect width="360" height="240" fill="#f5f6fa"/><rect x="0" y="0" width="360" height="60" fill="#b50020"/><rect x="30" y="110" width="220" height="44" fill="#15152a"/></svg>');
@@ -152,13 +152,13 @@ async function checkOnnxInference(kind: "sum" | "umsi", modelPath: string) {
     endedBy: "QUIET",
     degradations: [],
   });
-  const engine = createSaliencyEngine({ kind, path: modelPath });
+  const engine = createSaliencyEngine({ kind: "sum", path: modelPath });
   const result = await engine.analyze(bundle, new AbortController().signal);
   const single = await engine.analyze(singleBundle, new AbortController().signal);
   assert.ok(result.ok && single.ok);
   for (const analysis of [result.value, single.value]) {
     assert.deepEqual(analysis.degradations, []);
-    assert.equal(analysis.model, kind);
+    assert.equal(analysis.model, "sum");
   }
   const [f1, f2, f3, f4, f5] = result.value.frames;
   assert.ok(f1 && f2 && f3 && f4 && f5);
@@ -180,11 +180,11 @@ async function checkOnnxInference(kind: "sum" | "umsi", modelPath: string) {
   return f1.map;
 }
 
-async function checkProbe(kind: "sum" | "umsi", filename: string) {
-  const map = await checkOnnxInference(kind, resolve(import.meta.dirname, "../../verification/fixtures-server", filename));
+async function checkProbe(filename: string) {
+  const map = await checkOnnxInference(resolve(import.meta.dirname, "../../verification/fixtures-server", filename));
   const at = (x: number, y: number) =>
     map.values[Math.floor(y / viewport.height * map.rows) * map.columns + Math.floor(x / viewport.width * map.columns)]!;
-  // Both probes return R + 2G + 3B (ImageNet-normalized) + 12; SUM needs UI condition 3 for that bias.
+  // The SUM probe returns R + 2G + 3B (ImageNet-normalized) + 12 from UI condition 3.
   // Interior color ratios survive both map normalizations and are independent of resize edges.
   const background = at(335, 215); // #f5f6fa
   assert.ok(Math.abs(at(95, 75) / background - 0.14035668) < 1e-5, "Expected #15152a / background saliency.");
@@ -192,15 +192,13 @@ async function checkProbe(kind: "sum" | "umsi", filename: string) {
 }
 
 test("SAL-3 real ONNX inference preprocesses RGB, feeds UI condition 3 and reuses static maps",
-  () => checkProbe("sum", "saliency-probe.onnx"));
-test("SAL-5 UMSI runs an image-only ONNX graph and reuses static maps",
-  () => checkProbe("umsi", "saliency-image-probe.onnx"));
+  () => checkProbe("saliency-probe.onnx"));
 
 const cachedSum = resolve(".cache/pivoi-models/sum-ui.onnx");
 test.skipIf(!existsSync(cachedSum))(
   "cached SUM checkpoint also satisfies the keyframe contract",
   async () => {
-    await checkOnnxInference("sum", cachedSum);
+    await checkOnnxInference(cachedSum);
   },
   30_000,
 );

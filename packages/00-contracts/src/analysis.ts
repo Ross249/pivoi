@@ -125,10 +125,6 @@ export const arbiterStateSchema = z.strictObject({
         weight: z.enum(["strong", "moderate", "weak"]),
         motion: z.boolean(),
         interactive: z.boolean(),
-        box: z
-          .tuple([normalizedRatioSchema, normalizedRatioSchema, normalizedRatioSchema, normalizedRatioSchema])
-          .optional(),
-        saliency: normalizedRatioSchema.optional(),
         visualChange: quantizedVisualChangeSchema.optional(),
         displacement: quantizedRatioSchema.optional(),
         overlay: z.boolean().optional(),
@@ -144,7 +140,7 @@ export const focusFrameSchema = z.strictObject({
   focus: candidateFocusSchema.nullable(),
   candidates: z.array(candidateFocusSchema).max(8),
   confidence: normalizedRatioSchema,
-  source: z.enum(["local", "rule", "live", "replay"]),
+  source: z.enum(["local", "live", "replay"]),
   attribution: attributionSchema,
 });
 export const shiftAttributionSchema = z.strictObject({
@@ -202,7 +198,7 @@ export const auditReportSchema = z
     captureEnd: captureEndSchema,
     readyAtMs: timestampMsSchema.optional(),
     mode: arbiterModeSchema,
-    saliencyModel: z.enum(["sum", "umsi", "heuristic"]),
+    saliencyModel: z.enum(["sum", "heuristic"]),
     modelId: z.string().min(1),
     frames: z.array(reportFrameSchema).min(1).max(15),
     captureEvents: z.array(captureEventSchema).max(2048),
@@ -273,7 +269,7 @@ export const auditReportBundleSchema = z
     schemaVersion: z.literal(bundleSchemaVersion),
     url: urlSchema,
     mode: arbiterModeSchema,
-    saliencyModel: z.enum(["sum", "umsi", "heuristic"]),
+    saliencyModel: z.enum(["sum", "heuristic"]),
     summary: z.strictObject({
       desktop: deviceSummarySchema,
       mobile: deviceSummarySchema,

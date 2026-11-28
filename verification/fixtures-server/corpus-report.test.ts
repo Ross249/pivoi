@@ -28,7 +28,7 @@ async function deviceReport(device: "desktop" | "mobile"): Promise<AuditReport> 
     return {
       frameId, timestampMs: frameId * (device === "desktop" ? 100 : 200),
       candidates: [candidate], focus: candidate, screenshot: screenshot.toString("base64"),
-      source: "rule", attribution: "NORMAL", confidence: 1,
+      source: "local", attribution: "NORMAL", confidence: 1,
       map: { columns: 1, rows: 1, values: [1] }, pixelChange: frameId - 1,
       motionPeak: 0, staticPeak: 1, entropy: 0, staleDom: false,
     };

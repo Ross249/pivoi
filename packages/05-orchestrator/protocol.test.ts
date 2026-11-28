@@ -100,7 +100,7 @@ function makePorts(overrides: Partial<{
         modelId: "jev-test",
         async choose() {
           return success({
-            source: "rule", degradations: [],
+            source: "local", degradations: [],
             choice: arbiterChoiceSchema.parse({
               index: null, confidence: 1, probabilities: [1], attribution: "NORMAL", tokens: null,
             }),

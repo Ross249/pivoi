@@ -113,7 +113,7 @@ export function measure(bundle: CaptureBundle, saliency: readonly SaliencyFrame[
     weights.set(shift, weighted);
     if (weighted < 0.012 || !before.focus || !after.focus || before.focus.selector === after.focus.selector
       || !significantJump(before.focus.point, after.focus.point, threshold)) continue;
-    if (after.source !== "rule" && after.attribution === "NORMAL") continue;
+    if (after.attribution === "NORMAL") continue;
     if (!hijacks.some(event => event.frameId === after.frameId && event.category === "CLS_HIJACK")) {
       hijacks.push({ timestampMs: shift.timestampMs, frameId: after.frameId, selector: after.focus.selector,
         category: "CLS_HIJACK", distance: distance(before.focus.point, after.focus.point) });
@@ -125,7 +125,7 @@ export function measure(bundle: CaptureBundle, saliency: readonly SaliencyFrame[
     const sense = saliency[i];
     if (!earlier || !frame || !now || !sense || earlier.selector && earlier.selector === now.selector ||
       !significantJump(earlier.point, now.point, threshold)) continue;
-    if (frame.source !== "rule" && frame.attribution === "NORMAL") continue;
+    if (frame.attribution === "NORMAL") continue;
     const anomaly = sense.anomalies.find(item => item.code === "PERIPHERAL_MOTION_DISTRACTION"
       && (item.selector === null || item.selector === now.selector));
     if (!anomaly || now.motion < 0.22) continue;

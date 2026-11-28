@@ -163,7 +163,7 @@ export function createSaliencyEngine(options: Options): SaliencyPort {
               throw new Error(
                 `Supply a local ${options.kind.toUpperCase()} ONNX graph to enable model inference.`,
               );
-            const model = await loadStaticModel(options.path, options.kind);
+            const model = await loadStaticModel(options.path);
             try {
               return success({
                 frames: await analyze(bundle, signal, model, attentionDecay),

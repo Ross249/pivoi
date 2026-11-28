@@ -24,7 +24,6 @@ import {
   localChoice,
   localModelId,
   readCassette,
-  ruleChoice,
   sceneKind,
   stateFor,
   writeCassette,
@@ -127,83 +126,27 @@ test("JEV-3 replay recalibrates immutable raw provider probabilities at the conf
   assert.ok(calibrated.value.choice.confidence >= raw.value.choice.confidence);
 });
 
-test("JEV-4 offline ruleChoice handles all five transition types and empty candidates deterministically", async () => {
-  const empty = ruleChoice({ candidates: [], transition: "initial" });
-  assert.equal(empty.index, null);
-  assert.equal(empty.attribution, "NORMAL");
-  assert.deepEqual(empty.probabilities, [1]);
-
-  const layout = ruleChoice({
-    transition: "layout",
-    candidates: [
-      {
-        label: "Hero",
-        role: "heading",
-        position: "center",
-        weight: "strong",
-        motion: false,
-        interactive: false,
+test("JEV-4 off mode and empty candidates resolve locally without a provider request or cassette", async () => {
+  const http = spyOn(globalThis, "fetch").mockImplementation((() => {
+    throw new Error("Off mode and empty candidates must not trigger a provider request.");
+  }) as unknown as typeof fetch);
+  const arbiter = createArbiter({ directory: committed, apiKey: "unused-key" });
+  const local = createLocalArbiter();
+  const offExpected = await local.choose({ ...sample.input, mode: "off" }, signal);
+  const offActual = await arbiter.choose({ ...sample.input, mode: "off" }, signal);
+  assert.equal(offActual.ok, true);
+  assert.deepEqual(offActual, offExpected);
+  for (const mode of ["off", "on", "replay"] as const) {
+    const empty = await arbiter.choose({ ...sample.input, mode, candidates: [] }, signal);
+    assert.deepEqual(empty, {
+      ok: true,
+      value: {
+        choice: { index: null, attribution: "NORMAL", confidence: 1, probabilities: [1], tokens: null },
+        source: "local", degradations: [],
       },
-      {
-        label: "Sale",
-        role: "banner",
-        position: "center",
-        weight: "strong",
-        motion: false,
-        interactive: false,
-      },
-    ],
-  });
-  assert.equal(layout.index, 1);
-  assert.equal(layout.attribution, "CLS_HIJACK");
-
-  const motion = ruleChoice({
-    transition: "motion",
-    candidates: [
-      {
-        label: "Hero",
-        role: "heading",
-        position: "center",
-        weight: "strong",
-        motion: false,
-        interactive: false,
-      },
-      {
-        label: "Chat",
-        role: "button",
-        position: "edge",
-        weight: "moderate",
-        motion: true,
-        interactive: true,
-      },
-    ],
-  });
-  assert.equal(motion.index, 1);
-  assert.equal(motion.attribution, "PERIPHERAL_MOTION_DISTRACTION");
-
-  const skeleton = ruleChoice({
-    transition: "skeleton",
-    candidates: [
-      {
-        label: "Billboard",
-        role: "banner",
-        position: "center",
-        weight: "strong",
-        motion: false,
-        interactive: false,
-      },
-    ],
-  });
-  assert.equal(skeleton.index, 0);
-  assert.equal(skeleton.attribution, "SKELETON_TOPOLOGY_MISMATCH");
-
-  const arbiter = createArbiter({ directory: committed });
-  const offline = await arbiter.choose({ ...sample.input, mode: "off" }, signal);
-  assert.equal(offline.ok, true);
-  if (offline.ok) {
-    assert.equal(offline.value.source, "rule");
-    assert.deepEqual(offline.value.degradations, []);
+    });
   }
+  assert.equal(http.mock.calls.length, 0);
 });
 
 test("JEV-5 live mode degrades with registered error codes on HTTP 503, timeout, bad model, oversized body, and respects AbortSignal", async () => {
@@ -213,8 +156,8 @@ test("JEV-5 live mode degrades with registered error codes on HTTP 503, timeout,
   );
   assert.equal(noKey.ok, true);
   if (noKey.ok) {
-    assert.equal(noKey.value.source, "rule");
-    assert.ok(noKey.value.degradations.some((error) => error.code === "JEV_UNAVAILABLE_RULE_FALLBACK"));
+    assert.equal(noKey.value.source, "local");
+    assert.ok(noKey.value.degradations.some((error) => error.code === "JEV_UNAVAILABLE_LOCAL_FALLBACK"));
   }
 
   let mode: "503" | "timeout" | "bad-model" | "oversized" = "503";
@@ -237,9 +180,9 @@ test("JEV-5 live mode degrades with registered error codes on HTTP 503, timeout,
     const degraded = await arbiter.choose({ ...sample.input, mode: "on" }, signal);
     assert.equal(degraded.ok, true);
     if (degraded.ok) {
-      assert.equal(degraded.value.source, "rule");
+      assert.equal(degraded.value.source, "local");
       assert.ok(
-        degraded.value.degradations.some((error) => error.code === "JEV_UNAVAILABLE_RULE_FALLBACK"),
+        degraded.value.degradations.some((error) => error.code === "JEV_UNAVAILABLE_LOCAL_FALLBACK"),
         current,
       );
     }
@@ -249,9 +192,9 @@ test("JEV-5 live mode degrades with registered error codes on HTTP 503, timeout,
   const timedOut = await arbiter.choose({ ...sample.input, mode: "on" }, signal);
   assert.equal(timedOut.ok, true);
   if (timedOut.ok) {
-    assert.equal(timedOut.value.source, "rule");
+    assert.equal(timedOut.value.source, "local");
     assert.ok(timedOut.value.degradations.some((error) => error.code === "JEV_TIMEOUT_FALLBACK_USED"));
-    assert.ok(timedOut.value.degradations.some((error) => error.code === "JEV_UNAVAILABLE_RULE_FALLBACK"));
+    assert.ok(timedOut.value.degradations.some((error) => error.code === "JEV_UNAVAILABLE_LOCAL_FALLBACK"));
   }
 
   const cancelled = new AbortController();
@@ -336,8 +279,8 @@ test("JEV-6 live System One protocol sends readable text with choice+noul and va
   const invalid = await arbiter.choose(layoutInput, signal);
   assert.equal(invalid.ok, true);
   if (invalid.ok) {
-    assert.equal(invalid.value.source, "rule");
-    assert.ok(invalid.value.degradations.some((error) => error.code === "JEV_UNAVAILABLE_RULE_FALLBACK"));
+    assert.equal(invalid.value.source, "local");
+    assert.ok(invalid.value.degradations.some((error) => error.code === "JEV_UNAVAILABLE_LOCAL_FALLBACK"));
   }
 });
 
