@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "bun:test";
 import fc from "fast-check";
-import { polygonArea, regionOverlap } from "../golden-eval/regions.ts";
+import { regionArea, inRegion, regionOverlap } from "../golden-eval/regions.ts";
 import { matchRegion } from "../golden-eval/synthesize.ts";
 import {
   domNodeSchema,
@@ -13,31 +13,26 @@ import {
 import { stateFor } from "@pivoi/arbiter-jev";
 import { scorePredictions } from "../golden-eval/score.ts";
 
-test("AUDIT-1 self-crossing strokes use even-odd area and bounded overlap", () => {
-  const bow = [
-    { x: 0, y: 0 },
-    { x: 1, y: 1 },
-    { x: 0, y: 1 },
-    { x: 1, y: 0 },
-  ];
-  assert.ok(Math.abs(polygonArea(bow) - 0.5) < 1e-9);
-  const half = regionOverlap(bow, { x: 0, y: 0, width: 1, height: 0.5 });
-  assert.ok(Math.abs(half.regionCoverage - 0.5) < 1e-9);
-  fc.assert(
-    fc.property(
-      fc.array(fc.record({ x: fc.integer({ min: 0, max: 100 }), y: fc.integer({ min: 0, max: 100 }) }), {
-        minLength: 3,
-        maxLength: 20,
-      }),
-      (p) => {
-        const points = p.map((q) => ({ x: q.x / 100, y: q.y / 100 }));
-        const r = regionOverlap(points, { x: 0.2, y: 0.15, width: 0.4, height: 0.65 });
-        for (const v of [r.iou, r.regionCoverage, r.nodeCoverage])
-          assert.ok(Number.isFinite(v) && v >= 0 && v <= 1, String(v));
-      },
-    ),
-    { seed: 20261120, numRuns: 300 },
-  );
+test("AUDIT-1 rectangle intersection is symmetric, bounded and includes its boundary", () => {
+  const rect = { x: 0.1, y: 0.2, width: 0.4, height: 0.6 };
+  assert.equal(regionArea(rect), 0.24);
+  assert.equal(inRegion({ x: 0.5, y: 0.8 }, rect), true);
+  assert.equal(inRegion({ x: 0.51, y: 0.8 }, rect), false);
+  assert.equal(regionOverlap(rect, { x: 0.5, y: 0.2, width: 0.1, height: 0.6 }).intersection, 0);
+  const arbitrary = fc.record({
+    x: fc.integer({ min: 0, max: 1000 }), y: fc.integer({ min: 0, max: 1000 }),
+    width: fc.integer({ min: 0, max: 1000 }), height: fc.integer({ min: 0, max: 1000 }),
+  }).map((r) => ({ x: r.x / 1000, y: r.y / 1000, width: r.width / 1000, height: r.height / 1000 }));
+  fc.assert(fc.property(arbitrary, arbitrary, (a, b) => {
+    const ab = regionOverlap(a, b), ba = regionOverlap(b, a);
+    assert.equal(ab.intersection, ba.intersection);
+    assert.equal(ab.iou, ba.iou);
+    assert.equal(ab.regionCoverage, ba.nodeCoverage);
+    assert.ok(ab.intersection <= Math.min(regionArea(a), regionArea(b)));
+    for (const value of [ab.iou, ab.regionCoverage, ab.nodeCoverage])
+      assert.ok(Number.isFinite(value) && value >= 0 && value <= 1);
+    if (regionArea(a) > 0) assert.ok(Math.abs(regionOverlap(a, a).iou - 1) < 1e-12);
+  }), { seed: 20261128, numRuns: 1000 });
 });
 test("AUDIT-2 a title inside an opaque overlay associates with the actual overlay; named other nodes survive", () => {
   const base = {
@@ -67,12 +62,7 @@ test("AUDIT-2 a title inside an opaque overlay associates with the actual overla
   ]);
   const region = {
     id: "title",
-    points: [
-      { x: 0.1, y: 0.1 },
-      { x: 0.4, y: 0.1 },
-      { x: 0.4, y: 0.13 },
-      { x: 0.1, y: 0.13 },
-    ],
+    rect: { x: 0.1, y: 0.1, width: 0.3, height: 0.03 },
   };
   const m = matchRegion(region, nodes, { width: 1000, height: 1000 });
   assert.ok(m.some((x) => x.selector === "#frame" && x.relation === "aligned"));
@@ -176,12 +166,7 @@ test("AUDIT-6 drawing acceptance allows opaque containment and the innermost wid
   });
   const region = {
     id: "title",
-    points: [
-      { x: 0.1, y: 0.1 },
-      { x: 0.4, y: 0.1 },
-      { x: 0.4, y: 0.13 },
-      { x: 0.1, y: 0.13 },
-    ],
+    rect: { x: 0.1, y: 0.1, width: 0.3, height: 0.03 },
   };
   assert.equal(acceptedCandidates(sample, [region], [overlay])[0]?.matches[0]?.rule, "opaque-overlay");
   assert.equal(acceptedCandidates(sample, [region], []).length, 0);
@@ -217,11 +202,7 @@ test("AUDIT-7 attention transfers reject blank starts, no-focus and contradictor
     regions: [
       {
         id: "r",
-        points: [
-          { x: 0.1, y: 0.1 },
-          { x: 0.9, y: 0.1 },
-          { x: 0.9, y: 0.9 },
-        ],
+        rect: { x: 0.1, y: 0.1, width: 0.8, height: 0.8 },
       },
     ],
     attentionShift: { from: { x: 0.1, y: 0.1 }, to: { x: 0.8, y: 0.7 } },
@@ -242,18 +223,6 @@ test("AUDIT-7 attention transfers reject blank starts, no-focus and contradictor
     }),
   );
 });
-test("AUDIT-8 stroke simplification preserves endpoints and sharp corners", async () => {
-  const { simplifyStroke } = await import("../golden-eval/regions.ts");
-  const points = Array.from({ length: 1600 }, (_, i) =>
-    i < 800 ? { x: i / 800, y: 0 } : { x: 1, y: (i - 800) / 800 },
-  );
-  const small = simplifyStroke(points);
-  assert.ok(small.length <= 512);
-  assert.deepEqual(small[0], points[0]);
-  assert.deepEqual(small.at(-1), points.at(-1));
-  assert.ok(small.some((p) => p.x === 1 && p.y === 0));
-});
-
 test("AUDIT-9 the v2 state contract rejects non-quantized observations", async () => {
   const { arbiterStateSchema } = await import("@pivoi/contracts");
   assert.equal(
@@ -311,4 +280,32 @@ test("AUDIT-12 an initially blank view has no previous visible displacement rega
     candidates: input.candidates.map((c: Record<string, unknown>) => ({ ...c, prevRect: c.rect })),
   };
   assert.deepEqual(stateFor(withEarlyDom), stateFor(without));
+});
+
+test("RECT-1 annotations accept only current normalized rectangles and reject superseded geometry", async () => {
+  const { emptyRecord, parseAnnotation } = await import("../golden-eval/annotation.ts");
+  const { publicSheet, readCorpus } = await import("../golden-eval/corpus.ts");
+  const sheet = publicSheet(await readCorpus()), sample = sheet.samples[0]!;
+  const record = {
+    ...emptyRecord(sheet.id, sample, "rectangle-regression"),
+    schemaVersion: "pivoi-review/5",
+    focusType: "regions",
+    regions: [{ id: "focus", rect: { x: 0.1, y: 0.2, width: 0.3, height: 0.4 } }],
+    hijacked: sample.beforeIsBlank ? "not_applicable" : "no",
+    reviewedAt: new Date(1).toISOString(),
+  };
+  assert.deepEqual(parseAnnotation(record, sheet), record);
+  for (const invalid of [
+    { ...record, schemaVersion: "pivoi-review/4" },
+    { ...record, source: "rectangle" },
+    { ...record, regions: [{ id: "focus", points: [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 1, y: 1 }] }] },
+    ...[
+      { x: -0.1, y: 0, width: 0.3, height: 0.4 },
+      { x: 0.8, y: 0, width: 0.3, height: 0.4 },
+      { x: 0, y: 0.8, width: 0.3, height: 0.4 },
+      { x: 0, y: 0, width: 0, height: 0.4 },
+      { x: 0, y: 0, width: NaN, height: 0.4 },
+      { x: 0, y: 0, width: 0.3, height: 0.4, extra: 1 },
+    ].map((rect) => ({ ...record, regions: [{ id: "focus", rect }] })),
+  ]) assert.throws(() => parseAnnotation(invalid, sheet));
 });

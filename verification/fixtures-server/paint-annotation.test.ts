@@ -5,7 +5,7 @@ import { inRegion, regionOverlap } from "../golden-eval/regions.ts";
 import { matchRegion } from "../golden-eval/synthesize.ts";
 import { domNodeSchema } from "@pivoi/contracts";
 
-test("PAINT-1 freehand polygons are independent of candidate indices and bind to the displayed screenshots", () => {
+test("PAINT-1 rectangles are independent of candidate indices and bind to the displayed screenshots", () => {
   const sheet = {
     id: "test-corpus",
     samples: [
@@ -22,7 +22,7 @@ test("PAINT-1 freehand polygons are independent of candidate indices and bind to
     ],
   };
   const annotation = {
-    schemaVersion: "pivoi-review/4",
+    schemaVersion: "pivoi-review/5",
     corpusId: sheet.id,
     sampleId: "one",
     reviewer: "human",
@@ -30,11 +30,7 @@ test("PAINT-1 freehand polygons are independent of candidate indices and bind to
     regions: [
       {
         id: "r1",
-        points: [
-          { x: 0.2, y: 0.2 },
-          { x: 0.5, y: 0.2 },
-          { x: 0.35, y: 0.5 },
-        ],
+        rect: { x: 0.2, y: 0.2, width: 0.3, height: 0.3 },
       },
     ],
     attentionShift: null,
@@ -42,7 +38,6 @@ test("PAINT-1 freehand polygons are independent of candidate indices and bind to
     elapsedMs: 3500,
     note: "",
     reviewedAt: new Date(0).toISOString(),
-    source: "freehand",
     viewedDiff: false,
     images: { before: "a".repeat(64), after: "b".repeat(64) },
   };
@@ -57,10 +52,7 @@ test("PAINT-1 freehand polygons are independent of candidate indices and bind to
         regions: [
           {
             id: "bad",
-            points: [
-              { x: 0, y: 0 },
-              { x: 1, y: 1 },
-            ],
+            rect: { x: 0, y: 0, width: 0, height: 0 },
           },
         ],
       },
@@ -69,19 +61,13 @@ test("PAINT-1 freehand polygons are independent of candidate indices and bind to
   );
 });
 
-test("PAINT-2 polygon matching uses the drawn shape, not its enclosing box", () => {
-  const triangle = [
-    { x: 0, y: 0 },
-    { x: 0.4, y: 0 },
-    { x: 0, y: 0.4 },
-  ];
-  assert.equal(inRegion({ x: 0.3, y: 0.3 }, triangle), false);
-  assert.equal(inRegion({ x: 0.1, y: 0.1 }, triangle), true);
-  assert.equal(inRegion({ x: 0.2, y: 0.2 }, triangle), true);
-  assert.equal(regionOverlap(triangle, { x: 0.3, y: 0.3, width: 0.1, height: 0.1 }).intersection, 0);
-  const cover = regionOverlap(triangle, { x: 0, y: 0, width: 0.4, height: 0.4 });
-  assert.ok(Math.abs(cover.iou - 0.5) < 1e-9);
-  assert.ok(Math.abs(cover.regionCoverage - 1) < 1e-9);
+test("PAINT-2 rectangle matching uses its area, boundary and intersection", () => {
+  const rect = { x: 0, y: 0, width: 0.4, height: 0.4 };
+  assert.equal(inRegion({ x: 0.4, y: 0.4 }, rect), true);
+  assert.equal(inRegion({ x: 0.5, y: 0.4 }, rect), false);
+  const cover = regionOverlap(rect, { x: 0.2, y: 0, width: 0.4, height: 0.4 });
+  assert.ok(Math.abs(cover.iou - 1 / 3) < 1e-9);
+  assert.ok(Math.abs(cover.regionCoverage - 0.5) < 1e-9);
 });
 test("PAINT-3 DOM synthesis merges icons into their control and leaves unmatched visual regions intact", () => {
   const base = {
@@ -119,19 +105,14 @@ test("PAINT-3 DOM synthesis merges icons into their control and leaves unmatched
   ]);
   const region = {
     id: "one",
-    points: [
-      { x: 0.19, y: 0.19 },
-      { x: 0.41, y: 0.19 },
-      { x: 0.41, y: 0.31 },
-      { x: 0.19, y: 0.31 },
-    ],
+    rect: { x: 0.19, y: 0.19, width: 0.22, height: 0.12 },
   };
   const matches = matchRegion(region, nodes, { width: 1000, height: 1000 });
   assert.deepEqual(
     matches.map((m) => m.selector),
     ["#buy"],
   );
-  const outside = { id: "two", points: region.points.map((p) => ({ x: p.x + 0.4, y: p.y + 0.4 })) };
+  const outside = { id: "two", rect: { ...region.rect, x: region.rect.x + 0.4, y: region.rect.y + 0.4 } };
   assert.deepEqual(matchRegion(outside, nodes, { width: 1000, height: 1000 }), []);
 });
 test("PAINT-4 public review identity does not depend on model weights, candidates or DOM mappings", async () => {
@@ -143,7 +124,7 @@ test("PAINT-4 public review identity does not depend on model weights, candidate
   assert.ok(!JSON.stringify(baseline).includes('"candidates"'));
 });
 
-test("PAINT-5 synthesis preserves raw strokes and verifies screenshot-bound DOM evidence", async () => {
+test("PAINT-5 synthesis preserves raw rectangles and verifies screenshot-bound DOM evidence", async () => {
   const { mkdtemp, readFile, rm, writeFile } = await import("node:fs/promises");
   const { tmpdir } = await import("node:os");
   const { join } = await import("node:path");
@@ -170,12 +151,7 @@ test("PAINT-5 synthesis preserves raw strokes and verifies screenshot-bound DOM 
     regions: [
       {
         id: "test",
-        points: [
-          { x, y },
-          { x: right, y },
-          { x: right, y: bottom },
-          { x, y: bottom },
-        ],
+        rect: { x, y, width: right - x, height: bottom - y },
       },
     ],
     hijacked: row.beforeIsBlank ? "not_applicable" : "no",
@@ -199,7 +175,7 @@ test("PAINT-5 synthesis preserves raw strokes and verifies screenshot-bound DOM 
   }
 });
 
-test("PAINT-6 a rough circle across text rows retains partial DOM associations without inventing one answer", () => {
+test("PAINT-6 a rectangle across text rows retains partial DOM associations without inventing one answer", () => {
   const nodes = domNodeSchema.array().parse(
     [300, 380].map((y, index) => ({
       selector: "#paragraph" + index,
@@ -216,19 +192,14 @@ test("PAINT-6 a rough circle across text rows retains partial DOM associations w
   );
   const region = {
     id: "rough",
-    points: [
-      { x: 0.4, y: 0.29 },
-      { x: 0.6, y: 0.29 },
-      { x: 0.6, y: 0.44 },
-      { x: 0.4, y: 0.44 },
-    ],
+    rect: { x: 0.4, y: 0.29, width: 0.2, height: 0.15 },
   };
   const matches = matchRegion(region, nodes, { width: 1000, height: 1000 });
   assert.equal(matches.length, 2);
   assert.ok(matches.every((match) => match.relation === "partial"));
 });
 
-test("PAINT-7 DOM synthesis reports stale, absent, partial and multiple evidence, and rejects conflicts before writing", async () => {
+test("PAINT-7 DOM synthesis reports stale, absent and multiple evidence, and rejects conflicts before writing", async () => {
   const { mkdtemp, symlink, writeFile, readFile, rm } = await import("node:fs/promises");
   const { tmpdir } = await import("node:os");
   const { join } = await import("node:path");
@@ -271,7 +242,7 @@ test("PAINT-7 DOM synthesis reports stale, absent, partial and multiple evidence
           schemaVersion: "pivoi-dom/1",
           imageSha256: s.after.sourceSha256,
           timestampMs: s.after.ms,
-          source: i === 2 ? "archived-regions" : "capture-snapshot",
+          source: "capture-snapshot",
           skewMs: i === 0 ? 51 : 0,
           nodes: domNodeSchema.array().parse(nodes),
         });
@@ -284,12 +255,7 @@ test("PAINT-7 DOM synthesis reports stale, absent, partial and multiple evidence
         regions: [
           {
             id: "r",
-            points: [
-              { x: 0.1, y: 0.1 },
-              { x: 0.8, y: 0.1 },
-              { x: 0.8, y: 0.4 },
-              { x: 0.1, y: 0.4 },
-            ],
+            rect: { x: 0.1, y: 0.1, width: 0.7, height: 0.3 },
           },
         ],
         hijacked: s.beforeIsBlank ? "not_applicable" : "no",
@@ -303,7 +269,7 @@ test("PAINT-7 DOM synthesis reports stale, absent, partial and multiple evidence
       summary.unavailableDom,
       samples.slice(0, 2).map((s) => s.id),
     );
-    assert.ok(summary.partialDom.includes(samples[2]!.id));
+    assert.equal(summary.schemaVersion, "pivoi-synthesis/1");
     assert.equal(summary.unmatchedRegions, 1);
     const result = (await readFile(join(out, "ground-truth.jsonl"), "utf8"))
       .trim()
@@ -320,5 +286,29 @@ test("PAINT-7 DOM synthesis reports stale, absent, partial and multiple evidence
     }
   } finally {
     await rm(directory, { recursive: true, force: true });
+  }
+});
+
+
+test("PAINT-8 DOM evidence rejects removed source formats even with a valid content hash", async () => {
+  const { mkdtemp, mkdir, writeFile, rm } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { createHash } = await import("node:crypto");
+  const { readDom } = await import("../golden-eval/dom-evidence.ts");
+  const root = await mkdtemp(join(tmpdir(), "pivoi-dom-source-"));
+  try {
+    await mkdir(join(root, "dom"));
+    for (const source of ["archived-regions", "candidate-only"]) {
+      const bytes = JSON.stringify({
+        schemaVersion: "pivoi-dom/1", imageSha256: "a".repeat(64), source,
+        timestampMs: 100, skewMs: 0, nodes: [],
+      }) + "\n";
+      const name = "dom/" + createHash("sha256").update(bytes).digest("hex") + ".json";
+      await writeFile(join(root, name), bytes);
+      await assert.rejects(() => readDom(root, name, "a".repeat(64)), /capture-snapshot/u);
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true });
   }
 });

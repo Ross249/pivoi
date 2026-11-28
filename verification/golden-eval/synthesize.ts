@@ -8,7 +8,7 @@ import type { DomNode } from "@pivoi/contracts";
 import { parseAnnotation, type Region } from "./annotation.ts";
 import { publicSheet, readCorpus, corpusRoot } from "./corpus.ts";
 import { readDom } from "./dom-evidence.ts";
-import { regionBounds, regionOverlap } from "./regions.ts";
+import { regionOverlap } from "./regions.ts";
 
 import { acceptedCandidates, acceptanceRule, normalizedRect, semanticNode } from "./matching.ts";
 
@@ -28,7 +28,7 @@ export function matchRegion(
   return [...units.values()]
     .flatMap((node) => {
       const rect = normalizedRect(node.rect, viewport);
-      const overlap = regionOverlap(region.points, rect);
+      const overlap = regionOverlap(region.rect, rect);
       const aligned =
         (node.isOpaqueOverlay && overlap.regionCoverage >= 0.5) ||
         overlap.iou >= 0.2 ||
@@ -77,7 +77,6 @@ export async function synthesize(annotationsFile: string, root: string, destinat
       const matches = usable ? matchRegion(region, dom.nodes, sample.viewport) : [];
       return {
         ...region,
-        bounds: regionBounds(region.points),
         status: !usable
           ? "dom-unavailable"
           : !matches.length
@@ -92,7 +91,7 @@ export async function synthesize(annotationsFile: string, root: string, destinat
     });
     const accepted = acceptedCandidates(sample, a.regions, usable ? dom.nodes : []);
     results.push({
-      schemaVersion: "pivoi-ground-truth/2",
+      schemaVersion: "pivoi-ground-truth/3",
       corpusId: sheet.id,
       sampleId: a.sampleId,
       human: a,
@@ -115,7 +114,7 @@ export async function synthesize(annotationsFile: string, root: string, destinat
     });
   }
   const summary = {
-    schemaVersion: 1,
+    schemaVersion: "pivoi-synthesis/1",
     corpusId: sheet.id,
     samples: samples.length,
     reviewed: annotations.length,
@@ -130,7 +129,6 @@ export async function synthesize(annotationsFile: string, root: string, destinat
     unavailableDom: results
       .filter((r) => r.regions.some((g) => g.status === "dom-unavailable"))
       .map((r) => r.sampleId),
-    partialDom: results.filter((r) => r.domSource !== "capture-snapshot").map((r) => r.sampleId),
     remaining: samples.filter((s) => !annotations.some((a) => a.sampleId === s.id)).map((s) => s.id),
   };
   const existing = await readdir(destination).catch((error: NodeJS.ErrnoException) => {

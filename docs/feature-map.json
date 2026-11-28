@@ -57,7 +57,7 @@
       },
       "review": {
         "usage": "pivoi review [--annotations FILE] [--corpus DIRECTORY] [--port 4173] [--no-open] | pivoi review --bundle [--annotations FILE] [--out FILE]",
-        "purpose": "Drag rectangular focus boxes on blinded before/after screenshots, mark attention transfers and export screenshot-bound annotations. Existing freehand annotations remain editable and importable."
+        "purpose": "Drag rectangular focus boxes on blinded before/after screenshots, mark attention transfers and export screenshot-bound annotations. Only current rectangle annotations are accepted."
       }
     }
   },
@@ -78,7 +78,7 @@
     "verify:fixtures": "Chromium F01–F17 (including a slow overlay, separate desktop/mobile cold starts, continuous animation, a stalled image and a late render-blocking stylesheet), strict Jev and full audit replay, timeout fault, CLI exit-2 budget gate and CLI diff through the built CLI",
     "verify:report-ui": "Playwright property fuzzing of the generated report",
     "verify:jev-eval": "Compare focus and hijack predictions with human annotations. off evaluates local-saliency, on evaluates the Jev provider, and replay evaluates recorded provider responses.",
-    "verify:full": "Run the offline gates locally, including TLA+/Lean formal checks, review UI tests, CPU ONNX inference, RGB preprocessing and static frame reuse with synthetic SUM (UI condition 3) graphs and rejection of image-only graphs, and write artifacts/verify/<id>/verification-manifest.json",
+    "verify:full": "Run the offline gates locally, including TLA+/Lean formal checks, review UI tests, CPU ONNX inference, RGB preprocessing and static frame reuse with synthetic SUM (UI condition 3) graphs; reject invalid image-only graphs; write verification-manifest.json (pivoi-verification/1).",
     "verify:ci-fast": "CI PR verification gate (fast fixtures, skips TLA+/Lean and local-only review UI tests)",
     "verify:ci-full": "CI main verification gate (all 21 fixtures, skips TLA+/Lean and local-only review UI tests)",
     "verify:review": "Run local Playwright tests for the internal pivoi review annotation UI",
@@ -87,7 +87,7 @@
     "setup:formal": "Install the pinned TLC and Lean prerequisites",
     "setup:sum": "Export a pinned SUM checkpoint and verify numerical parity",
     "corpus:build": "Build a review corpus from consecutive report frames and quarantine low-quality samples. The manifest report field points to a current pivoi-report/2 JSON file; every request requires device: desktop or mobile. Missing or failed device selections are rejected.",
-    "review:synthesize": "Validate painted JSONL and produce geometry/DOM associations without changing human annotations.",
+    "review:synthesize": "Validate rectangle JSONL and produce geometry/DOM associations without changing human annotations.",
     "clean:artifacts": "Prune stale files under artifacts/ while preserving active .verifying locks, the latest N verify/eval runs (--keep), and recorded cassettes unless --include-cassettes or --all is passed."
   },
   "schema": "packages/00-contracts/src/index.ts",
@@ -147,8 +147,8 @@
     "defaultTokensPer15Frames": 14000,
     "defaultP95Ms": 1800,
     "quarantine": "verification/golden-eval/quarantine.jsonl",
-    "annotationSchema": "pivoi-review/4",
-    "humanGroundTruth": "AFTER-frame current focus, independent of whether it changed. Drag boxes are stored as four-corner normalized polygons; legacy freehand geometry is preserved. Annotation source records rectangle, freehand or mixed input. Focus-point hits or aligned innermost large semantic-unit containment. Raw human geometry is immutable.",
+    "annotationSchema": "pivoi-review/5",
+    "humanGroundTruth": "AFTER-frame current focus, independent of whether it changed. Regions store normalized AABB rectangles { id, rect: { x, y, width, height } }. Focus-point hits or aligned innermost large semantic-unit containment. Committed conversion broadens five historical samples; evaluation changes are geometry effects, not model improvements.",
     "arbiterSchema": "pivoi-jev/5",
     "hijackPrecisionMin": 0.8,
     "hijackFalsePositiveRateMax": 0.1,

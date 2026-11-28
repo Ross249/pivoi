@@ -20,7 +20,7 @@ interface EvidenceEntry {
 }
 
 interface VerificationSnapshot {
-  schemaVersion: number;
+  schemaVersion: "pivoi-verification/1";
   project: string;
   suite: string;
   options: { formal: boolean; reviewUi: boolean };
@@ -114,7 +114,7 @@ const scripts: [string, string[]][] = [
 
 const pkgManifest = JSON.parse(await readFile(join(project, "package.json"), "utf8")) as { packageManager: string };
 const snapshot: VerificationSnapshot = {
-  schemaVersion: 1,
+  schemaVersion: "pivoi-verification/1",
   project: "pivoi",
   suite,
   options: { formal: includeFormal, reviewUi: includeReviewUi },

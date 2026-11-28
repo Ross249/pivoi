@@ -3,7 +3,7 @@ import type { Region } from "./annotation.ts";
 import type { Sample } from "./corpus.ts";
 import { inRegion, regionOverlap, type PaintRect } from "./regions.ts";
 export const acceptanceRule =
-  "Focus point inside the human polygon, or >=60% human-region coverage by an aligned innermost large semantic unit; opaque overlays allow >=50%. Raw human polygons remain unchanged.";
+  "Focus point inside the human rectangle, or >=60% human-region coverage by an aligned innermost large semantic unit; opaque overlays allow >=50%. Raw human rectangles remain unchanged.";
 export function normalizedRect(rect: PaintRect, viewport: { width: number; height: number }): PaintRect {
   return {
     x: Math.max(0, rect.x) / viewport.width,
@@ -29,8 +29,8 @@ export function acceptedCandidates(sample: Sample, regions: Region[], nodes: rea
     const node = nodes.find((n) => n.selector === c.selector),
       rect = normalizedRect(c.rect, sample.viewport);
     const matches = regions.flatMap((region) => {
-      if (inRegion(point, region.points)) return [{ regionId: region.id, rule: "point" }];
-      const overlap = regionOverlap(region.points, rect);
+      if (inRegion(point, region.rect)) return [{ regionId: region.id, rule: "point" }];
+      const overlap = regionOverlap(region.rect, rect);
       if (c.isOpaqueOverlay && node?.isOpaqueOverlay && overlap.regionCoverage >= 0.5)
         return [{ regionId: region.id, rule: "opaque-overlay" }];
       const large =
@@ -47,7 +47,7 @@ export function acceptedCandidates(sample: Sample, regions: Region[], nodes: rea
           n.rect.y >= c.rect.y - 1 &&
           n.rect.x + n.rect.width <= c.rect.x + c.rect.width + 1 &&
           n.rect.y + n.rect.height <= c.rect.y + c.rect.height + 1 &&
-          regionOverlap(region.points, normalizedRect(n.rect, sample.viewport)).regionCoverage >= 0.6,
+          regionOverlap(region.rect, normalizedRect(n.rect, sample.viewport)).regionCoverage >= 0.6,
       );
       return inner ? [] : [{ regionId: region.id, rule: "semantic-containment" }];
     });

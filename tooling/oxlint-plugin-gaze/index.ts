@@ -4,6 +4,7 @@ import { findTsconfigFile, hasStrictTsconfigInvariants, strictTsconfigOptions } 
 
 interface AstNode {
   type: string;
+  typeAnnotation?: AstNode | null;
   parent?: AstNode | null;
   name?: string;
   value?: unknown;
@@ -52,6 +53,14 @@ type RuleVisitor = Record<string, (node: AstNode) => void>;
 
 const configResults = new Map<string, boolean>();
 const timerNames = new Set(["setTimeout", "setInterval", "waitForTimeout"]);
+const retiredContractLabels = new Set([
+  "pivoi-report/1", "pivoi-report-bundle/1", "pivoi-capture/1", "pivoi-review/4", "pivoi-ground-truth/2",
+  "--offline-jev", "offline-jev", "--max-wait-for-load", "max-wait-for-load", "PIVOI_UMSI_ONNX", "umsi",
+]);
+const retiredContractNames = new Set([
+  "auditReportBundleSchema", "auditReportFileSchema", "AuditReportBundle", "AuditReportFile", "bundleSchemaVersion",
+  "parseJevMode", "ruleChoice", "simplifyStroke", "maxWaitForLoadMs", "PIVOI_UMSI_ONNX",
+]);
 const networkPackages = /^(?:node:)?(?:http|https|http2|undici)(?:\/|$)/u;
 const nondeterministicProperties = new Map([
   ["Date", "now"],
@@ -151,6 +160,37 @@ function bodyStatements(body: AstNode | AstNode[] | undefined): AstNode[] {
 export default {
   meta: { name: "gaze" },
   rules: {
+    "single-contract-format": rule(
+      "Use one current contract with a named string schemaVersion. Update all producers, consumers and fixtures; do not restore retired formats or aliases.",
+      (_context, report) => {
+        const versionProperty = (node: AstNode | null | undefined) =>
+          node?.type === "Property" && (node.key?.name ?? node.key?.value) === "schemaVersion";
+        return {
+          Identifier(node) {
+            if (node.name && retiredContractNames.has(node.name)) report(node);
+          },
+          Literal(node) {
+            if (typeof node.value === "string" && retiredContractLabels.has(node.value)) report(node);
+            const parent = node.parent;
+            if (typeof node.value === "number" && (versionProperty(parent) ||
+              (parent?.type === "CallExpression" && propertyName(parent.callee) === "literal" && versionProperty(parent.parent))))
+              report(node);
+          },
+          TSPropertySignature(node) {
+            if ((node.key?.name ?? node.key?.value) === "schemaVersion" && ["TSNumberKeyword", "TSUnionType"].includes(node.typeAnnotation?.typeAnnotation?.type ?? ""))
+              report(node);
+          },
+          CallExpression(node) {
+            const method = propertyName(node.callee) ?? "";
+            const auditDeclaration = node.parent?.type === "VariableDeclarator" && node.parent.id?.name === "auditReportSchema";
+            const discriminatedVersion = method === "discriminatedUnion" && node.arguments?.[0]?.type === "Literal" && node.arguments[0].value === "schemaVersion";
+            if (discriminatedVersion || ((versionProperty(node.parent) || auditDeclaration) && ["union", "or", "discriminatedUnion"].includes(method))) {
+              report(node);
+            }
+          },
+        };
+      },
+    ),
     "strict-tsconfig-invariants": rule(
       `Enable ${strictTsconfigOptions.join(", ")} in the effective TypeScript config.`,
       (context, report) => ({
