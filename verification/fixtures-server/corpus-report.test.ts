@@ -6,15 +6,15 @@ import { join } from "node:path";
 import { test } from "bun:test";
 import sharp from "sharp";
 import {
-  auditReportBundleSchema,
-  auditReportSchema,
-  type AuditReport,
+  createAuditReport,
+  deviceReportSchema,
+  type DeviceReport,
   type DeviceReportEntry,
 } from "@pivoi/contracts";
 import { buildCorpus } from "../golden-eval/build-corpus.ts";
 import type { Sample } from "../golden-eval/corpus.ts";
 
-async function deviceReport(device: "desktop" | "mobile"): Promise<AuditReport> {
+async function deviceReport(device: "desktop" | "mobile"): Promise<DeviceReport> {
   const viewport = device === "desktop" ? { width: 320, height: 200 } : { width: 200, height: 320 };
   const frames = await Promise.all([1, 2].map(async (frameId) => {
     const screenshot = await sharp({
@@ -30,11 +30,13 @@ async function deviceReport(device: "desktop" | "mobile"): Promise<AuditReport> 
       candidates: [candidate], focus: candidate, screenshot: screenshot.toString("base64"),
       source: "local", attribution: "NORMAL", confidence: 1,
       map: { columns: 1, rows: 1, values: [1] }, pixelChange: frameId - 1,
-      motionPeak: 0, staticPeak: 1, entropy: 0, staleDom: false,
+      motionPeak: 0, staticPeak: 1, entropy: 0, staleDom: true,
+      observation: { beforeBlank: frameId === 1, change: frameId - 1, peak: frameId - 1 },
+      staticReferenceFrame: null, dom: null, qualityFlags: [],
     };
   }));
-  return auditReportSchema.parse({
-    schemaVersion: "pivoi-report/1", url: "https://fixture.test/", viewport, device,
+  return deviceReportSchema.parse({
+    url: "https://fixture.test/", viewport, device,
     durationMs: 400, ttiMs: 400, captureEnd: "QUIET", mode: "off",
     saliencyModel: "heuristic", modelId: "test", frames,
     captureEvents: [], shifts: [], hijacks: [], anomalies: [], degradations: [],
@@ -46,19 +48,8 @@ async function deviceReport(device: "desktop" | "mobile"): Promise<AuditReport> 
   });
 }
 
-function bundle(desktop: AuditReport, mobile: DeviceReportEntry) {
-  const entries = { desktop: { status: "ok", report: desktop } as const, mobile };
-  const summary = (entry: DeviceReportEntry) => {
-    if (entry.status === "error") return entry;
-    const { entropy: _entropy, ...metrics } = entry.report.metrics;
-    const { url, viewport, durationMs, ttiMs, captureEnd } = entry.report;
-    return { status: "ok", url, viewport, durationMs, ttiMs, captureEnd, metrics };
-  };
-  return auditReportBundleSchema.parse({
-    schemaVersion: "pivoi-report-bundle/1", url: desktop.url, mode: desktop.mode,
-    saliencyModel: desktop.saliencyModel, devices: entries,
-    summary: { desktop: summary(entries.desktop), mobile: summary(mobile) },
-  });
+function audit(desktop: DeviceReport, mobile?: DeviceReportEntry) {
+  return createAuditReport({ desktop: { status: "ok", report: desktop }, ...(mobile ? { mobile } : {}) });
 }
 
 function request(id: string, device?: string) {
@@ -85,9 +76,9 @@ async function allSamples(output: string): Promise<Sample[]> {
   return texts.flatMap(text => text.trim() ? text.trim().split("\n").map(line => JSON.parse(line) as Sample) : []);
 }
 
-test("CORPUS-REPORT-1 bundle requests select their own device even when the report path is cached", async () => {
+test("CORPUS-REPORT-1 report requests select their own device even when the report path is cached", async () => {
   const [desktop, mobile] = await Promise.all([deviceReport("desktop"), deviceReport("mobile")]);
-  const source = bundle(desktop, { status: "ok", report: mobile });
+  const source = audit(desktop, { status: "ok", report: mobile });
   await withFiles(source, [request("desktop", "desktop"), request("mobile", "mobile"), request("desktop-again", "desktop")], async (manifest, output) => {
     await buildCorpus(manifest, output);
     const rows = await allSamples(output);
@@ -105,27 +96,35 @@ test("CORPUS-REPORT-1 bundle requests select their own device even when the repo
   });
 });
 
-test("CORPUS-REPORT-2 bundle requests require an explicit device", async () => {
+test("CORPUS-REPORT-2 report requests require an explicit device", async () => {
   const [desktop, mobile] = await Promise.all([deviceReport("desktop"), deviceReport("mobile")]);
-  await withFiles(bundle(desktop, { status: "ok", report: mobile }), [request("ambiguous")], async (manifest, output) => {
-    await assert.rejects(() => buildCorpus(manifest, output), /Bundle report requires device: desktop or mobile/u);
+  await withFiles(audit(desktop, { status: "ok", report: mobile }), [request("ambiguous")], async (manifest, output) => {
+    await assert.rejects(() => buildCorpus(manifest, output), /Report requires device: desktop or mobile/u);
   });
 });
 
 test("CORPUS-REPORT-3 failed device selection reports its capture error", async () => {
   const desktop = await deviceReport("desktop");
   const error = { code: "CAPTURE_HARD_TIMEOUT", message: "Mobile capture timed out." } as const;
-  const source = bundle(desktop, { status: "error", error });
+  const source = audit(desktop, { status: "error", error });
   await withFiles(source, [request("failed", "mobile")], async (manifest, output) => {
     await assert.rejects(() => buildCorpus(manifest, output), /mobile report failed: CAPTURE_HARD_TIMEOUT/u);
   });
 });
 
-test("CORPUS-REPORT-4 single reports reject invalid or contradictory device selectors", async () => {
+test("CORPUS-REPORT-4 single-device reports reject invalid or unavailable device selectors", async () => {
   const desktop = await deviceReport("desktop");
-  for (const [device, message] of [["tablet", /Invalid device/u], ["mobile", /does not match report device desktop/u]] as const) {
-    await withFiles(desktop, [request(device, device)], async (manifest, output) => {
+  for (const [device, message] of [["tablet", /Invalid device/u], ["mobile", /Report has no mobile device/u]] as const) {
+    await withFiles(audit(desktop), [request(device, device)], async (manifest, output) => {
       await assert.rejects(() => buildCorpus(manifest, output), message);
     });
   }
+});
+
+
+test("CORPUS-REPORT-5 single-device requests also require an explicit selector", async () => {
+  const desktop = await deviceReport("desktop");
+  await withFiles(audit(desktop), [request("missing")], async (manifest, output) => {
+    await assert.rejects(() => buildCorpus(manifest, output), /Report requires device: desktop or mobile/u);
+  });
 });

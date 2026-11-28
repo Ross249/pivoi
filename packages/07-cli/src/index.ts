@@ -2,7 +2,7 @@ import {
   captureLimitMs,
   errorMessage,
   timestampMs,
-  type AuditReportFile,
+  type AuditReport,
   type CaptureOptions,
   type DeviceReportEntry,
   type Result,
@@ -88,43 +88,22 @@ function diffMetrics(baseline: TimeSeriesMetrics, current: TimeSeriesMetrics) {
   );
 }
 
-function diffDeviceEntry(baseline: DeviceReportEntry, current: DeviceReportEntry) {
-  if (baseline.status === "ok" && current.status === "ok") {
+function diffDeviceEntry(baseline: DeviceReportEntry | undefined, current: DeviceReportEntry | undefined) {
+  if (baseline?.status === "ok" && current?.status === "ok") {
     return diffMetrics(baseline.report.metrics, current.report.metrics);
   }
   return {
-    baseline: baseline.status === "ok" ? "ok" : baseline.error,
-    current: current.status === "ok" ? "ok" : current.error,
+    baseline: baseline?.status === "error" ? baseline.error : baseline?.status ?? "missing",
+    current: current?.status === "error" ? current.error : current?.status ?? "missing",
   };
 }
 
-function diffReportFiles(baseline: AuditReportFile, current: AuditReportFile) {
-  if (baseline.schemaVersion === "pivoi-report/1" && current.schemaVersion === "pivoi-report/1") {
-    return diffMetrics(baseline.metrics, current.metrics);
-  }
-  if (baseline.schemaVersion === "pivoi-report-bundle/1" && current.schemaVersion === "pivoi-report-bundle/1") {
-    return {
-      desktop: diffDeviceEntry(baseline.devices.desktop, current.devices.desktop),
-      mobile: diffDeviceEntry(baseline.devices.mobile, current.devices.mobile),
-    };
-  }
-  if (baseline.schemaVersion === "pivoi-report/1" && current.schemaVersion === "pivoi-report-bundle/1") {
-    const device = baseline.device ?? "desktop";
-    const match = current.devices[device];
-    if (match.status !== "ok") {
-      throw new Error(`Cannot compare ${device} report: current bundle recorded ${match.error.code}.`);
-    }
-    return diffMetrics(baseline.metrics, match.report.metrics);
-  }
-  if (baseline.schemaVersion === "pivoi-report-bundle/1" && current.schemaVersion === "pivoi-report/1") {
-    const device = current.device ?? "desktop";
-    const match = baseline.devices[device];
-    if (match.status !== "ok") {
-      throw new Error(`Cannot compare ${device} report: baseline bundle recorded ${match.error.code}.`);
-    }
-    return diffMetrics(match.report.metrics, current.metrics);
-  }
-  throw new Error("Unsupported report format combination.");
+function diffReportFiles(baseline: AuditReport, current: AuditReport) {
+  return Object.fromEntries((["desktop", "mobile"] as const).flatMap(device => {
+    const before = baseline.devices[device], after = current.devices[device];
+    if (!before && !after) return [];
+    return [[device, diffDeviceEntry(before, after)]];
+  }));
 }
 
 export async function main(argv: readonly string[], env: Environment): Promise<ExitCode> {
@@ -218,7 +197,7 @@ export async function main(argv: readonly string[], env: Environment): Promise<E
         ? await auditDevice({ ...options.capture, device: "mobile", viewport: mobileViewport })
         : undefined;
       if (ui.interactive) ui.writing();
-      saved = await writeAuditReports(directory, primary, mobile, { artifacts: options.artifacts });
+      saved = await writeAuditReports(directory, { [options.capture.device ?? "desktop"]: primary, ...(mobile ? { mobile } : {}) }, { artifacts: options.artifacts });
     } finally {
       ui.stop();
     }

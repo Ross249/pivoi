@@ -162,7 +162,12 @@ async function assertReportHtmlUsable(browser: Browser, reportDir: string, repor
 
 async function assertUsableArtifacts(browser: Browser, reportDir: string, expected: ExpectedArtifacts): Promise<void> {
   assert.deepEqual((await readdir(reportDir)).sort(), ["data", "report.html"]);
-  const report = JSON.parse(await readFile(join(reportDir, "data", "report.json"), "utf8")) as ConsumerReport;
+  const audit = JSON.parse(await readFile(join(reportDir, "data", "report.json"), "utf8")) as {
+    schemaVersion: string; devices: { desktop: { status: "ok"; report: ConsumerReport } };
+  };
+  assert.equal(audit.schemaVersion, "pivoi-report/2");
+  assert.equal(audit.devices.desktop.status, "ok");
+  const report = audit.devices.desktop.report;
   assert.equal(report.mode, expected.mode);
   assert.equal(report.saliencyModel, expected.saliencyModel, JSON.stringify(report.degradations));
   assert.deepEqual(report.degradations.filter(error => error.code.startsWith("SALIENCY_")), []);
@@ -190,11 +195,11 @@ async function assertUsableArtifacts(browser: Browser, reportDir: string, expect
   assert.equal(filmstrip.format, "png");
   assert.ok((filmstrip.width ?? 0) > 0 && (filmstrip.height ?? 0) > 0, "Expected valid filmstrip dimensions.");
 
-  const statechart = await readFile(join(reportDir, "data", "statechart.mmd"), "utf8");
+  const statechart = await readFile(join(reportDir, "data", "desktop-statechart.mmd"), "utf8");
   assert.match(statechart, /stateDiagram/u);
   assert.match(statechart, /DONE/u);
 
-  const trace = (await readFile(join(reportDir, "data", "state-trace.jsonl"), "utf8"))
+  const trace = (await readFile(join(reportDir, "data", "desktop-state-trace.jsonl"), "utf8"))
     .trim()
     .split("\n")
     .map(line => JSON.parse(line) as { phase: string; action: string });

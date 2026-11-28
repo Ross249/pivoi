@@ -1,6 +1,6 @@
 import sharp from "sharp";
 import { qualityFlags } from "@pivoi/core-math";
-import type { AuditReport, DomNode } from "@pivoi/contracts";
+import type { DeviceReport, DomNode } from "@pivoi/contracts";
 
 export async function blankImage(bytes: Buffer): Promise<boolean> {
   const { data } = await sharp(bytes)
@@ -17,7 +17,7 @@ export async function blankImage(bytes: Buffer): Promise<boolean> {
   }
   return Math.max(...histogram.values()) / pixels >= 0.999;
 }
-export function transitionQuality(frame: AuditReport["frames"][number]) {
+export function transitionQuality(frame: DeviceReport["frames"][number]) {
   const flags = qualityFlags(
     [
       ...frame.candidates.map((c) => c.fullLabel ?? c.label),
@@ -27,7 +27,7 @@ export function transitionQuality(frame: AuditReport["frames"][number]) {
     frame.domSkewMs,
     frame.candidates,
   );
-  return [...new Set([...(frame.qualityFlags ?? []), ...flags])];
+  return [...new Set([...frame.qualityFlags, ...flags])];
 }
 
 const visualDifferencePolicy = { size: 256, minDelta: 15, minChangedRatio: 0.0025 };
@@ -52,7 +52,7 @@ export async function imageDifference(before: Buffer, after: Buffer) {
     nearIdentical: changedRatio < visualDifferencePolicy.minChangedRatio,
   };
 }
-export function contentQuality(frame: AuditReport["frames"][number], viewport: AuditReport["viewport"]) {
+export function contentQuality(frame: DeviceReport["frames"][number], viewport: DeviceReport["viewport"]) {
   const flags: string[] = [];
   const nodes = frame.dom?.nodes ?? [];
   if (

@@ -1,4 +1,4 @@
-import type { AuditReport } from "@pivoi/contracts";
+import type { DeviceReport } from "@pivoi/contracts";
 import { escapeHtml } from "./escape.ts";
 
 const symbols = {
@@ -38,7 +38,7 @@ const symbols = {
 };
 
 type Icon = keyof typeof symbols;
-type EventCode = AuditReport["hijacks"][number]["category"] | AuditReport["anomalies"][number]["code"];
+type EventCode = DeviceReport["hijacks"][number]["category"] | DeviceReport["anomalies"][number]["code"];
 type FrameChange = (index: number) => void;
 
 export const studioSymbols = '<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>' +
@@ -56,7 +56,7 @@ function tip(label: string, title: string, description: string): string {
 const formatMs = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
 const ms = (value: number) => `${formatMs.format(value)} ms`;
 
-function metricStrip(report: AuditReport): string {
+function metricStrip(report: DeviceReport): string {
   const m = report.metrics;
   const rows: [label: string, glyph: Icon, value: string, title: string, description: string, tone?: string][] = [
     ["TTFA", "stopwatch", m.TTFA === null ? "—" : ms(m.TTFA), "Time to first attention",
@@ -82,7 +82,7 @@ const eventLabels: Record<EventCode, [string, string, Icon, string]> = {
   SECTION_SPACING_DISCONTINUITY: ["SPACE", "Section spacing discontinuity", "spacing", "The capture detected an abrupt change in spacing between page sections."],
 };
 
-function eventsCard(report: AuditReport): string {
+function eventsCard(report: DeviceReport): string {
   const hijackKeys = new Set(report.hijacks.map(e => `${e.frameId}:${e.category}`));
   const events = [
     ...report.hijacks.map(e => ({ ...e, code: e.category, kind: "hijack" })),
@@ -101,7 +101,7 @@ function eventsCard(report: AuditReport): string {
     <div class="events-list">${rows.join("") || '<div class="ev-item" style="cursor:default"><span class="rail-icon"></span><span class="ev-target">No attention events</span></div>'}</div></section>`;
 }
 
-function captureCard(report: AuditReport): string {
+function captureCard(report: DeviceReport): string {
   const { degradations, metrics } = report;
   const endDescriptions = {
     QUIET: "Network activity, CPU activity and the viewport settled during the quiet window.",
@@ -109,7 +109,7 @@ function captureCard(report: AuditReport): string {
     HARD_TIMEOUT: "The capture reached its maximum allowed duration.",
   };
   const model = report.saliencyModel === "heuristic" ? "Heuristic" : report.saliencyModel.toUpperCase();
-  const mode = report.mode === "off" ? "local" : `${report.mode} Jev`;
+  const mode = report.mode === "off" ? "local" : `${report.mode === "on" ? "live" : "replay"} Jev`;
   const method = `${report.saliencyModel} saliency · ${report.mode === "off" ? "local (no Jev)" : mode}`;
   const modeDescription = {
     off: "The local engine selected the focus using the saliency estimates.",
@@ -118,7 +118,7 @@ function captureCard(report: AuditReport): string {
   };
   const info = (label: string, value: string, valueHelp = "", labelHelp = "") =>
     `<dt class="kv-k"><span>${label}</span>${labelHelp}</dt><dd class="kv-v"><span>${escapeHtml(value)}</span>${valueHelp}</dd>`;
-  const warningDetails: Partial<Record<AuditReport["degradations"][number]["code"], [string, string]>> = {
+  const warningDetails: Partial<Record<DeviceReport["degradations"][number]["code"], [string, string]>> = {
     DOM_SNAPSHOT_STALE: ["Stale DOM snapshot", "The screenshot and the DOM snapshot were too far apart in time to ground a focus reliably."],
     CAPTURE_BACKPRESSURE: ["Capture backpressure", "Frame updates exceeded the capture buffer. Intermediate frames were dropped."],
     SALIENCY_MODEL_UNAVAILABLE: ["Saliency model unavailable", "The requested model was unavailable. Check the recorded saliency model for this capture."],
@@ -141,7 +141,7 @@ function captureCard(report: AuditReport): string {
       </dl>${warnings.length ? `<ul class="deg-list">${warnings.join("")}</ul>` : ""}</div></div></details></section>`;
 }
 
-export function studioPanels(report: AuditReport): { kpis: string; inspector: string } {
+export function studioPanels(report: DeviceReport): { kpis: string; inspector: string } {
   const focus = `<section class="insp-card" aria-label="Current frame focus">
     <div class="focus-header"><span class="role-icon-pill" id="focus-role" role="img"></span><h2 class="focus-label" id="focus"></h2></div>
     <div class="selector-pill"><code class="selector-text" id="selector"></code><button type="button" id="copy-selector" class="copy-btn" aria-label="Copy CSS selector" data-hover-tip="Copy selector">${icon("copy", "ic--sm")}</button><span class="sr-only" id="copy-status" role="status"></span></div>
@@ -151,7 +151,7 @@ export function studioPanels(report: AuditReport): { kpis: string; inspector: st
   return { kpis: metricStrip(report), inspector: `<aside id="studio-inspector" class="inspector-col" aria-label="Frame inspector and diagnostics">${focus}${eventsCard(report)}${captureCard(report)}</aside>` };
 }
 
-export function mountPanels(report: AuditReport): FrameChange {
+export function mountPanels(report: DeviceReport): FrameChange {
   const get = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
   const inspector = get("studio-inspector");
   const label = get("focus");
@@ -291,7 +291,7 @@ export function mountPanels(report: AuditReport): FrameChange {
     }
   }
   drawer.ontoggle = renderCandidates;
-  const sources: Record<AuditReport["frames"][number]["source"], [Icon, string, string]> = {
+  const sources: Record<DeviceReport["frames"][number]["source"], [Icon, string, string]> = {
     local: ["cpu", "Local arbitration", "The local arbiter estimated focus from saliency and changes between frames."],
     live: ["liveWave", "Live Jev arbitration", "The Jev service evaluated the candidates during this capture."],
     replay: ["replay", "Recorded Jev arbitration", "The arbiter reused a Jev response recorded for these candidates."],
@@ -321,7 +321,7 @@ export function mountPanels(report: AuditReport): FrameChange {
     chips.push(pill(pct, "shieldCheck", "Estimated focus confidence: " + pct));
     if (focus?.pendingHydration) chips.push(pill("HYDRATING", "hourglass", "Pending hydration", "The focused element is visible and awaiting hydration before it can handle interactions.", "micro-pill--warn"));
     if (frame.staleDom) chips.push(pill("STALE", "alert", "Stale DOM snapshot", "A corresponding DOM snapshot was unavailable or too far from this frame in time.", "micro-pill--warn"));
-    for (const flag of frame.qualityFlags ?? []) {
+    for (const flag of frame.qualityFlags) {
       const bot = flag === "bot-challenge";
       chips.push(pill(bot ? "BOT" : "FALLBACK", "flag", bot ? "Anti-bot challenge" : "Single-candidate fallback",
         bot ? "The viewport contains text associated with a bot challenge." : "The engine used one visual candidate because DOM evidence was unavailable.", "micro-pill--alert"));

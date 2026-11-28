@@ -5,9 +5,9 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test } from "bun:test";
 import sharp from "sharp";
-import { arbiterSchemaVersion, auditReportSchema, cassetteSchema, type ArbiterInput } from "@pivoi/contracts";
+import { arbiterSchemaVersion, deviceReportSchema, cassetteSchema, success, type ArbiterInput } from "@pivoi/contracts";
 import { cassetteKey, jevModel, stateFor, writeCassette } from "@pivoi/arbiter-jev";
-import { writeReport } from "../../packages/06-reporter/src/index.ts";
+import { writeAuditReports } from "../../packages/06-reporter/src/index.ts";
 import { fixtures } from "./scenes.ts";
 
 test("record:cassettes consumes the current artifact layout for all eight fixtures without network access", async () => {
@@ -25,15 +25,16 @@ test("record:cassettes consumes the current artifact layout for all eight fixtur
         rect: { x: 20, y: 20, width: 280, height: 80 }, point: { x: 160, y: 60 },
         saliency: 1, motion: 0, interactive: false, pendingHydration: false,
       };
-      const report = auditReportSchema.parse({
-        schemaVersion: "pivoi-report/1", url: `https://fixtures.test/${fixture}`,
+      const report = deviceReportSchema.parse({
+        url: `https://fixtures.test/${fixture}`,
         viewport: { width: 320, height: 200 }, device: "desktop", durationMs: 200, ttiMs: 100,
         captureEnd: "QUIET", mode: "off", saliencyModel: "heuristic", modelId: "fixture",
         frames: [{
           frameId: 1, timestampMs: 100, focus: candidate, candidates: [candidate], confidence: 1,
           source: "local", attribution: "NORMAL", screenshot,
           map: { columns: 1, rows: 1, values: [1] }, pixelChange: 0, motionPeak: 0,
-          staticPeak: 1, entropy: 0, staleDom: false,
+          staticPeak: 1, entropy: 0, staleDom: true,
+          observation: { beforeBlank: true, change: 0, peak: 0 }, staticReferenceFrame: null, dom: null, qualityFlags: [],
         }],
         captureEvents: [], shifts: [], hijacks: [], anomalies: [], degradations: [],
         metrics: {
@@ -42,10 +43,11 @@ test("record:cassettes consumes the current artifact layout for all eight fixtur
           entropy: [{ frameId: 1, timestampMs: 100, bits: 0 }],
         },
       });
-      const saved = await writeReport(join(reports, fixture), report, [], { artifacts: true });
+      const saved = await writeAuditReports(join(reports, fixture), { desktop: { report: success(report), trace: [] } }, { artifacts: true });
       assert.ok(saved.ok, JSON.stringify(saved));
       const input: ArbiterInput = {
         viewport: report.viewport, candidates: report.frames[0]!.candidates, mode: "replay", transition: "initial",
+        observation: report.frames[0]!.observation,
       };
       const state = stateFor(input);
       const cached = await writeCassette(cassettes, cassetteSchema.parse({

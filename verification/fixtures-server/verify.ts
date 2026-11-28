@@ -4,7 +4,7 @@ import { copyFile, mkdir, readFile, readdir, writeFile } from "node:fs/promises"
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import sharp from "sharp";
-import { auditReportBundleSchema, auditReportFileSchema, auditReportSchema, type AuditReport } from "@pivoi/contracts";
+import { auditReportSchema, type DeviceReport } from "@pivoi/contracts";
 import { CaptureProtocol } from "@pivoi/orchestrator";
 import { autoPruneRunDir, formatBytes } from "../../tooling/clean-artifacts.ts";
 import { fixtures } from "./scenes.ts";
@@ -23,7 +23,7 @@ interface FixtureCheck {
   error?: string;
 }
 
-const checks: Record<string, (report: AuditReport, directory: string) => void | Promise<void>> = {
+const checks: Record<string, (report: DeviceReport, directory: string) => void | Promise<void>> = {
   "01-clean-baseline"(report) {
     const { metrics } = report;
     assert.equal(metrics.pCLS, 0);
@@ -116,9 +116,9 @@ const checks: Record<string, (report: AuditReport, directory: string) => void | 
   },
   async "14-device-cold-starts"(desktop, directory) {
     assert.deepEqual((await readdir(directory)).sort(), ["data", "report.html"]);
-    const bundle = auditReportBundleSchema.parse(JSON.parse(await readFile(join(directory, "data", "report.json"), "utf8")));
-    assert.equal(bundle.devices.desktop.status, "ok");
-    assert.equal(bundle.devices.mobile.status, "ok");
+    const bundle = auditReportSchema.parse(JSON.parse(await readFile(join(directory, "data", "report.json"), "utf8")));
+    assert.ok(bundle.devices.desktop?.status === "ok");
+    assert.ok(bundle.devices.mobile?.status === "ok");
     const mobile = bundle.devices.mobile.report;
     for (const [report, expected, width, height] of [
       [desktop, "Cold desktop HUD", 1440, 900], [mobile, "Cold touch HUD", 412, 839],
@@ -132,8 +132,8 @@ const checks: Record<string, (report: AuditReport, directory: string) => void | 
     }
     const html = await readFile(join(directory, "report.html"), "utf8");
     assert.ok(html.includes("Cold desktop HUD") && html.includes("Cold touch HUD"));
-    assert.equal(bundle.summary.desktop.status, "ok");
-    assert.equal(bundle.summary.mobile.status, "ok");
+    assert.equal(bundle.summary.desktop?.status, "ok");
+    assert.equal(bundle.summary.mobile?.status, "ok");
     const combinedFilmstrip = await sharp(join(directory, "data", "scanpath-filmstrip.png")).metadata();
     assert.equal(combinedFilmstrip.format, "png");
     assert.ok((combinedFilmstrip.height ?? 0) > 400, "Combined desktop + mobile filmstrip must stack both devices.");
@@ -191,8 +191,12 @@ async function verifyOfflineReplay(destination: string, cli: readonly string[], 
   } finally {
     await server.close();
   }
-  const read = async (directory: string) =>
-    auditReportSchema.parse(JSON.parse(await readFile(join(directory, "data", "report.json"), "utf8")));
+  const read = async (directory: string) => {
+    const audit = auditReportSchema.parse(JSON.parse(await readFile(join(directory, "data", "report.json"), "utf8")));
+    const entry = audit.devices.desktop;
+    assert.ok(entry?.status === "ok");
+    return entry.report;
+  };
   const recorded = await read(liveDir);
   assert.ok(recorded.frames.some(frame => frame.source === "live" && frame.focus && frame.confidence > 0.75),
     "Expected live, calibrated fixture focus.");
@@ -211,7 +215,7 @@ async function verifyOfflineReplay(destination: string, cli: readonly string[], 
   assert.deepEqual([...center], [237, 240, 247], "Use the icon pixels served by the audited site.");
   const html = await readFile(join(replayDir, "report.html"), "utf8");
   assert.ok(html.includes(`src="${recorded.favicon}"`), "Embed the captured icon in the offline report header.");
-  const trace = (await readFile(join(replayDir, "data", "state-trace.jsonl"), "utf8")).trim().split("\n").map(line => JSON.parse(line));
+  const trace = (await readFile(join(replayDir, "data", "desktop-state-trace.jsonl"), "utf8")).trim().split("\n").map(line => JSON.parse(line));
   assert.deepEqual(CaptureProtocol.validate(trace), { ok: true, value: "DONE" });
   const missing = await runCli(cli,
     [...args, "--viewport", "413x839", "--jev-mode", "replay", "--out", join(destination, "missing")], offline, 10_000);
@@ -278,15 +282,12 @@ async function verifyFixtures(destination: string, options: Options): Promise<bo
           assert.match(child.stderr, /Ready · observing/u);
           assert.match(child.stderr, /Scoring \d+ frames · READY_WINDOW/u);
         }
-        const parsedFile = auditReportFileSchema.parse(JSON.parse(await readFile(join(directory, "data", "report.json"), "utf8")));
-        let report: AuditReport;
-        if (parsedFile.schemaVersion === "pivoi-report-bundle/1") {
-          assert.equal(parsedFile.devices.desktop.status, "ok");
-          report = parsedFile.devices.desktop.report;
-        } else {
-          report = parsedFile;
-        }
-        const traceName = parsedFile.schemaVersion === "pivoi-report-bundle/1" ? "desktop-state-trace.jsonl" : "state-trace.jsonl";
+        const parsedFile = auditReportSchema.parse(JSON.parse(await readFile(join(directory, "data", "report.json"), "utf8")));
+        const device = parsedFile.devices.desktop ? "desktop" : "mobile";
+        const entry = parsedFile.devices[device];
+        assert.ok(entry?.status === "ok");
+        const report = entry.report;
+        const traceName = `${device}-state-trace.jsonl`;
         const trace = (await readFile(join(directory, "data", traceName), "utf8")).trim().split("\n").map(line => JSON.parse(line) as unknown);
         assert.deepEqual(CaptureProtocol.validate(trace), { ok: true, value: "DONE" });
         assert.ok(report.frames.some(frame => frame.candidates.length && !frame.staleDom), "Expected aligned DOM evidence.");
@@ -308,7 +309,7 @@ async function verifyFixtures(destination: string, options: Options): Promise<bo
       await Promise.all([
         copyFile(join(reference, "report.html"), join(destination, "report.html")),
         ...["scanpath-filmstrip.png", "statechart.mmd", "state-trace.jsonl"]
-          .map(file => copyFile(join(reference, "data", file), join(destination, file))),
+          .map(file => copyFile(join(reference, "data", file === "scanpath-filmstrip.png" ? file : `desktop-${file}`), join(destination, file))),
       ]);
     }
     if (!options.fast) {
@@ -337,8 +338,8 @@ async function verifyFixtures(destination: string, options: Options): Promise<bo
         ], env, 5_000);
         assert.equal(diffed.code, 0, diffed.stderr || "CLI diff failed");
         const delta = JSON.parse(diffed.stdout);
-        assert.ok(delta.pCLS.delta >= 0.08, `Expected pCLS regression delta >= 0.08, got ${delta.pCLS.delta}`);
-        assert.ok(delta.hijackCount.delta >= 1, `Expected hijack delta >= 1, got ${delta.hijackCount.delta}`);
+        assert.ok(delta.desktop.pCLS.delta >= 0.08, `Expected pCLS regression delta >= 0.08, got ${delta.desktop.pCLS.delta}`);
+        assert.ok(delta.desktop.hijackCount.delta >= 1, `Expected hijack delta >= 1, got ${delta.desktop.hijackCount.delta}`);
         run.push({ name: "01-02-cli-diff", exitCode: 0, durationMs: Math.round(performance.now() - diffStart) });
         process.stdout.write("PASS 01-02-cli-diff · regression delta verified\n");
       } catch (error) {

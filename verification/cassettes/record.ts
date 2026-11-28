@@ -16,9 +16,12 @@ const seen = new Set<string>();
 await mkdir(directory, { recursive: true });
 
 for (const fixture of Object.keys(fixtures).slice(0, 8)) {
-  const report = auditReportSchema.parse(
+  const audit = auditReportSchema.parse(
     JSON.parse(await readFile(join(root, fixture, "data", "report.json"), "utf8")),
   );
+  const entry = audit.devices.desktop;
+  if (!entry || entry.status !== "ok") throw new Error(`${fixture}: missing successful desktop report`);
+  const report = entry.report;
   for (const [index, frame] of report.frames.entries()) {
     if (!frame.candidates.length) continue;
     const input: ArbiterInput = {
@@ -26,7 +29,7 @@ for (const fixture of Object.keys(fixtures).slice(0, 8)) {
       viewport: report.viewport,
       candidates: frame.candidates,
       ...(report.frames[index - 1]?.candidates[0] ? {previousFocus: report.frames[index - 1]!.candidates[0]} : {}),
-      ...(frame.observation ? { observation: frame.observation } : {}),
+      observation: frame.observation,
       transition: transitionFor(
         report.captureEvents,
         report.frames[index - 1]?.timestampMs,

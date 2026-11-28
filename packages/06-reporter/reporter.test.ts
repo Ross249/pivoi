@@ -2,27 +2,29 @@ import assert from "node:assert/strict";
 import { mkdtemp, readdir, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { test } from "bun:test";
 import { chromium } from "playwright-core";
 import sharp from "sharp";
 import {
-  auditReportBundleSchema,
   auditReportSchema,
+  createAuditReport,
+  deviceReportSchema,
   failure,
   frameId,
   pixelCoord,
   saliencyMapSchema,
   success,
   traceEntrySchema,
-  type AuditReport,
+  type DeviceReport,
   type TraceEntry,
 } from "@pivoi/contracts";
 import { renderFilmstrip } from "./src/filmstrip.ts";
 import { buildFilmstripMark, buildGazeSketch } from "./src/gaze-sketch.ts";
 import { renderHtml } from "./src/html.ts";
-import { readReport, renderStatechart, writeAuditReports, writeFailure, writeReport } from "./src/index.ts";
+import { readReport, renderStatechart, writeAuditReports } from "./src/index.ts";
 
-async function sampleReport(): Promise<AuditReport> {
+async function sampleReport(): Promise<DeviceReport> {
   const png = (await sharp({ create: { width: 320, height: 200, channels: 3, background: "#f5f6fa" } }).png().toBuffer()).toString("base64");
   const candidate = {
     frameId: 1,
@@ -36,8 +38,8 @@ async function sampleReport(): Promise<AuditReport> {
     interactive: true,
     pendingHydration: false,
   };
-  return auditReportSchema.parse({
-    schemaVersion: "pivoi-report/1",
+  return deviceReportSchema.parse({
+    device: "desktop",
     url: "https://example.test/?q=<script>alert(1)</script>",
     viewport: { width: 320, height: 200 },
     durationMs: 400,
@@ -62,6 +64,10 @@ async function sampleReport(): Promise<AuditReport> {
         staticPeak: 0.8,
         entropy: 0.72,
         staleDom: false,
+        observation: { beforeBlank: false, change: 0.1, peak: 0.5 },
+        staticReferenceFrame: null,
+        dom: null,
+        qualityFlags: [],
       },
     ],
     captureEvents: [],
@@ -118,7 +124,7 @@ const sampleTrace: TraceEntry[] = [
 
 test("REP-1 renderHtml exposes degradation codes, deduplicates same-frame hijack anomalies, and escapes untrusted text", async () => {
   const report = await sampleReport();
-  const html = renderHtml(report);
+  const html = renderHtml(createAuditReport({ desktop: { status: "ok", report } }));
   assert.ok(html.includes('heuristic saliency · local (no Jev)'));
   assert.ok(html.includes("default-src 'none'"));
   assert.ok(!html.includes("<script>alert(1)</script>"));
@@ -151,13 +157,13 @@ test("REP-2 renderStatechart and renderFilmstrip produce valid evidence artifact
 
 test("REP-7 the offline device switch changes metrics, viewport and playback data together", async () => {
   const desktop = await sampleReport();
-  const mobile = auditReportSchema.parse({ ...desktop, device: "mobile", url: "https://m.example.test/report", viewport: { width: 412, height: 839 },
+  const mobile = deviceReportSchema.parse({ ...desktop, device: "mobile", url: "https://m.example.test/report", viewport: { width: 412, height: 839 },
     metrics: { ...desktop.metrics, TTFA: 37 }, frames: desktop.frames.map(frame => ({ ...frame, focus: null })) });
   const browser = await chromium.launch();
   try {
     const context = await browser.newContext({ offline: true });
     const page = await context.newPage();
-    await page.setContent(renderHtml(desktop, mobile));
+    await page.setContent(renderHtml(createAuditReport({ desktop: { status: "ok", report: desktop }, mobile: { status: "ok", report: mobile } })));
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.getByRole("button", { name: "Dark", exact: true }).click();
     await page.locator("#heat-switch").click();
@@ -175,174 +181,145 @@ test("REP-7 the offline device switch changes metrics, viewport and playback dat
       assert.equal(await page.locator("html").getAttribute("data-theme"), "dark");
       assert.equal(await page.locator("#heat").isHidden(), true);
     }
+    const desktopFailure = { code: "TARGET_GONE" as const, message: 'Desktop </script><img src=x onerror=alert(1)> failed' };
+    await page.setContent(renderHtml(createAuditReport({
+      desktop: { status: "error", error: desktopFailure }, mobile: { status: "ok", report: mobile },
+    })));
+    assert.equal(await page.locator("#stage-card").getAttribute("data-device"), "mobile");
+    assert.equal(await page.locator("#overlay").getAttribute("viewBox"), "0 0 412 839");
+    assert.equal(await page.locator(".failure-banner").getAttribute("aria-label"), "desktop capture failed");
+    assert.ok((await page.locator(".failure-banner").textContent())?.includes(desktopFailure.message));
+    assert.equal(await page.locator("[onerror]").count(), 0);
+    assert.equal(await page.locator("button[data-device]").count(), 0);
+    await page.setContent(renderHtml(createAuditReport({ mobile: { status: "ok", report: mobile } })));
+    assert.equal(await page.locator("#stage-card").getAttribute("data-device"), "mobile");
+    assert.equal(await page.locator(".failure-banner").count(), 0);
   } finally { await browser.close(); }
 });
 
-test("REP-3 writeReport, readReport and writeFailure write standalone HTML by default, support --artifacts folders, and refuse overwriting existing targets", async () => {
+test("REP-3 writeAuditReports and readReport round-trip one device, failure evidence, and reject output collisions", async () => {
   const root = await mkdtemp(join(tmpdir(), "pivoi-reporter-"));
   try {
     const report = await sampleReport();
-
+    const audits = { desktop: { report: success(report), trace: sampleTrace } };
+    const expected = createAuditReport({ desktop: { status: "ok", report } });
     const htmlFile = join(root, "2026-11-27_10-00-00_example.test.html");
-    const savedHtml = await writeReport(htmlFile, report, sampleTrace);
-    assert.equal(savedHtml.ok, true);
+    assert.equal((await writeAuditReports(htmlFile, audits)).ok, true);
     assert.deepEqual(await readdir(root), ["2026-11-27_10-00-00_example.test.html"]);
-    const loadedFromHtml = await readReport(htmlFile);
-    assert.deepEqual(loadedFromHtml, { ok: true, value: report });
-    const fileCollision = await writeReport(htmlFile, report, sampleTrace);
+    assert.deepEqual(await readReport(htmlFile), { ok: true, value: expected });
+    const fileCollision = await writeAuditReports(htmlFile, audits);
     assert.equal(fileCollision.ok, false);
     if (!fileCollision.ok) assert.equal(fileCollision.error.code, "REPORT_WRITE_FAILED");
 
     const htmlOnlyDir = join(root, "html-only-dir");
-    const savedDir = await writeReport(htmlOnlyDir, report, sampleTrace);
-    assert.equal(savedDir.ok, true);
+    assert.equal((await writeAuditReports(htmlOnlyDir, audits)).ok, true);
     assert.deepEqual(await readdir(htmlOnlyDir), ["report.html"]);
-    assert.deepEqual(await readReport(htmlOnlyDir), { ok: true, value: report });
+    assert.deepEqual(await readReport(htmlOnlyDir), { ok: true, value: expected });
 
+    const failedAudits = { desktop: { report: failure<DeviceReport>("TARGET_GONE", "Crashed"), trace: sampleTrace } };
+    const expectedFailure = createAuditReport({ desktop: { status: "error", error: { code: "TARGET_GONE", message: "Crashed" } } });
     const failedHtml = join(root, "2026-11-27_10-00-01_example.test.html");
-    const savedFailedHtml = await writeFailure(failedHtml, { code: "TARGET_GONE", message: "Crashed" }, sampleTrace);
-    assert.equal(savedFailedHtml.ok, true);
-    if (savedFailedHtml.ok) assert.ok(savedFailedHtml.value.endsWith(".error.json"));
-    const failedHtmlJson = JSON.parse(await readFile(join(root, "2026-11-27_10-00-01_example.test.error.json"), "utf8"));
-    assert.equal(failedHtmlJson.code, "TARGET_GONE");
+    const savedFailedHtml = await writeAuditReports(failedHtml, failedAudits);
+    assert.ok(savedFailedHtml.ok);
+    assert.ok(savedFailedHtml.value.endsWith(".error.json"));
+    assert.deepEqual(await readReport(savedFailedHtml.value), { ok: true, value: expectedFailure });
 
     const out = join(root, "run-1");
-    const saved = await writeReport(out, report, sampleTrace, { artifacts: true });
-    assert.equal(saved.ok, true);
+    assert.equal((await writeAuditReports(out, audits, { artifacts: true })).ok, true);
     assert.deepEqual((await readdir(out)).sort(), ["data", "report.html"]);
-    for (const file of ["report.html", "data/report.json", "data/scanpath-filmstrip.png", "data/statechart.mmd", "data/state-trace.jsonl"]) {
-      const info = await stat(join(out, file));
-      assert.ok(info.size > 0, `Expected nonempty ${file}`);
+    for (const file of ["report.html", "data/report.json", "data/scanpath-filmstrip.png", "data/desktop-statechart.mmd", "data/desktop-state-trace.jsonl"]) {
+      assert.ok((await stat(join(out, file))).size > 0, `Expected nonempty ${file}`);
     }
-    const loadedFromFile = await readReport(join(out, "data", "report.json"));
-    assert.deepEqual(loadedFromFile, { ok: true, value: report });
-    const loadedFromDir = await readReport(out);
-    assert.deepEqual(loadedFromDir, { ok: true, value: report });
-    const collision = await writeReport(out, report, sampleTrace, { artifacts: true });
+    assert.deepEqual(await readReport(join(out, "data", "report.json")), { ok: true, value: expected });
+    assert.deepEqual(await readReport(out), { ok: true, value: expected });
+    const collision = await writeAuditReports(out, audits, { artifacts: true });
     assert.equal(collision.ok, false);
     if (!collision.ok) assert.equal(collision.error.code, "REPORT_WRITE_FAILED");
 
     const failedDir = join(root, "failed-1");
-    const failed = await writeFailure(failedDir, { code: "TARGET_GONE", message: "Crashed" }, sampleTrace, { artifacts: true });
-    assert.equal(failed.ok, true);
+    const failed = await writeAuditReports(failedDir, failedAudits, { artifacts: true });
+    assert.ok(failed.ok);
     assert.deepEqual((await readdir(failedDir)).sort(), ["data", "error.json"]);
-    const errorJson = JSON.parse(await readFile(join(failedDir, "error.json"), "utf8"));
-    assert.equal(errorJson.code, "TARGET_GONE");
-    assert.ok((await stat(join(failedDir, "data", "statechart.mmd"))).size > 0);
-    assert.ok((await stat(join(failedDir, "data", "state-trace.jsonl"))).size > 0);
+    assert.deepEqual(await readReport(failed.value), { ok: true, value: expectedFailure });
+    assert.ok((await stat(join(failedDir, "data", "desktop-statechart.mmd"))).size > 0);
+    assert.ok((await stat(join(failedDir, "data", "desktop-state-trace.jsonl"))).size > 0);
   } finally {
     await rm(root, { recursive: true, force: true });
   }
 });
 
-test("REP-10 dual-device writeAuditReports aggregates desktop and mobile into a single HTML file by default and a data/ bundle with --artifacts", async () => {
+test("REP-10 writeAuditReports round-trips successful, partial, mobile-only and failed audits through one schema", async () => {
   const root = await mkdtemp(join(tmpdir(), "pivoi-reporter-dual-"));
   try {
-    const desktop = auditReportSchema.parse({ ...(await sampleReport()), device: "desktop" });
-    const mobile = auditReportSchema.parse({
-      ...desktop,
-      device: "mobile",
-      viewport: { width: 412, height: 839 },
-      metrics: { ...desktop.metrics, TTFA: 180 },
+    const desktop = await sampleReport();
+    const mobile = deviceReportSchema.parse({
+      ...desktop, device: "mobile", viewport: { width: 412, height: 839 }, metrics: { ...desktop.metrics, TTFA: 180 },
     });
-
+    const audits = {
+      desktop: { report: success(desktop), trace: sampleTrace },
+      mobile: { report: success(mobile), trace: sampleTrace },
+    };
+    const expected = createAuditReport({ desktop: { status: "ok", report: desktop }, mobile: { status: "ok", report: mobile } });
     const singleFile = join(root, "2026-11-27_10-00-00_example.test.html");
-    const savedSingle = await writeAuditReports(
-      singleFile,
-      { report: success(desktop), trace: sampleTrace },
-      { report: success(mobile), trace: sampleTrace },
-    );
-    assert.equal(savedSingle.ok, true);
+    assert.equal((await writeAuditReports(singleFile, audits)).ok, true);
     assert.deepEqual(await readdir(root), ["2026-11-27_10-00-00_example.test.html"]);
-    const loadedBundleFromHtml = await readReport(singleFile);
-    assert.equal(loadedBundleFromHtml.ok, true);
-    if (loadedBundleFromHtml.ok) {
-      assert.equal(loadedBundleFromHtml.value.schemaVersion, "pivoi-report-bundle/1");
-      assert.equal(loadedBundleFromHtml.value.summary.desktop.status, "ok");
-      assert.equal(loadedBundleFromHtml.value.summary.mobile.status, "ok");
-      assert.equal(loadedBundleFromHtml.value.summary.desktop.metrics.TTFA, 100);
-      assert.equal(loadedBundleFromHtml.value.summary.mobile.metrics.TTFA, 180);
-    }
+    assert.deepEqual(await readReport(singleFile), { ok: true, value: expected });
+    const html = await readFile(singleFile, "utf8");
+    assert.equal((html.match(/<script type="application\/json"/gu) ?? []).length, 1);
+    assert.ok(!html.includes('id="mobile-data"') && !html.includes('id="notice-data"'));
 
+    const partialAudits = { ...audits, mobile: { report: failure<DeviceReport>("TARGET_GONE", "Mobile crashed"), trace: sampleTrace } };
+    const partialExpected = createAuditReport({
+      desktop: { status: "ok", report: desktop }, mobile: { status: "error", error: { code: "TARGET_GONE", message: "Mobile crashed" } },
+    });
     const partialFile = join(root, "2026-11-27_10-00-01_example.test.html");
-    const savedPartialFile = await writeAuditReports(
-      partialFile,
-      { report: success(desktop), trace: sampleTrace },
-      { report: failure("TARGET_GONE", "Mobile crashed"), trace: sampleTrace },
-    );
-    assert.equal(savedPartialFile.ok, true);
-    const loadedPartialFromHtml = await readReport(partialFile);
-    assert.equal(loadedPartialFromHtml.ok, true);
-    if (loadedPartialFromHtml.ok) {
-      assert.equal(loadedPartialFromHtml.value.schemaVersion, "pivoi-report-bundle/1");
-      assert.equal(loadedPartialFromHtml.value.devices.desktop.status, "ok");
-      assert.equal(loadedPartialFromHtml.value.devices.mobile.status, "error");
-    }
+    assert.equal((await writeAuditReports(partialFile, partialAudits)).ok, true);
+    assert.deepEqual(await readReport(partialFile), { ok: true, value: partialExpected });
 
     const bothDir = join(root, "both-ok");
-    const saved = await writeAuditReports(
-      bothDir,
-      { report: success(desktop), trace: sampleTrace },
-      { report: success(mobile), trace: sampleTrace },
-      { artifacts: true },
-    );
-    assert.equal(saved.ok, true);
+    assert.equal((await writeAuditReports(bothDir, audits, { artifacts: true })).ok, true);
     assert.deepEqual((await readdir(bothDir)).sort(), ["data", "report.html"]);
     assert.deepEqual((await readdir(join(bothDir, "data"))).sort(), [
-      "desktop-state-trace.jsonl",
-      "desktop-statechart.mmd",
-      "mobile-state-trace.jsonl",
-      "mobile-statechart.mmd",
-      "report.json",
-      "scanpath-filmstrip.png",
+      "desktop-state-trace.jsonl", "desktop-statechart.mmd", "mobile-state-trace.jsonl", "mobile-statechart.mmd",
+      "report.json", "scanpath-filmstrip.png",
     ]);
-
-    const bundle = auditReportBundleSchema.parse(JSON.parse(await readFile(join(bothDir, "data", "report.json"), "utf8")));
-    assert.equal(bundle.summary.desktop.status, "ok");
-    assert.equal(bundle.summary.mobile.status, "ok");
-    assert.equal(bundle.summary.desktop.metrics.TTFA, 100);
-    assert.equal(bundle.summary.mobile.metrics.TTFA, 180);
-    assert.deepEqual(await readReport(bothDir), { ok: true, value: bundle });
-
+    const audit = auditReportSchema.parse(JSON.parse(await readFile(join(bothDir, "data", "report.json"), "utf8")));
+    assert.deepEqual(audit, expected);
+    assert.deepEqual(await readReport(bothDir), { ok: true, value: expected });
     const [singleDesktopMeta, singleMobileMeta, combinedMeta] = await Promise.all([
-      sharp(await renderFilmstrip(desktop)).metadata(),
-      sharp(await renderFilmstrip(mobile)).metadata(),
+      sharp(await renderFilmstrip(desktop)).metadata(), sharp(await renderFilmstrip(mobile)).metadata(),
       sharp(join(bothDir, "data", "scanpath-filmstrip.png")).metadata(),
     ]);
     assert.equal(combinedMeta.format, "png");
     assert.equal(combinedMeta.width, Math.max(singleDesktopMeta.width ?? 0, singleMobileMeta.width ?? 0));
-    assert.ok(
-      (combinedMeta.height ?? 0) > (singleDesktopMeta.height ?? 0) + (singleMobileMeta.height ?? 0),
-      "Combined filmstrip must stack desktop and mobile strips with labeled section headers.",
-    );
+    assert.ok((combinedMeta.height ?? 0) > (singleDesktopMeta.height ?? 0) + (singleMobileMeta.height ?? 0),
+      "Combined filmstrip must stack desktop and mobile strips with labeled section headers.");
 
     const partialDir = join(root, "partial");
-    const partial = await writeAuditReports(
-      partialDir,
-      { report: success(desktop), trace: sampleTrace },
-      { report: failure("TARGET_GONE", "Mobile crashed"), trace: sampleTrace },
-      { artifacts: true },
-    );
-    assert.equal(partial.ok, true);
+    assert.equal((await writeAuditReports(partialDir, partialAudits, { artifacts: true })).ok, true);
     assert.deepEqual((await readdir(partialDir)).sort(), ["data", "report.html"]);
-    const partialBundle = auditReportBundleSchema.parse(JSON.parse(await readFile(join(partialDir, "data", "report.json"), "utf8")));
-    assert.equal(partialBundle.devices.desktop.status, "ok");
-    assert.equal(partialBundle.devices.mobile.status, "error");
-    assert.equal(partialBundle.summary.mobile.status, "error");
+    assert.deepEqual(await readReport(join(partialDir, "data", "report.json")), { ok: true, value: partialExpected });
+
+    const mobileFile = join(root, "mobile.html");
+    assert.equal((await writeAuditReports(mobileFile, { mobile: audits.mobile })).ok, true);
+    assert.deepEqual(await readReport(mobileFile), {
+      ok: true, value: createAuditReport({ mobile: { status: "ok", report: mobile } }),
+    });
 
     const allFailedDir = join(root, "all-failed");
-    const allFailed = await writeAuditReports(
-      allFailedDir,
-      { report: failure("TARGET_GONE", "Desktop crashed"), trace: sampleTrace },
-      { report: failure("CAPTURE_HARD_TIMEOUT", "Mobile timed out"), trace: sampleTrace },
-      { artifacts: true },
-    );
-    assert.equal(allFailed.ok, true);
+    const allFailed = await writeAuditReports(allFailedDir, {
+      desktop: { report: failure<DeviceReport>("TARGET_GONE", "Desktop crashed"), trace: sampleTrace },
+      mobile: { report: failure<DeviceReport>("CAPTURE_HARD_TIMEOUT", "Mobile timed out"), trace: sampleTrace },
+    }, { artifacts: true });
+    assert.ok(allFailed.ok);
     assert.deepEqual((await readdir(allFailedDir)).sort(), ["data", "error.json"]);
-    const err = JSON.parse(await readFile(join(allFailedDir, "error.json"), "utf8"));
-    assert.equal(err.code, "TARGET_GONE");
-    assert.equal(err.devices.desktop.code, "TARGET_GONE");
-    assert.equal(err.devices.mobile.code, "CAPTURE_HARD_TIMEOUT");
+    assert.deepEqual(await readReport(allFailed.value), {
+      ok: true,
+      value: createAuditReport({
+        desktop: { status: "error", error: { code: "TARGET_GONE", message: "Desktop crashed" } },
+        mobile: { status: "error", error: { code: "CAPTURE_HARD_TIMEOUT", message: "Mobile timed out" } },
+      }),
+    });
   } finally {
     await rm(root, { recursive: true, force: true });
   }
@@ -354,7 +331,7 @@ test("REP-4 renderFilmstrip blends dense 15-frame saliency heatmaps without SVG 
   const values: number[] = Array.from({ length: columns * rows }, (_, i) => ((i % columns) >= 18 ? 1 : 0));
   const total = values.reduce((a, b) => a + b, 0);
   const normalized = values.map(v => v / total);
-  const report = auditReportSchema.parse({
+  const report = deviceReportSchema.parse({
     ...(await sampleReport()),
     viewport: { width: 412, height: 839 },
     durationMs: 1500,
@@ -374,6 +351,10 @@ test("REP-4 renderFilmstrip blends dense 15-frame saliency heatmaps without SVG 
       staticPeak: 0.5,
       entropy: 9.5,
       staleDom: false,
+      observation: { beforeBlank: false, change: 0, peak: 0 },
+      staticReferenceFrame: null,
+      dom: null,
+      qualityFlags: [],
     })),
     hijacks: [],
     anomalies: [],
@@ -409,7 +390,7 @@ test("REP-6 HTML and filmstrip show the same cold, secondary, medium and peak he
   const browser = await chromium.launch();
   try {
     const page = await browser.newPage();
-    await page.setContent(renderHtml(report));
+    await page.setContent(renderHtml(createAuditReport({ desktop: { status: "ok", report } })));
     const htmlPixels = await page.locator("canvas#heat").evaluate(canvas => {
       if (!(canvas instanceof HTMLCanvasElement)) throw new Error("Missing heat canvas");
       const ctx = canvas.getContext("2d")!;
@@ -431,15 +412,15 @@ test("REP-6 HTML and filmstrip show the same cold, secondary, medium and peak he
     assert.ok(yellow![0]! > yellow![2]! && yellow![1]! > yellow![2]!);
     assert.ok(hot![0]! > hot![1]! && hot![1]! < yellow![1]!);
     frame.map = saliencyMapSchema.parse({ columns: 2, rows: 1, values: [0.5, 0.5] });
-    await page.setContent(renderHtml(report));
+    await page.setContent(renderHtml(createAuditReport({ desktop: { status: "ok", report } })));
     assert.equal(await page.locator("canvas#heat").evaluate(canvas => (canvas as HTMLCanvasElement)
       .getContext("2d")!.getImageData(0, 0, 1, 1).data[3]), 0, "A blank frame's uniform fallback has no hot spot.");
     frame.map = saliencyMapSchema.parse({ columns: 2, rows: 1, values: [0.5 + 1e-12, 0.5 - 1e-12] });
-    await page.setContent(renderHtml(report));
+    await page.setContent(renderHtml(createAuditReport({ desktop: { status: "ok", report } })));
     assert.equal(await page.locator("canvas#heat").evaluate(canvas => (canvas as HTMLCanvasElement)
       .getContext("2d")!.getImageData(0, 0, 1, 1).data[3]), 0, "Near-uniform floating-point noise must not tint an entire frame red.");
     frame.map = saliencyMapSchema.parse({ columns: 3, rows: 1, values: [0.06, 0.12, 1].map(v => v / 1.18) });
-    await page.setContent(renderHtml(report));
+    await page.setContent(renderHtml(createAuditReport({ desktop: { status: "ok", report } })));
     const alphas = await page.locator("canvas#heat").evaluate(canvas => {
       const d = (canvas as HTMLCanvasElement).getContext("2d")!.getImageData(0, 0, 3, 1).data;
       return [d[3]!, d[7]!, d[11]!];
@@ -468,7 +449,7 @@ test("REP-5 renderFilmstrip clips and width-truncates long CJK captions so text 
     focus: { ...base.frames[0]!.focus!, frameId: 2, label: cjkLabel },
     candidates: [{ ...base.frames[0]!.focus!, frameId: 2, label: cjkLabel }],
   };
-  const report = auditReportSchema.parse({
+  const report = deviceReportSchema.parse({
     ...base,
     frames: [frame0, frame1],
     hijacks: [],
@@ -503,7 +484,7 @@ test("REP-8 gaze overlay does not draw an active focus beacon on a frame with no
   const base = await sampleReport();
   const frame0 = { ...base.frames[0]!, frameId: 1, timestampMs: 100 };
   const frame1 = { ...base.frames[0]!, frameId: 2, timestampMs: 250, focus: null, confidence: 0, attribution: "NORMAL" as const };
-  const report = auditReportSchema.parse({
+  const report = deviceReportSchema.parse({
     ...base,
     frames: [frame0, frame1],
     hijacks: [],
@@ -520,7 +501,7 @@ test("REP-8 gaze overlay does not draw an active focus beacon on a frame with no
   const browser = await chromium.launch();
   try {
     const page = await browser.newPage();
-    await page.setContent(renderHtml(report));
+    await page.setContent(renderHtml(createAuditReport({ desktop: { status: "ok", report } })));
     assert.deepEqual(
       await page.locator("#overlay [data-gaze-node]").evaluateAll(nodes => nodes.map(n => n.getAttribute("data-gaze-node"))),
       ["active"],
@@ -540,8 +521,8 @@ test("REP-8 gaze overlay does not draw an active focus beacon on a frame with no
 });
 
 test("REP-9 hand-drawn gaze sketch separates active, historical, and hijack shapes, splits return loops, and collapses dwells", () => {
-  const base = auditReportSchema.parse({
-    schemaVersion: "pivoi-report/1",
+  const base = deviceReportSchema.parse({
+    device: "desktop",
     url: "https://example.test/",
     viewport: { width: 1440, height: 900 },
     durationMs: 1200,
@@ -585,6 +566,10 @@ test("REP-9 hand-drawn gaze sketch separates active, historical, and hijack shap
         staticPeak: 0.9,
         entropy: 1.5,
         staleDom: false,
+        observation: { beforeBlank: false, change: 0.1, peak: 0.5 },
+        staticReferenceFrame: null,
+        dom: null,
+        qualityFlags: [],
       };
     }),
     captureEvents: [],
@@ -651,3 +636,43 @@ test("REP-9 hand-drawn gaze sketch separates active, historical, and hijack shap
   assert.ok(filmNormal.badge.includes(" C") && filmNormal.badge.endsWith("Z") && !filmNormal.halo);
   assert.ok(filmHijack.badge.includes(" Q") && filmHijack.halo && filmHijack.ribbon && filmHijack.arrow);
 });
+
+
+test("REP-11 file HTML copies selectors without Clipboard API and provides a manual-copy prompt when blocked", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "pivoi-copy-selector-"));
+  const browser = await chromium.launch();
+  try {
+    const report = await sampleReport();
+    const file = join(directory, "report.html");
+    const written = await writeAuditReports(file, { desktop: { report: success(report), trace: sampleTrace } });
+    assert.ok(written.ok);
+    const context = await browser.newContext({ offline: true });
+    await context.addInitScript(() => {
+      Object.defineProperty(navigator, "clipboard", { value: undefined, configurable: true });
+      document.execCommand = command => {
+        document.documentElement.dataset.copyCommand = command;
+        document.documentElement.dataset.copiedSelector = window.getSelection()?.toString() ?? "";
+        return true;
+      };
+    });
+    const page = await context.newPage();
+    await page.goto(pathToFileURL(file).href);
+    await page.locator("#copy-selector").click();
+    assert.equal(await page.locator("#copy-status").textContent(), "Selector copied");
+    assert.equal(await page.locator("html").getAttribute("data-copy-command"), "copy");
+    assert.equal(await page.locator("html").getAttribute("data-copied-selector"), "#help-bubble");
+    await page.evaluate(() => {
+      Object.defineProperty(navigator, "clipboard", {
+        configurable: true,
+        value: { writeText: async () => { throw new Error("Clipboard access denied"); } },
+      });
+      document.execCommand = () => false;
+    });
+    await page.locator("#copy-selector").click();
+    assert.equal(await page.locator("#copy-status").textContent(), "Select and copy the CSS selector");
+    assert.equal(await page.evaluate(() => window.getSelection()?.toString()), "#help-bubble");
+  } finally {
+    await browser.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+}, 25_000);

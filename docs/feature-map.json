@@ -13,7 +13,7 @@
           "2": "budget_threshold_exceeded"
         },
         "options": {
-          "--jev-mode": "OFF (default, local no-Jev engine) | ON (live Jev API via exported JEV_API_KEY) | replay (internal)",
+          "--jev-mode": "off (default, local no-Jev engine) | on (live Jev API via exported JEV_API_KEY) | replay (internal); CLI values are case-insensitive.",
           "--viewport": "WIDTHxHEIGHT",
           "--device": "both (default), desktop or mobile. Mobile uses a touch-enabled Pixel 7 Chromium profile (412x839). A lone --viewport selects one custom desktop capture.",
           "--throttle": "none|4g",
@@ -42,11 +42,14 @@
       "check": {
         "usage": "pivoi check [--setup] [--plain]",
         "purpose": "Check the runtime, sharp, playwright-core, and Chromium. Report the available saliency model and whether JEV_API_KEY is set. --setup installs missing Chromium and checks again.",
-        "exitCodes": { "0": "ready", "1": "required dependency missing or setup failed" }
+        "exitCodes": {
+          "0": "ready",
+          "1": "required dependency missing or setup failed"
+        }
       },
       "diff": {
         "usage": "pivoi diff <baseline> <current>",
-        "purpose": "Compare pCLS, TTFA, hijacks and Churn across standalone .html reports, audit folders, or report JSON files (single-device and dual-device bundles). Folder inputs read report.html as their sole entry point; JSON inputs require an explicit file path."
+        "purpose": "Compare pCLS, TTFA, hijacks and Churn per device across standalone .html reports, audit folders, or explicit report JSON files. Every file uses pivoi-report/2 with devices and matching summary entries; absent devices and failed captures are reported explicitly. Folder inputs read report.html as their sole entry point."
       },
       "self-verify": {
         "usage": "pivoi self-verify [--suite fast|full]",
@@ -74,7 +77,7 @@
     "verify:lean": "Lake builds MetricsInvariants.lean",
     "verify:fixtures": "Chromium F01–F17 (including a slow overlay, separate desktop/mobile cold starts, continuous animation, a stalled image and a late render-blocking stylesheet), strict Jev and full audit replay, timeout fault, CLI exit-2 budget gate and CLI diff through the built CLI",
     "verify:report-ui": "Playwright property fuzzing of the generated report",
-    "verify:jev-eval": "Compare focus and hijack predictions with human annotations. Offline evaluates local-saliency, live evaluates the Jev provider, and replay evaluates recorded provider responses.",
+    "verify:jev-eval": "Compare focus and hijack predictions with human annotations. off evaluates local-saliency, on evaluates the Jev provider, and replay evaluates recorded provider responses.",
     "verify:full": "Run the offline gates locally, including TLA+/Lean formal checks, review UI tests, CPU ONNX inference, RGB preprocessing and static frame reuse with synthetic SUM (UI condition 3) graphs and rejection of image-only graphs, and write artifacts/verify/<id>/verification-manifest.json",
     "verify:ci-fast": "CI PR verification gate (fast fixtures, skips TLA+/Lean and local-only review UI tests)",
     "verify:ci-full": "CI main verification gate (all 21 fixtures, skips TLA+/Lean and local-only review UI tests)",
@@ -83,7 +86,7 @@
     "review:golden": "Serve the review sheet on loopback. Use --bundle for a self-contained offline HTML file.",
     "setup:formal": "Install the pinned TLC and Lean prerequisites",
     "setup:sum": "Export a pinned SUM checkpoint and verify numerical parity",
-    "corpus:build": "Build a review corpus from consecutive report frames and quarantine low-quality samples. The manifest report field points to a current single-report or bundle JSON file. Bundle requests require device: desktop or mobile; single-report requests may omit device, and any selector must match a known capture device. Failed device selections are rejected.",
+    "corpus:build": "Build a review corpus from consecutive report frames and quarantine low-quality samples. The manifest report field points to a current pivoi-report/2 JSON file; every request requires device: desktop or mobile. Missing or failed device selections are rejected.",
     "review:synthesize": "Validate painted JSONL and produce geometry/DOM associations without changing human annotations.",
     "clean:artifacts": "Prune stale files under artifacts/ while preserving active .verifying locks, the latest N verify/eval runs (--keep), and recorded cassettes unless --include-cassettes or --all is passed."
   },
@@ -168,5 +171,11 @@
       "hijackFalsePositiveRate"
     ],
     "continuity": "Local prior saliency estimate; unchanged selected semantic unit suppresses diversion, preserving raw provider choice"
+  },
+  "reportFormat": {
+    "schemaVersion": "pivoi-report/2",
+    "payload": "Single #data JSON script contains the complete devices and summary object, including screenshots, DOM evidence, and capture errors. JSON and HTML round-trip identically.",
+    "deviceReport": "Internal per-device evidence has required device, observation, staticReferenceFrame, dom, and qualityFlags.",
+    "traces": "data/desktop-statechart.mmd, data/desktop-state-trace.jsonl and corresponding mobile files."
   }
 }

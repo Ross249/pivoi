@@ -1,5 +1,5 @@
 import type { OverlayOptions } from "sharp";
-import { pixelCoord, type AuditReport, type Point } from "@pivoi/contracts";
+import { pixelCoord, type DeviceReport, type Point } from "@pivoi/contracts";
 import { buildFilmstripMark } from "./gaze-sketch.ts";
 import { heatPixels } from "./heat.ts";
 import { escapeHtml } from "./escape.ts";
@@ -30,7 +30,7 @@ function fitLabel(label: string, maxCols: number): string {
   return truncated ? out.trimEnd() + "…" : out;
 }
 
-async function renderSingleFilmstrip(report: AuditReport): Promise<Buffer> {
+async function renderSingleFilmstrip(report: DeviceReport): Promise<Buffer> {
   const { default: sharp } = await import("sharp");
   const tileWidth = 260;
   const tileHeight = Math.round(Math.min(224, tileWidth * report.viewport.height / report.viewport.width));
@@ -118,14 +118,14 @@ async function renderSingleFilmstrip(report: AuditReport): Promise<Buffer> {
   return sharp({ create: { width, height, channels: 3, background: "#14272e" } }).composite(tiles).png({ compressionLevel: 4 }).toBuffer();
 }
 
-function sectionBanner(report: AuditReport, fallbackDevice: "desktop" | "mobile"): string {
-  const device = (report.device ?? fallbackDevice).toUpperCase();
+function sectionBanner(report: DeviceReport): string {
+  const device = report.device.toUpperCase();
   const ttfa = report.metrics.TTFA === null ? "unobserved" : `${Math.round(report.metrics.TTFA)} ms`;
   return `${device} · ${report.viewport.width}×${report.viewport.height} · TTFA ${ttfa} · pCLS ${report.metrics.pCLS.toFixed(3)} · ${report.metrics.hijackCount} hijacks`;
 }
 
 /** Render a scanpath filmstrip PNG, stacking desktop and mobile vertically when both are provided. */
-export async function renderFilmstrip(report: AuditReport, secondary?: AuditReport): Promise<Buffer> {
+export async function renderFilmstrip(report: DeviceReport, secondary?: DeviceReport): Promise<Buffer> {
   if (!secondary) return renderSingleFilmstrip(report);
   const { default: sharp } = await import("sharp");
   const [first, second] = await Promise.all([renderSingleFilmstrip(report), renderSingleFilmstrip(secondary)]);
@@ -142,10 +142,10 @@ export async function renderFilmstrip(report: AuditReport, secondary?: AuditRepo
     `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" font-family="sans-serif">` +
       `<rect x="0" y="0" width="${width}" height="${headerHeight}" fill="#0e1d23"/>` +
       `<line x1="0" y1="${headerHeight - 0.5}" x2="${width}" y2="${headerHeight - 0.5}" stroke="#264550" stroke-width="1"/>` +
-      `<text x="12" y="22" fill="#d8ebe8" font-size="13" font-weight="bold">${escapeHtml(sectionBanner(report, "desktop"))}</text>` +
+      `<text x="12" y="22" fill="#d8ebe8" font-size="13" font-weight="bold">${escapeHtml(sectionBanner(report))}</text>` +
       `<rect x="0" y="${secondHeaderTop}" width="${width}" height="${headerHeight}" fill="#0e1d23"/>` +
       `<line x1="0" y1="${secondHeaderTop + headerHeight - 0.5}" x2="${width}" y2="${secondHeaderTop + headerHeight - 0.5}" stroke="#264550" stroke-width="1"/>` +
-      `<text x="12" y="${secondHeaderTop + 22}" fill="#d8ebe8" font-size="13" font-weight="bold">${escapeHtml(sectionBanner(secondary, "mobile"))}</text>` +
+      `<text x="12" y="${secondHeaderTop + 22}" fill="#d8ebe8" font-size="13" font-weight="bold">${escapeHtml(sectionBanner(secondary))}</text>` +
       `</svg>`,
   );
   return sharp({ create: { width, height, channels: 3, background: "#14272e" } })

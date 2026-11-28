@@ -19,8 +19,7 @@ import {
 } from "./primitives.ts";
 import { nodeRoleSchema } from "./capture.ts";
 
-export const schemaVersion = "pivoi-report/1";
-export const bundleSchemaVersion = "pivoi-report-bundle/1";
+export const schemaVersion = "pivoi-report/2";
 export const arbiterSchemaVersion = "pivoi-jev/5";
 export const visualChangeSchema = z.strictObject({
   mean: normalizedRatioSchema,
@@ -178,21 +177,20 @@ export const reportFrameSchema = z.strictObject({
   pixelChange: normalizedRatioSchema,
   motionPeak: normalizedRatioSchema,
   staticPeak: normalizedRatioSchema,
-  observation: observationSchema.optional(),
-  staticReferenceFrame: frameIdSchema.nullable().optional(),
+  observation: observationSchema,
+  staticReferenceFrame: frameIdSchema.nullable(),
   entropy: scoreSchema,
   staleDom: z.boolean(),
   domSkewMs: timestampMsSchema.optional(),
-  dom: domSnapshotSchema.nullable().optional(),
-  qualityFlags: z.array(z.enum(["bot-challenge", "single-candidate-fallback"])).optional(),
+  dom: domSnapshotSchema.nullable(),
+  qualityFlags: z.array(z.enum(["bot-challenge", "single-candidate-fallback"])),
 });
-export const auditReportSchema = z
+export const deviceReportSchema = z
   .strictObject({
-    schemaVersion: z.literal(schemaVersion),
     url: urlSchema,
     favicon: faviconSchema.optional(),
     viewport: viewportSchema,
-    device: deviceSchema.optional(),
+    device: deviceSchema,
     durationMs: timestampMsSchema,
     ttiMs: timestampMsSchema,
     captureEnd: captureEndSchema,
@@ -236,7 +234,7 @@ export type FocusFrame = z.infer<typeof focusFrameSchema>;
 export type Hijack = z.infer<typeof hijackSchema>;
 export type ShiftAttribution = z.infer<typeof shiftAttributionSchema>;
 export type TimeSeriesMetrics = z.infer<typeof metricsSchema>;
-export type AuditReport = z.infer<typeof auditReportSchema>;
+export type DeviceReport = z.infer<typeof deviceReportSchema>;
 
 const deviceSummaryMetricsSchema = metricsSchema.omit({ entropy: true });
 export const deviceSummarySchema = z.discriminatedUnion("status", [
@@ -257,73 +255,64 @@ export const deviceSummarySchema = z.discriminatedUnion("status", [
 export const deviceReportEntrySchema = z.discriminatedUnion("status", [
   z.strictObject({
     status: z.literal("ok"),
-    report: auditReportSchema,
+    report: deviceReportSchema,
   }),
   z.strictObject({
     status: z.literal("error"),
     error: auditErrorSchema,
   }),
 ]);
-export const auditReportBundleSchema = z
+export const auditReportSchema = z
   .strictObject({
-    schemaVersion: z.literal(bundleSchemaVersion),
-    url: urlSchema,
-    mode: arbiterModeSchema,
-    saliencyModel: z.enum(["sum", "heuristic"]),
+    schemaVersion: z.literal(schemaVersion),
     summary: z.strictObject({
-      desktop: deviceSummarySchema,
-      mobile: deviceSummarySchema,
+      desktop: deviceSummarySchema.optional(),
+      mobile: deviceSummarySchema.optional(),
     }),
     devices: z.strictObject({
-      desktop: deviceReportEntrySchema,
-      mobile: deviceReportEntrySchema,
+      desktop: deviceReportEntrySchema.optional(),
+      mobile: deviceReportEntrySchema.optional(),
     }),
   })
   .refine(
-    (bundle) => {
-      const pairs = [
-        [bundle.summary.desktop, bundle.devices.desktop],
-        [bundle.summary.mobile, bundle.devices.mobile],
-      ] as const;
-      return (
-        pairs.some(([, entry]) => entry.status === "ok") &&
-        pairs.every(([summary, entry]) => {
-          if (summary.status !== entry.status) return false;
-          if (summary.status === "error" && entry.status === "error") {
-            return summary.error.code === entry.error.code && summary.error.message === entry.error.message;
-          }
-          if (summary.status === "ok" && entry.status === "ok") {
-            const { report } = entry;
-            return (
-              summary.url === report.url &&
-              summary.viewport.width === report.viewport.width &&
-              summary.viewport.height === report.viewport.height &&
-              summary.durationMs === report.durationMs &&
-              summary.ttiMs === report.ttiMs &&
-              summary.captureEnd === report.captureEnd &&
-              summary.metrics.pCLS === report.metrics.pCLS &&
-              summary.metrics.rawCLS === report.metrics.rawCLS &&
-              summary.metrics.TTFA === report.metrics.TTFA &&
-              summary.metrics.AHI === report.metrics.AHI &&
-              summary.metrics.churn === report.metrics.churn &&
-              summary.metrics.closedLoopDistance === report.metrics.closedLoopDistance &&
-              summary.metrics.hijackCount === report.metrics.hijackCount &&
-              summary.metrics.focalDeadGazeMs === report.metrics.focalDeadGazeMs &&
-              summary.metrics.focalDeadGazeSelector === report.metrics.focalDeadGazeSelector
-            );
-          }
-          return false;
-        })
-      );
+    (audit) => {
+      if (!audit.devices.desktop && !audit.devices.mobile) return false;
+      return (["desktop", "mobile"] as const).every(device => {
+        const summary = audit.summary[device], entry = audit.devices[device];
+        if (!summary || !entry) return summary === undefined && entry === undefined;
+        if (summary.status === "error" && entry.status === "error") {
+          return JSON.stringify(summary.error) === JSON.stringify(entry.error);
+        }
+        if (summary.status !== "ok" || entry.status !== "ok") return false;
+        const { report } = entry;
+        const { entropy: _entropy, ...metrics } = report.metrics;
+        return report.device === device && summary.url === report.url &&
+          summary.viewport.width === report.viewport.width && summary.viewport.height === report.viewport.height &&
+          summary.durationMs === report.durationMs && summary.ttiMs === report.ttiMs &&
+          summary.captureEnd === report.captureEnd && JSON.stringify(summary.metrics) === JSON.stringify(metrics);
+      });
     },
-    "Bundle summary must agree with device reports and include at least one successful audit",
+    "Audit summary must agree with its nonempty device entries",
   );
-export const auditReportFileSchema = z.union([auditReportSchema, auditReportBundleSchema]);
 
 export type DeviceSummary = z.infer<typeof deviceSummarySchema>;
 export type DeviceReportEntry = z.infer<typeof deviceReportEntrySchema>;
-export type AuditReportBundle = z.infer<typeof auditReportBundleSchema>;
-export type AuditReportFile = z.infer<typeof auditReportFileSchema>;
+export type AuditReport = z.infer<typeof auditReportSchema>;
+
+export function createAuditReport(devices: AuditReport["devices"]): AuditReport {
+  const summary: AuditReport["summary"] = {};
+  for (const device of ["desktop", "mobile"] as const) {
+    const entry = devices[device];
+    if (!entry) continue;
+    if (entry.status === "error") summary[device] = entry;
+    else {
+      const { url, viewport, durationMs, ttiMs, captureEnd } = entry.report;
+      const { entropy: _entropy, ...metrics } = entry.report.metrics;
+      summary[device] = { status: "ok", url, viewport, durationMs, ttiMs, captureEnd, metrics };
+    }
+  }
+  return auditReportSchema.parse({ schemaVersion, devices, summary });
+}
 
 export const cassetteSchema = z.strictObject({
   schemaVersion: z.literal(arbiterSchemaVersion),

@@ -1,4 +1,4 @@
-import type { AuditReport, FrameId, Point } from "@pivoi/contracts";
+import type { DeviceReport, FrameId, Point } from "@pivoi/contracts";
 
 interface GazeSketchElement {
   readonly tag: "path" | "circle";
@@ -36,7 +36,7 @@ interface FilmstripMarkPaths {
 }
 
 /** Self-contained deterministic hand-drawn gaze scanpath generator, also embedded in the offline HTML player. */
-export function buildGazeSketch(report: AuditReport, frameId: FrameId): GazeSketchScene {
+export function buildGazeSketch(report: DeviceReport, frameId: FrameId): GazeSketchScene {
   const { frames, viewport } = report;
   const frameIndex = frames.findIndex(entry => entry.frameId === frameId);
   if (frameIndex < 0) return { paths: [], nodes: [] };

@@ -1,14 +1,14 @@
 import assert from "node:assert/strict";
 import type { Page } from "playwright-core";
-import { auditReportSchema, type AuditReport } from "@pivoi/contracts";
+import { createAuditReport, deviceReportSchema, type DeviceReport } from "@pivoi/contracts";
 import { renderHtml } from "../../packages/06-reporter/src/html.ts";
 
-export async function verifyReportTooltips(page: Page, report: AuditReport): Promise<void> {
+export async function verifyReportTooltips(page: Page, report: DeviceReport): Promise<void> {
   const selector = "main > section:nth-of-type(3) > ." + "longComponentName".repeat(16) + "action";
   const baseFrame = report.frames[0];
   assert.ok(baseFrame, "Expected at least one frame in report");
 
-  const desktop = auditReportSchema.parse({
+  const desktop = deviceReportSchema.parse({
     ...report,
     device: "desktop",
     durationMs: 5142,
@@ -31,13 +31,13 @@ export async function verifyReportTooltips(page: Page, report: AuditReport): Pro
     },
   });
 
-  const mobile = auditReportSchema.parse({
+  const mobile = deviceReportSchema.parse({
     ...desktop,
     device: "mobile",
     viewport: { width: 412, height: 839 },
   });
 
-  await page.setContent(renderHtml(desktop, mobile));
+  await page.setContent(renderHtml(createAuditReport({ desktop: { status: "ok", report: desktop }, mobile: { status: "ok", report: mobile } })));
   await page.emulateMedia({ reducedMotion: "reduce" });
 
   for (const width of [1440, 375]) {

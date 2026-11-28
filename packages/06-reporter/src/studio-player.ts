@@ -1,4 +1,4 @@
-import type { AuditReport, Point } from "@pivoi/contracts";
+import type { DeviceReport, Point } from "@pivoi/contracts";
 import type { buildGazeSketch } from "./gaze-sketch.ts";
 import type { heatPixels } from "./heat.ts";
 
@@ -6,7 +6,7 @@ type UpdateFrame = (frameIndex: number) => void;
 
 /** Mount the offline capture player and release its timers and listeners when the report changes. */
 export function mountPlayer(
-  report: AuditReport,
+  report: DeviceReport,
   onFrame: UpdateFrame,
   colorHeat: typeof heatPixels,
   sketchGaze: typeof buildGazeSketch,
@@ -259,7 +259,7 @@ export function mountPlayer(
   }
 
   stage.style.setProperty("--screen-ratio", String(viewport.width / viewport.height));
-  stage.dataset.device = report.device ?? "desktop";
+  stage.dataset.device = report.device;
   preview.classList.toggle("is-portrait", viewport.height > viewport.width);
   preview.style.setProperty("--screen-ratio", String(viewport.width / viewport.height));
   overlay.setAttribute("viewBox", "0 0 " + viewport.width + " " + viewport.height);
