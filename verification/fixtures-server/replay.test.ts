@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, mock, spyOn, test } from "bun:test";
 import { candidateFocusSchema, viewportSchema, type ArbiterInput } from "@pivoi/contracts";
-import { createArbiter, defaultArbiterTemperature, jevModel } from "@pivoi/arbiter-jev";
+import { createArbiter, createLocalArbiter, defaultArbiterTemperature, jevModel } from "@pivoi/arbiter-jev";
 import { runCli } from "./verify.ts";
 
 afterEach(() => {
@@ -89,3 +89,27 @@ test("F11 --jev-mode replay --recapture fetches live capture while keeping stric
     await rm(directory, { recursive: true, force: true });
   }
 }, 25_000);
+
+
+test("F11 unavailable remote arbitration uses the calibrated local engine for every candidate state", async () => {
+  const signal = new AbortController().signal;
+  const local = createLocalArbiter();
+  const unavailable = createArbiter({ directory: "unused-no-recording", temperature: 0.65 });
+  const candidate = candidateFocusSchema.parse({
+    frameId: 1, selector: "#hero", label: "Primary image", role: "image",
+    rect: { x: 0, y: 0, width: 300, height: 200 }, point: { x: 150, y: 100 },
+    saliency: 0.9, motion: 0, interactive: false, pendingHydration: false,
+  });
+  for (const candidates of [[candidate], []]) {
+    const input: ArbiterInput = {
+      mode: "on", transition: "initial", viewport: viewportSchema.parse({ width: 412, height: 839 }), candidates,
+    };
+    const expected = await local.choose(input, signal);
+    const actual = await unavailable.choose(input, signal);
+    assert.ok(expected.ok && actual.ok);
+    assert.equal(actual.value.source, "local");
+    assert.deepEqual(actual.value.choice, expected.value.choice);
+    assert.deepEqual(actual.value.degradations.map(error => error.code),
+      candidates.length ? ["JEV_UNAVAILABLE_LOCAL_FALLBACK"] : []);
+  }
+});

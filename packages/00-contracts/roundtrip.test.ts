@@ -107,7 +107,7 @@ const focus = {
   focus: candidate,
   candidates: [candidate],
   confidence: 0.85,
-  source: "rule",
+  source: "local",
   attribution: "NORMAL",
 };
 const map = { columns: 2, rows: 1, values: [0.1, 0.9] };
@@ -264,8 +264,6 @@ const samples = [
           weight: "strong",
           motion: false,
           interactive: false,
-          box: [0.1, 0.1, 0.4, 0.2],
-          saliency: 0.85,
           visualChange: { mean: 0.5, peak: 1, share: 0.75, changedArea: 0.5 },
           displacement: 0.5,
           overlay: false,

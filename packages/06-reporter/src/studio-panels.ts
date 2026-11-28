@@ -13,7 +13,6 @@ const symbols = {
   cpu: '<rect x="6.5" y="6.5" width="11" height="11" rx="2" fill="currentColor" fill-opacity="0.11"/><rect x="10" y="10" width="4" height="4" rx="0.5"/><path d="M9.5 2.5V6.5M14.5 2.5V6.5M9.5 17.5V21.5M14.5 17.5V21.5M2.5 9.5H6.5M2.5 14.5H6.5M17.5 9.5H21.5M17.5 14.5H21.5"/>',
   liveWave: '<circle cx="12" cy="12" r="2.2" fill="currentColor" fill-opacity="0.25"/><path d="M7.8 7.8A6 6 0 0 0 7.8 16.2M16.2 7.8A6 6 0 0 1 16.2 16.2M4.8 4.8A10.2 10.2 0 0 0 4.8 19.2M19.2 4.8A10.2 10.2 0 0 1 19.2 19.2"/>',
   replay: '<path d="M4.5 12A7.5 7.5 0 1 1 7.2 17.8M4.5 6.5V12H10"/>',
-  rule: '<path d="M5 4V20M5 8H19M15 5L19 8L15 11M5 16H16"/>',
   shieldCheck: '<path d="M12 2.5L20 5.8V11.8C20 16.8 16.5 20.1 12 21.5C7.5 20.1 4 16.8 4 11.8V5.8L12 2.5Z" fill="currentColor" fill-opacity="0.11"/><path d="M8.8 12.2L11.1 14.5L15.6 9.6"/>',
   alert: '<path d="M12 3L21.2 19.5H2.8L12 3Z" fill="currentColor" fill-opacity="0.12"/><path d="M12 9.5V13.8M12 16.8H12.01"/>',
   hourglass: '<path d="M7.5 17.5C7.5 15.6 10.2 14 12 13.2C13.8 14 16.5 15.6 16.5 17.5V21H7.5V17.5Z" fill="currentColor" fill-opacity="0.16" stroke="none"/><path d="M5.5 2.5H18.5M5.5 21.5H18.5M7 2.5V6.5C7 9.2 10.5 11.2 12 12C13.5 11.2 17 9.2 17 6.5V2.5M7 21.5V17.5C7 14.8 10.5 12.8 12 12C13.5 12.8 17 14.8 17 17.5V21.5"/>',
@@ -294,7 +293,6 @@ export function mountPanels(report: AuditReport): FrameChange {
   drawer.ontoggle = renderCandidates;
   const sources: Record<AuditReport["frames"][number]["source"], [Icon, string, string]> = {
     local: ["cpu", "Local arbitration", "The local arbiter estimated focus from saliency and changes between frames."],
-    rule: ["rule", "Rule-based arbitration", "The engine used deterministic rules to select the estimated focus."],
     live: ["liveWave", "Live Jev arbitration", "The Jev service evaluated the candidates during this capture."],
     replay: ["replay", "Recorded Jev arbitration", "The arbiter reused a Jev response recorded for these candidates."],
   };

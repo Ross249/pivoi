@@ -74,7 +74,7 @@ const checks: Record<string, (report: AuditReport, directory: string) => void | 
     assert.ok(report.frames.every((frame, index) => !index || frame.timestampMs > (report.frames[index - 1]?.timestampMs ?? 0)));
   },
   "08-chaos-resilience"(report) {
-    assert.ok(report.degradations.some(error => error.code === "JEV_UNAVAILABLE_RULE_FALLBACK"));
+    assert.ok(report.degradations.some(error => error.code === "JEV_UNAVAILABLE_LOCAL_FALLBACK"));
     assert.ok(report.degradations.some(error => error.code === "CAPTURE_RESOURCE_ERROR"));
   },
   "10-section-discontinuity"(report) {

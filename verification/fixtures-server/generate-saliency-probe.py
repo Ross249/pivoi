@@ -22,7 +22,7 @@ save_probe("saliency-probe.onnx", """
     }
 """)
 
-save_probe("saliency-image-probe.onnx", """
+save_probe("saliency-invalid-image-only.onnx", """
     image_probe (float[1,3,24,36] screenshot) => (float[1,1,24,36] heatmap)
     <float[1,3,1,1] rgb = {1,2,3}, float[1] bias = {12}>
     {

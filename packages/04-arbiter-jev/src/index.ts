@@ -7,10 +7,10 @@ import {
   timestampMs,
   type ArbiterChoice,
   type ArbiterPort,
-  type ArbiterState,
   type AuditError,
   type TimestampMs,
 } from "@pivoi/contracts";
+import { localChoice } from "./local.ts";
 import { cassetteKey, readCassette, writeCassette } from "./cassette.ts";
 import { jevModel, officialEndpoint, requestChoice } from "./remote.ts";
 import { constrainAttribution, stateFor } from "./state.ts";
@@ -30,35 +30,6 @@ export {
 
 /** Default temperature from the leave-one-site-out calibration. */
 export const defaultArbiterTemperature = normalizedRatio(0.65);
-
-export function ruleChoice(state: ArbiterState): ArbiterChoice {
-  const { candidates, transition } = state;
-  const banner =
-    transition === "layout" ? candidates.findIndex((candidate) => candidate.role === "banner") : -1;
-  const motion =
-    transition === "motion"
-      ? candidates.findIndex((candidate) => candidate.motion && candidate.position === "edge")
-      : -1;
-  const index = banner >= 0 ? banner : motion >= 0 ? motion : candidates.length ? 0 : null;
-  const attribution =
-    banner >= 0
-      ? "CLS_HIJACK"
-      : motion >= 0
-        ? "PERIPHERAL_MOTION_DISTRACTION"
-        : transition === "skeleton"
-          ? "SKELETON_TOPOLOGY_MISMATCH"
-          : "NORMAL";
-  const confidence = normalizedRatio(index === null ? 1 : 0.82);
-  return {
-    index,
-    confidence,
-    attribution,
-    tokens: null,
-    probabilities: [...candidates, null].map((_, i) =>
-      normalizedRatio(i === (index ?? candidates.length) ? confidence : (1 - confidence) / candidates.length),
-    ),
-  };
-}
 
 function calibrate(choice: ArbiterChoice, temperature: number): ArbiterChoice {
   if (temperature === 1) return choice;
@@ -98,7 +69,7 @@ export function createArbiter(options: Options): ArbiterPort {
       const state = stateFor(input);
       if (signal.aborted) return failure("AUDIT_DEADLINE", "Jev arbitration was cancelled.");
       if (input.mode === "off" || !state.candidates.length) {
-        return success({ choice: constrainAttribution(state, ruleChoice(state)), source: "rule", degradations: [] });
+        return success({ choice: constrainAttribution(state, localChoice(state)), source: "local", degradations: [] });
       }
       if (input.mode === "replay") {
         const replay = await readCassette(options.directory, state, modelId);
@@ -149,14 +120,14 @@ export function createArbiter(options: Options): ArbiterPort {
           if (error instanceof Error && error.name === "TimeoutError") {
             degradations.push({
               code: "JEV_TIMEOUT_FALLBACK_USED",
-              message: "The Jev deadline elapsed and rule arbitration completed the frame.",
+              message: "The Jev deadline elapsed and local arbitration completed the frame.",
             });
           }
           degradations.push({
-            code: "JEV_UNAVAILABLE_RULE_FALLBACK",
+            code: "JEV_UNAVAILABLE_LOCAL_FALLBACK",
             message: errorMessage(error).slice(0, 230),
           });
-          return success({ choice: constrainAttribution(state, ruleChoice(state)), source: "rule", degradations });
+          return success({ choice: constrainAttribution(state, localChoice(state)), source: "local", degradations });
         }
       })();
       inflight.set(key, run);

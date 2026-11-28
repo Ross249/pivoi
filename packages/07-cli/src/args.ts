@@ -254,14 +254,13 @@ export function parseArguments(argv: readonly string[]): Command {
   if (
     explicitSaliency !== undefined &&
     explicitSaliency !== "sum" &&
-    explicitSaliency !== "umsi" &&
     explicitSaliency !== "heuristic"
   ) {
-    throw new Error("Choose sum, umsi, or heuristic saliency.");
+    throw new Error("Choose sum or heuristic saliency.");
   }
   const saliency: RequestedSaliency = explicitSaliency ?? (flags.has("model") ? "sum" : "auto");
   if (saliency === "heuristic" && flags.has("model")) {
-    throw new Error("--model requires SUM or UMSI++ saliency.");
+    throw new Error("--model requires SUM saliency.");
   }
   const maxHijacks = number(flags.get("max-hijacks"));
   if (maxHijacks !== undefined && !Number.isSafeInteger(maxHijacks)) {

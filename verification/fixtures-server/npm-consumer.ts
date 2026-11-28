@@ -53,12 +53,10 @@ const noJevEnv: NodeJS.ProcessEnv = {
   JEV_API_KEY: "",
   PIVOI_JEV_MOCK_ENDPOINT: "",
   PIVOI_SUM_ONNX: "",
-  PIVOI_UMSI_ONNX: "",
 };
 const jevEnv: NodeJS.ProcessEnv = {
   ...process.env,
   PIVOI_SUM_ONNX: "",
-  PIVOI_UMSI_ONNX: "",
 };
 const cli = (args: string[], env: NodeJS.ProcessEnv = noJevEnv) =>
   exec(nodeBin, [bin, ...args], { env, cwd: consumerDir, timeout: 60_000 });
@@ -240,7 +238,6 @@ try {
   }[] = [
     { name: "no-jev-heuristic", jevMode: "OFF", mode: "off", saliency: "heuristic", env: noJevEnv, verifyHtml: true },
     { name: "no-jev-sum-onnx", jevMode: "OFF", mode: "off", saliency: "sum", file: "saliency-probe.onnx", env: noJevEnv, verifyHtml: false },
-    { name: "no-jev-umsi-onnx", jevMode: "OFF", mode: "off", saliency: "umsi", file: "saliency-image-probe.onnx", env: noJevEnv, verifyHtml: false },
     { name: "live-jev-heuristic", jevMode: "ON", mode: "on", saliency: "heuristic", env: jevEnv, verifyHtml: true },
   ];
   for (const spec of runs) {
