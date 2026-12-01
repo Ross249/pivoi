@@ -1,9 +1,10 @@
 import type { CDPSession } from "playwright-core";
 
 type Snapshot = Extract<Awaited<ReturnType<CDPSession["send"]>>, { documents: unknown[]; strings: string[] }>;
-import { cssSelector, pageScale, pixelCoord, pixelSize, type DomNode, type PageScale, type Rect, type Viewport } from "@pivoi/contracts";
+import { cssSelector, domTagSchema, pageScale, pixelCoord, pixelSize, type DomNode, type PageScale, type Rect, type Viewport } from "@pivoi/contracts";
 
-export const computedStyles = ["display", "visibility", "opacity", "font-size", "color", "background-color"];
+export const computedStyles = ["display", "visibility", "opacity", "font-size", "color", "background-color", "aspect-ratio", "position"];
+export type MediaSizes = Map<string, { src: string; size: NonNullable<DomNode["intrinsicSize"]> }>;
 const visualMedia = new Set(["canvas", "svg", "video", "img"]);
 const Exclusion = { Visible: 0, AriaHidden: 1, NotRendered: 2 } as const;
 
@@ -33,7 +34,7 @@ function classify(tag: string, attributes: Map<string, string>): DomNode["role"]
   return "other";
 }
 
-export function decodeDom(snapshot: Snapshot, frame: string, viewport: Viewport, scale: PageScale = pageScale(1)): DomNode[] {
+export function decodeDom(snapshot: Snapshot, frame: string, viewport: Viewport, scale: PageScale = pageScale(1), mediaSizes?: MediaSizes): DomNode[] {
   const { strings } = snapshot;
   const text = (index: number | undefined): string => (index === undefined ? "" : strings[index] ?? "");
   const document = snapshot.documents.find((item) => text(item.frameId) === frame) ?? snapshot.documents[0];
@@ -151,6 +152,7 @@ export function decodeDom(snapshot: Snapshot, frame: string, viewport: Viewport,
   const visible: DomNode[] = [];
   const pageUrl = text(document.documentURL);
   const baseUrl = text(document.baseURL) || pageUrl;
+  const imageSources = new Map(nodes.currentSourceURL?.index.map((index, i) => [index, text(nodes.currentSourceURL?.value[i])]));
   const contentDoc = nodes.contentDocumentIndex;
   const childDocuments = new Map(
     contentDoc
@@ -269,7 +271,16 @@ export function decodeDom(snapshot: Snapshot, frame: string, viewport: Viewport,
       height: pixelSize(height),
     };
     const interactive = role === "button" || role === "link" || attr.has("contenteditable");
+    const media = ["img", "video", "iframe", "svg"].includes(tag);
+    const size = media && mediaSizes?.get(selector);
+    const source = size && (imageSources.get(index) || (src && URL.canParse(src, baseUrl) ? new URL(src, baseUrl).href : ""));
+    const ratio = text(style[6]);
+    const sizedAttribute = (name: string) => /^\s*\d+(?:\.\d+)?\s*$/u.test(attr.get(name) ?? "") && Number(attr.get(name)) > 0;
     visible.push({
+      ...(domTagSchema.safeParse(tag).success ? { tag } : {}),
+      ...(["absolute", "fixed"].includes(text(style[7])) ? { outOfFlow: true as const } : {}),
+      ...(media ? { hasExplicitAspectRatio: (sizedAttribute("width") && sizedAttribute("height")) || Boolean(ratio && ratio !== "auto") } : {}),
+      ...(media && size && source === size.src ? { intrinsicSize: size.size } : {}),
       selector: cssSelector(selector),
       label,
       role,

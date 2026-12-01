@@ -54,7 +54,7 @@ type RuleVisitor = Record<string, (node: AstNode) => void>;
 const configResults = new Map<string, boolean>();
 const timerNames = new Set(["setTimeout", "setInterval", "waitForTimeout"]);
 const retiredContractLabels = new Set([
-  "pivoi-report/1", "pivoi-report-bundle/1", "pivoi-capture/1", "pivoi-review/4", "pivoi-ground-truth/2",
+  "pivoi-report/1", "pivoi-report/2", "pivoi-report-bundle/1", "pivoi-capture/1", "pivoi-review/4", "pivoi-ground-truth/2",
   "--offline-jev", "offline-jev", "--max-wait-for-load", "max-wait-for-load", "PIVOI_UMSI_ONNX", "umsi",
 ]);
 const retiredContractNames = new Set([

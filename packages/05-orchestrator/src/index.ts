@@ -235,6 +235,7 @@ export async function runAudit(
       hijacks: measured.hijacks,
       anomalies: measured.anomalies,
       metrics: measured.metrics,
+      findings: measured.findings,
       degradations: [...new Map(allErrors.map((error) => [error.code, error])).values()].sort((a, b) =>
         a.code.localeCompare(b.code),
       ),

@@ -81,6 +81,7 @@ async function sampleReport(): Promise<DeviceReport> {
         distance: 120,
       },
     ],
+    findings: [],
     anomalies: [
       {
         code: "PERIPHERAL_MOTION_DISTRACTION",
@@ -358,6 +359,7 @@ test("REP-4 renderFilmstrip blends dense 15-frame saliency heatmaps without SVG 
     })),
     hijacks: [],
     anomalies: [],
+    findings: [],
     metrics: {
       pCLS: 0, rawCLS: 0, TTFA: null, AHI: 0, churn: 1, closedLoopDistance: 0,
       hijackCount: 0, focalDeadGazeMs: 0, focalDeadGazeSelector: null,
@@ -454,6 +456,7 @@ test("REP-5 renderFilmstrip clips and width-truncates long CJK captions so text 
     frames: [frame0, frame1],
     hijacks: [],
     anomalies: [],
+    findings: [],
     metrics: {
       ...base.metrics,
       hijackCount: 0,
@@ -489,6 +492,7 @@ test("REP-8 gaze overlay does not draw an active focus beacon on a frame with no
     frames: [frame0, frame1],
     hijacks: [],
     anomalies: [],
+    findings: [],
     metrics: {
       ...base.metrics,
       hijackCount: 0,
@@ -578,6 +582,7 @@ test("REP-9 hand-drawn gaze sketch separates active, historical, and hijack shap
       { timestampMs: 300, frameId: 2, selector: "#n-2", category: "CLS_HIJACK", distance: 900 },
     ],
     anomalies: [],
+    findings: [],
     metrics: {
       pCLS: 0.1, rawCLS: 0.1, TTFA: 100, AHI: 0.2, churn: 1.8, closedLoopDistance: 0,
       hijackCount: 1, focalDeadGazeMs: 0, focalDeadGazeSelector: null,

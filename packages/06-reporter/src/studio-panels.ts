@@ -101,6 +101,24 @@ function eventsCard(report: DeviceReport): string {
     <div class="events-list">${rows.join("") || '<div class="ev-item" style="cursor:default"><span class="rail-icon"></span><span class="ev-target">No attention events</span></div>'}</div></section>`;
 }
 
+function diagnosticsCard(report: DeviceReport): string {
+  if (!report.findings.length) return "";
+  const selectorRow = (label: string, value: string | null) => value === null ? "" : `
+    <div class="finding-selector"><span class="finding-key">${label}</span><div class="selector-pill">
+      <code class="selector-text">${escapeHtml(value)}</code>
+      <button type="button" class="copy-btn" aria-label="Copy ${label.toLowerCase()} selector" data-hover-tip="Copy selector">${icon("copy", "ic--sm")}</button>
+      <span class="sr-only" role="status"></span></div></div>`;
+  const cards = report.findings.map(finding => `<article class="finding">
+    <div class="finding-meta"><span class="finding-severity" data-severity="${finding.severity}">${finding.severity}</span>
+    <button type="button" class="finding-time" data-frame="${finding.frameId}" aria-label="Show evidence at ${ms(finding.timestampMs)}">${ms(finding.timestampMs)}</button></div>
+    <h3>${escapeHtml(finding.title)}</h3><p>${escapeHtml(finding.explanation)}</p>
+    ${selectorRow("Culprit", finding.culpritSelector)}${selectorRow("Victim", finding.victimSelector)}
+    <p class="finding-fix"><strong>Fix</strong> ${escapeHtml(finding.remediation)}</p></article>`);
+  return `<section class="insp-card" aria-label="Diagnostics">
+    <div class="card-top"><h2 class="card-heading"><span class="rail-icon">${icon("layout")}</span>Diagnostics</h2><span class="count-pill">${cards.length}</span></div>
+    ${cards.join("")}</section>`;
+}
+
 function captureCard(report: DeviceReport): string {
   const { degradations, metrics } = report;
   const endDescriptions = {
@@ -148,7 +166,7 @@ export function studioPanels(report: DeviceReport): { kpis: string; inspector: s
     <div class="meta-pills" id="observation"></div>
     <details class="drawer" id="candidate-drawer"><summary><span class="drawer-title"><span class="rail-icon">${icon("layers")}</span>Candidates <span id="candidate-count" class="drawer-count">0</span></span>${icon("chevron", "ic--sm drawer-chevron")}</summary>
     <div class="drawer-clip"><div id="candidate-list" class="cand-list"></div></div></details></section>`;
-  return { kpis: metricStrip(report), inspector: `<aside id="studio-inspector" class="inspector-col" aria-label="Frame inspector and diagnostics">${focus}${eventsCard(report)}${captureCard(report)}</aside>` };
+  return { kpis: metricStrip(report), inspector: `<aside id="studio-inspector" class="inspector-col" aria-label="Frame inspector and diagnostics">${focus}${eventsCard(report)}${diagnosticsCard(report)}${captureCard(report)}</aside>` };
 }
 
 export function mountPanels(report: DeviceReport): FrameChange {
@@ -208,54 +226,61 @@ export function mountPanels(report: DeviceReport): FrameChange {
   }
 
   let index = -1;
-  let copyAttempt = 0;
-  let copyReset: number | undefined;
-  function resetCopyFeedback() {
-    window.clearTimeout(copyReset);
-    copy.replaceChildren(glyph("copy", "ic--sm"));
-    copy.dataset.hoverTip = "Copy selector";
-    copy.setAttribute("aria-label", "Copy CSS selector");
-    status.textContent = "";
-  }
-  function manualCopy(text: string) {
-    const selection = window.getSelection();
-    if (!selection || selector.textContent !== text) return false;
-    const range = document.createRange();
-    range.selectNodeContents(selector);
-    selection.removeAllRanges();
-    selection.addRange(range);
-    return typeof document.execCommand === "function" && document.execCommand("copy");
-  }
-  const copySelector = async () => {
-    const value = report.frames[index]?.focus?.selector;
-    if (!value) return;
-    const attempt = ++copyAttempt;
-    let copied = false;
-    try {
-      if (navigator.clipboard) {
-        await navigator.clipboard.writeText(value);
-        copied = true;
+  function bindCopy(button: HTMLButtonElement, field: HTMLElement, feedback: HTMLElement) {
+    const label = button.getAttribute("aria-label") ?? "Copy CSS selector";
+    let attempt = 0;
+    let timer: number | undefined;
+    function reset() {
+      attempt++;
+      window.clearTimeout(timer);
+      button.replaceChildren(glyph("copy", "ic--sm"));
+      button.dataset.hoverTip = "Copy selector";
+      button.setAttribute("aria-label", label);
+      feedback.textContent = "";
+    }
+    const onCopy = async () => {
+      const value = field.textContent;
+      if (!value || button.disabled) return;
+      const current = ++attempt;
+      let copied = false;
+      try {
+        if (navigator.clipboard) {
+          await navigator.clipboard.writeText(value);
+          copied = true;
+        }
+      } catch { copied = false; }
+      if (attempt !== current || !button.isConnected || button.onclick !== onCopy) return;
+      if (!copied) {
+        const selection = window.getSelection();
+        if (selection) {
+          const range = document.createRange();
+          range.selectNodeContents(field);
+          selection.removeAllRanges();
+          selection.addRange(range);
+          try { copied = typeof document.execCommand === "function" && document.execCommand("copy"); }
+          catch { copied = false; }
+        }
       }
-    } catch {
-      copied = false;
-    }
-    if (attempt !== copyAttempt || !copy.isConnected || copy.onclick !== copySelector) return;
-    if (!copied) {
-      try { copied = manualCopy(value); }
-      catch { copied = false; }
-    }
-    const message = copied ? "Selector copied" : "Select and copy the CSS selector";
-    copy.dataset.hoverTip = message;
-    copy.setAttribute("aria-label", message);
-    status.textContent = message;
-    copy.replaceChildren(glyph(copied ? "check" : "copy", "ic--sm"));
-    window.clearTimeout(copyReset);
-    copyReset = window.setTimeout(() => {
-      if (copy.onclick === copySelector && attempt === copyAttempt) resetCopyFeedback();
-    }, 1100);
-  };
-
-  copy.onclick = copySelector;
+      const message = copied ? "Selector copied" : "Select and copy the CSS selector";
+      button.dataset.hoverTip = message;
+      button.setAttribute("aria-label", message);
+      feedback.textContent = message;
+      button.replaceChildren(glyph(copied ? "check" : "copy", "ic--sm"));
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        if (button.onclick === onCopy && attempt === current) reset();
+      }, 1100);
+    };
+    button.onclick = onCopy;
+    return reset;
+  }
+  const resetCopyFeedback = bindCopy(copy, selector, status);
+  for (const row of inspector.querySelectorAll(".finding-selector")) {
+    const button = row.querySelector<HTMLButtonElement>("button");
+    const field = row.querySelector<HTMLElement>("code");
+    const feedback = row.querySelector<HTMLElement>('[role="status"]');
+    if (button && field && feedback) bindCopy(button, field, feedback);
+  }
   for (const button of events) {
     button.onclick = () => document.dispatchEvent(new CustomEvent("pivoi-seek", { detail: Number(button.dataset.frame) }));
   }
@@ -300,7 +325,6 @@ export function mountPanels(report: DeviceReport): FrameChange {
     const frame = report.frames[frameIndex];
     if (!frame || frameIndex === index) return;
     index = frameIndex;
-    copyAttempt++;
     const focus = frame.focus;
     label.textContent = focus?.label ?? "No focus observed";
     label.title = focus?.fullLabel ?? focus?.label ?? "";
@@ -332,6 +356,7 @@ export function mountPanels(report: DeviceReport): FrameChange {
     for (const button of events) {
       const current = Number(button.dataset.frame) === frame.frameId;
       button.closest(".ev-item")?.classList.toggle("is-active", current);
+      button.closest(".finding")?.classList.toggle("is-active", current);
       if (current) button.setAttribute("aria-current", "true");
       else button.removeAttribute("aria-current");
     }

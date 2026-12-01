@@ -1,9 +1,10 @@
 import {
   count, normalizedRatio, pixelSize, score, timestampMs,
-  type Anomaly, type CandidateFocus, type CaptureBundle, type CssSelector, type FocusFrame, type Hijack,
+  type Anomaly, type CandidateFocus, type CaptureBundle, type FocusFrame, type Hijack,
   type LayoutShift, type MetricResult, type NormalizedRatio, type Point, type Rect, type SaliencyFrame,
   type Score, type ShiftAttribution, type TimestampMs, type Viewport,
 } from "@pivoi/contracts";
+import { diagnose } from "./diagnostics.ts";
 import { clipRect, contains, distance, intersection } from "./geometry.ts";
 import { saliencyInRect } from "./grids.ts";
 
@@ -72,9 +73,9 @@ function maxWindow(events: readonly { timestampMs: TimestampMs; value: Score }[]
   return score(max);
 }
 
-function hydrationWindow(bundle: CaptureBundle, frames: readonly FocusFrame[]): { value: TimestampMs; selector: CssSelector | null } {
+function hydrationWindow(bundle: CaptureBundle, frames: readonly FocusFrame[]): { value: TimestampMs; frame: FocusFrame | undefined } {
   let value = timestampMs(0);
-  let selector: CssSelector | null = null;
+  let first: FocusFrame | undefined;
   for (let i = 0; i < frames.length; i++) {
     const frame = frames[i], target = frame?.focus;
     if (!frame || !target?.selector || !target.interactive) continue;
@@ -85,10 +86,10 @@ function hydrationWindow(bundle: CaptureBundle, frames: readonly FocusFrame[]): 
     const duration = deadGaze(frame.timestampMs, hydration?.timestampMs ?? bundle.ttiMs, stop);
     if (duration > value) {
       value = duration;
-      selector = element;
+      first = frame;
     }
   }
-  return { value, selector };
+  return { value, frame: first };
 }
 
 export function measure(bundle: CaptureBundle, saliency: readonly SaliencyFrame[], frames: readonly FocusFrame[]): MetricResult {
@@ -147,11 +148,11 @@ export function measure(bundle: CaptureBundle, saliency: readonly SaliencyFrame[
       pCLS, rawCLS, TTFA: firstFocus?.timestampMs ?? null,
       AHI: normalizedRatio(eligible === 0 ? 0 : Math.min(1, hijacks.length / eligible)),
       churn: path.value, closedLoopDistance: path.closedLoopDistance, hijackCount: count(hijacks.length),
-      focalDeadGazeMs: hydration.value, focalDeadGazeSelector: hydration.selector,
+      focalDeadGazeMs: hydration.value, focalDeadGazeSelector: hydration.frame?.focus?.selector ?? null,
       entropy: frames.map((frame, index) => ({ frameId: frame.frameId, timestampMs: frame.timestampMs,
         bits: saliency[index]?.entropy ?? score(0) })),
     },
-    shifts, hijacks, anomalies,
+    shifts, hijacks, anomalies, findings: diagnose(bundle, frames, saliency, { shifts, hijacks }, hydration),
     degradations: orphans.length ? [{ code: "SHIFT_ATTRIBUTION_MISSING", message: `${orphans.length} visible layout shift(s) lacked a frame interval.` }] : [],
   };
 }

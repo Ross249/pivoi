@@ -167,6 +167,7 @@ const report = {
   shifts: [shift],
   hijacks: [hijack],
   anomalies: [anomaly],
+  findings: [],
   metrics,
   degradations: [error],
 };
@@ -326,6 +327,8 @@ test("Brands reject invalid values and schemas reject fabricated evidence", () =
     frameSchema.safeParse({ ...frame, dom: { ...dom, timestampMs: 999, skewMs: 0 } }).success,
     false,
   );
+  assert.equal(auditReportSchema.safeParse({ ...bundle, schemaVersion: "pivoi-report/2" }).success, false);
+  assert.equal(deviceReportSchema.safeParse({ ...report, findings: undefined }).success, false);
   assert.equal(deviceReportSchema.safeParse({ ...report, metrics: { ...metrics, pCLS: 0.2 } }).success, false);
   assert.equal(
     auditReportSchema.safeParse({

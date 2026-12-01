@@ -179,7 +179,7 @@ async function assertUsableArtifacts(browser: Browser, reportDir: string, expect
   const audit = JSON.parse(await readFile(join(reportDir, "data", "report.json"), "utf8")) as {
     schemaVersion: string; devices: { desktop: { status: "ok"; report: ConsumerReport } };
   };
-  assert.equal(audit.schemaVersion, "pivoi-report/2");
+  assert.equal(audit.schemaVersion, "pivoi-report/3");
   assert.equal(audit.devices.desktop.status, "ok");
   const report = audit.devices.desktop.report;
   assert.equal(report.mode, expected.mode);

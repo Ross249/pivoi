@@ -92,6 +92,28 @@ function sectionDiscontinuity(): string {
     document.querySelector("#sec-c").style.marginBottom="180px"},350);`);
 }
 
+const diagnosticCta = '<button id="primary-cta">Start now</button>';
+const diagnosticStyle = 'main{padding:80px 0}#primary-cta{display:block;margin:25px auto;width:420px;height:120px;font-size:56px}';
+
+function unsizedHero(): string {
+  return document(`<main><img id="hero-image" alt="" src="/asset/reserved.svg?delayMs=250">${diagnosticCta}</main>`,
+    diagnosticStyle + '#hero-image{display:block;width:480px;margin:auto}');
+}
+
+function injectedBanner(): string {
+  return document(`<main>${diagnosticCta}</main>`, diagnosticStyle +
+    '#primary-cta{width:740px;height:170px;margin:185px auto 25px}#promo-banner{height:240px;background:#a80030;color:white;font:900 68px system-ui;text-align:center}',
+    `setTimeout(()=>{const banner=document.createElement("aside");banner.id="promo-banner";banner.setAttribute("role","banner");
+      banner.textContent="FLASH SALE TODAY";document.querySelector("main").prepend(banner)},300);`);
+}
+
+function longTask(): string {
+  return document(`<main><button id="primary-cta" data-pivoi-unhydrated>Start now</button></main>`, diagnosticStyle,
+    `setTimeout(()=>{const stop=performance.now()+350;while(performance.now()<stop){}
+      const button=document.querySelector("#primary-cta");button.addEventListener("click",()=>{});button.removeAttribute("data-pivoi-unhydrated");
+      button.textContent="Start now →"},300);`);
+}
+
 export const fixtures: Readonly<Record<string, () => string>> = {
   "01-clean-baseline": clean,
   "02-focal-cls-hijack": focalShift,
@@ -126,6 +148,9 @@ export const fixtures: Readonly<Record<string, () => string>> = {
      @keyframes orbit{to{transform:translateX(280px)}}`),
   "16-stalled-image": () => document(`<main><header><h1 id="stalled-image-hero">Ready without the image</h1>
     <img width="100" height="100" alt="" src="/asset/stalled.png"></header></main>`),
+  "18-unsized-hero-image": unsizedHero,
+  "19-injected-top-banner": injectedBanner,
+  "20-long-task-dead-gaze": longTask,
   "17-delayed-stylesheet": () => document(`<main><header><h1 id="slow-hero">Worth waiting for</h1></header></main>`)
     .replace("</head>", '<link rel="stylesheet" href="/asset/delayed.css"></head>'),
 };

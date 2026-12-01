@@ -39,7 +39,7 @@ async function deviceReport(device: "desktop" | "mobile"): Promise<DeviceReport>
     url: "https://fixture.test/", viewport, device,
     durationMs: 400, ttiMs: 400, captureEnd: "QUIET", mode: "off",
     saliencyModel: "heuristic", modelId: "test", frames,
-    captureEvents: [], shifts: [], hijacks: [], anomalies: [], degradations: [],
+    captureEvents: [], shifts: [], hijacks: [], anomalies: [], findings: [], degradations: [],
     metrics: {
       pCLS: 0, rawCLS: 0, TTFA: 100, AHI: 0, churn: 1, closedLoopDistance: 0,
       hijackCount: 0, focalDeadGazeMs: 0, focalDeadGazeSelector: null,

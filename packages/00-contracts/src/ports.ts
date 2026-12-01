@@ -5,6 +5,7 @@ import type {
   ArbiterMode,
   ArbiterState,
   DeviceReport,
+  DiagnosticFinding,
   CandidateFocus,
   FocusFrame,
   Hijack,
@@ -104,6 +105,7 @@ export interface ArbiterPort {
   choose(input: ArbiterInput, signal: AbortSignal): Promise<Result<ArbiterOutput>>;
 }
 export interface MetricResult {
+  findings: DiagnosticFinding[];
   metrics: TimeSeriesMetrics;
   hijacks: Hijack[];
   shifts: ShiftAttribution[];

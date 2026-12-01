@@ -170,6 +170,7 @@ test("GOLD-4 report-derived corpora quarantine the challenged and stale frame an
       captureEvents: [],
       shifts: [],
       hijacks: [],
+      findings: [],
       anomalies: [],
       degradations: [],
       metrics: {
