@@ -218,15 +218,23 @@ const dependencyFields = ["dependencies", "devDependencies", "optionalDependenci
 
 function validateWorkspaceManifests(entries: readonly { path: string; isWorkspace: boolean; manifest: PackageManifest }[]): void {
   const seen = new Map<string, { version: string; source: string }>();
+  const workspacePackages = new Set<string>();
+  const workspaceExternals = new Set<string>();
   for (const { path, isWorkspace, manifest } of entries) {
     if (isWorkspace) {
       assert.equal(manifest.private, true, `Workspace package ${path} must declare "private": true`);
       assert.equal(manifest.version, "0.0.0", `Workspace package ${path} must pin "version": "0.0.0"`);
+      if (manifest.name) workspacePackages.add(manifest.name);
     }
+    const localDeps = new Map<string, string>();
     for (const field of dependencyFields) {
       const deps = manifest[field];
       if (!deps) continue;
       for (const [name, version] of Object.entries(deps)) {
+        const previousField = localDeps.get(name);
+        assert.equal(previousField, undefined, `Duplicate dependency "${name}" in ${path} (${previousField} and ${field})`);
+        localDeps.set(name, field);
+        if (isWorkspace && !version.startsWith("workspace:")) workspaceExternals.add(name);
         const source = `${path}#${field}`;
         const existing = seen.get(name);
         if (!existing) {
@@ -239,6 +247,16 @@ function validateWorkspaceManifests(entries: readonly { path: string; isWorkspac
           );
         }
       }
+    }
+  }
+  const root = entries.find(entry => !entry.isWorkspace);
+  for (const name of Object.keys(root?.manifest.devDependencies ?? {})) {
+    if (!workspacePackages.has(name)) {
+      assert.equal(
+        workspaceExternals.has(name),
+        false,
+        `Root devDependencies must not duplicate workspace dependency "${name}"`,
+      );
     }
   }
 }
@@ -279,6 +297,21 @@ async function verifyWorkspaceManifests(): Promise<void> {
         { path: "packages/sample/package.json", isWorkspace: true, manifest: { private: false, version: "0.0.0" } },
       ]),
     /must declare "private": true/u,
+  );
+  assert.throws(
+    () =>
+      validateWorkspaceManifests([
+        { path: "package.json", isWorkspace: false, manifest: { dependencies: { sharp: "0.34.5" }, devDependencies: { sharp: "0.34.5" } } },
+      ]),
+    /Duplicate dependency "sharp"/u,
+  );
+  assert.throws(
+    () =>
+      validateWorkspaceManifests([
+        { path: "package.json", isWorkspace: false, manifest: { devDependencies: { zod: "4.6.7" } } },
+        { path: "packages/00-contracts/package.json", isWorkspace: true, manifest: { private: true, version: "0.0.0", dependencies: { zod: "4.6.7" } } },
+      ]),
+    /must not duplicate workspace dependency "zod"/u,
   );
 }
 

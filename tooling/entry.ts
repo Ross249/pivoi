@@ -75,8 +75,9 @@ function auditArbiter(options: RunOptions, directory: string) {
   });
 }
 
-process.exitCode = await main(process.argv.slice(2), {
+const environment: Parameters<typeof main>[1] = {
   version,
+  mcp: async () => (await import("./mcp.ts")).serveMcp(environment),
   directory: defaultAuditDirectory,
   stdout: (value) => {
     process.stdout.write(value);
@@ -182,4 +183,6 @@ process.exitCode = await main(process.argv.slice(2), {
     if (!existsSync(verifyScript)) throw new Error("Run self-verify from the Pivoi source checkout.");
     return run(process.versions.bun ? process.execPath : "bun", [verifyScript, suite, destination], root);
   },
-});
+};
+
+process.exitCode = await main(process.argv.slice(2), environment);

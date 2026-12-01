@@ -159,3 +159,8 @@ export async function readReport(path: string): Promise<Result<AuditReport>> {
     return failure("CONTRACT_INVALID", `${path}: ${errorMessage(error).slice(0, 400)}`);
   }
 }
+
+export function auditArtifactPaths(reportPath: string) {
+  const directory = join(dirname(reportPath), "data");
+  return { reportJsonPath: join(directory, "report.json"), filmstripPath: join(directory, "scanpath-filmstrip.png") };
+}
