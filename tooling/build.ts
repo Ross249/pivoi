@@ -7,7 +7,7 @@ const builds = await Promise.all([
     naming: "pivoi.mjs",
     target: "node",
     banner: "#!/usr/bin/env node",
-    external: ["playwright-core", "sharp", "onnxruntime-node"],
+    external: ["playwright-core", "sharp", "onnxruntime-node", "undici"],
   }),
   Bun.build({
     entrypoints: ["verification/golden-eval/review-client.ts"],

@@ -28,7 +28,7 @@ interface Environment {
   stdout(value: string): void;
   stderr(value: string): void;
   open(path: string): Promise<Result<true>>;
-  check?(setup: boolean): Promise<CheckReport>;
+  check?(setup: boolean, withModel: boolean): Promise<CheckReport>;
   terminal?: TerminalPort;
   review(options: Extract<ReturnType<typeof parseArguments>, { kind: "review" }>): Promise<ExitCode>;
   verify(suite: "fast" | "full", directory: string | undefined): Promise<ExitCode>;
@@ -38,7 +38,7 @@ const usage = `Pivoi · Visual attention audit for web pages
 
 Usage
   pivoi <url> [options]
-  pivoi check [--setup]
+  pivoi check [--setup [--with-model]]
   pivoi diff <baseline> <current>
 
 Examples
@@ -119,7 +119,7 @@ export async function main(argv: readonly string[], env: Environment): Promise<E
     }
     if (command.kind === "check") {
       if (!env.check) throw new Error("Environment check is unavailable.");
-      const report = await env.check(command.setup);
+      const report = await env.check(command.setup, command.withModel);
       env.stdout(
         renderCheckReport(report, {
           plain: command.plain,
@@ -200,6 +200,7 @@ export async function main(argv: readonly string[], env: Environment): Promise<E
       saved = await writeAuditReports(directory, { [options.capture.device ?? "desktop"]: primary, ...(mobile ? { mobile } : {}) }, { artifacts: options.artifacts });
     } finally {
       ui.stop();
+      await ports.saliency.close?.();
     }
 
     if (!saved.ok) throw new Error(`${saved.error.code} ${saved.error.message}`);

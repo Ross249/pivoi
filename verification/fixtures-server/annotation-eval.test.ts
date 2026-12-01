@@ -2,12 +2,12 @@ import assert from "node:assert/strict";
 import { test } from "bun:test";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { mkdtemp, readFile, writeFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, writeFile, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { arbiterChoiceSchema } from "@pivoi/contracts";
 import { emptyRecord, type Annotation } from "../golden-eval/annotation.ts";
-import { loadCorpus, readCorpus, publicSheet } from "../golden-eval/corpus.ts";
+import { corpusRoot, loadCorpus, readCorpus, publicSheet } from "../golden-eval/corpus.ts";
 import { scorePredictions } from "../golden-eval/score.ts";
 import { evaluate, assess } from "../golden-eval/evaluation.ts";
 async function answers() {
@@ -221,3 +221,35 @@ test("AUDIT-EVAL4 bundled replay checks all seven gates without contacting the p
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test("model evaluation rebuilds candidates from the two images and rejects an unavailable SUM graph", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "pivoi-model-eval-"));
+  try {
+    const [source] = await readCorpus();
+    assert.ok(source);
+    const row = { ...source, candidates: [], state: { transition: source.state.transition, candidates: [] } };
+    const sheet = publicSheet([row]);
+    const annotation = {
+      ...emptyRecord(sheet.id, sheet.samples[0]!, "fixture"), focusType: "regions", hijacked: "no",
+      regions: [{ id: "viewport", rect: { x: 0, y: 0, width: 1, height: 1 } }], reviewedAt: new Date(1).toISOString(),
+    };
+    await Promise.all([
+      symlink(join(corpusRoot, "images"), join(dir, "images"), "dir"),
+      symlink(join(corpusRoot, "dom"), join(dir, "dom"), "dir"),
+      writeFile(join(dir, "dataset.jsonl"), JSON.stringify(row)),
+      writeFile(join(dir, "annotations.jsonl"), JSON.stringify(annotation)),
+    ]);
+    const args = ["verification/golden-eval/model-evaluation.ts", "--corpus", dir, "--out", dir];
+    const run = (model: string) => promisify(execFile)(process.execPath, [...args, "--model", model]);
+    await assert.rejects(run("verification/fixtures-server/saliency-probe.onnx"), { code: 2 });
+    const result = JSON.parse(await readFile(join(dir, "calibration.json"), "utf8"));
+    assert.equal(result.saliency, "sum");
+    assert.equal(result.cohorts[0].metrics.samples, 1);
+    assert.equal(result.cohorts[0].status, "insufficient-samples");
+    assert.equal(result.cohorts[0].metrics.candidateCoverageRate, 1);
+    assert.ok(result.predictions[0].choice.probabilities.length > 1);
+    await assert.rejects(run("verification/fixtures-server/saliency-invalid-image-only.onnx"), /UI condition 3/u);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}, 30_000);

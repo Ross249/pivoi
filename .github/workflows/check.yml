@@ -67,7 +67,7 @@ jobs:
           npm install --no-audit --no-fund ../packed/*.tgz
           ./node_modules/.bin/playwright-core install-deps chromium
           ./node_modules/.bin/pivoi check --setup --plain
-      - name: Run installed CLI E2E (no-Jev, ONNX, and live Jev report checks)
+      - name: Run installed CLI E2E (no-Jev, explicit and cached ONNX, and live Jev report checks)
         env:
           JEV_API_KEY: ${{ secrets.JEV_API_KEY }}
         run: bun verification/fixtures-server/npm-consumer.ts "$RUNNER_TEMP/consumer" "$RUNNER_TEMP/e2e-smoke"

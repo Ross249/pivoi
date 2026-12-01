@@ -11,7 +11,7 @@ import { createCaptureDriver, createClock } from "@pivoi/driver-cdp";
 import { createFrameComparator, createSaliencyEngine } from "@pivoi/engine-saliency";
 import { createArbiter, createLocalArbiter, defaultArbiterTemperature } from "@pivoi/arbiter-jev";
 import { recordCapture, replayCapture } from "./capture-cassette.ts";
-import { probeSaliency, resolveSumModelPath, runEnvironmentCheck } from "./check.ts";
+import { resolveSumModel, runEnvironmentCheck } from "./check.ts";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const version: string = JSON.parse(readFileSync(resolve(root, "package.json"), "utf8")).version;
@@ -110,7 +110,7 @@ process.exitCode = await main(process.argv.slice(2), {
       };
     },
   },
-  check: (setup) => runEnvironmentCheck(root, setup),
+  check: (setup, withModel) => runEnvironmentCheck(root, setup, withModel),
   async ports(options) {
     const clock = createClock();
     const directory =
@@ -118,8 +118,8 @@ process.exitCode = await main(process.argv.slice(2), {
       process.env.PIVOI_CASSETTE_DIR ??
       (options.recapture ? resolve(root, "verification/cassettes") : resolve("artifacts/cassettes"));
     const arbiter = auditArbiter(options, directory);
-    const sumPath = resolveSumModelPath(root);
-    const resolvedSaliency = options.saliency === "auto" ? (await probeSaliency(sumPath)).kind : options.saliency;
+    const model = options.saliency === "heuristic" ? undefined : resolveSumModel(root, options.model);
+    const resolvedSaliency = options.saliency === "auto" ? (model ? "sum" : "heuristic") : options.saliency;
     const captureDriver = () =>
       createCaptureDriver(clock, options.filterTailNoise ? createFrameComparator() : undefined);
     const capture =
@@ -133,7 +133,8 @@ process.exitCode = await main(process.argv.slice(2), {
       capture,
       saliency: createSaliencyEngine({
         kind: resolvedSaliency,
-        path: options.model ?? sumPath,
+        path: model?.path,
+        requireModel: Boolean(options.model),
         attentionDecay: options.attentionDecay,
       }),
       arbiter,

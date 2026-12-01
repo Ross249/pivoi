@@ -9,6 +9,7 @@ import {
   rectSchema,
   viewportSchema,
   type ArbiterState,
+  type DomNode,
   type Rect,
   type Point,
   type Viewport,
@@ -45,8 +46,8 @@ export interface Sample {
     label?: string;
     rect: Rect;
     point?: Point;
-    prevRect?: Rect;
-    isOpaqueOverlay?: boolean;
+    prevRect?: Rect | undefined;
+    isOpaqueOverlay?: boolean | undefined;
   }[];
   state: ArbiterState;
   provenance: {
@@ -116,9 +117,7 @@ export function publicSheet(rows: Sample[]): ReviewSheet {
   const id = createHash("sha256").update(JSON.stringify(samples)).digest("hex").slice(0, 16);
   return { id, samples };
 }
-async function toReview(r: Annotation, sample: Sample, root: string): Promise<Review> {
-  const dom = await readDom(root, sample.dom?.after, sample.after.sourceSha256);
-  const nodes = dom && dom.skewMs !== null && dom.skewMs <= 50 ? dom.nodes : [];
+export function toReview(r: Annotation, sample: Sample, nodes: readonly DomNode[]): Review {
   const accepted = acceptedCandidates(sample, r.regions, nodes).map((match) => match.index);
   return {
     reviewer: r.reviewer,
@@ -146,7 +145,8 @@ export async function loadCorpus(reviewedFile?: string, root = corpusRoot): Prom
     seen.add(record.sampleId);
     reviewers.add(record.reviewer);
     const sample = rows.find((s) => s.id === record.sampleId)!;
-    sample.review = await toReview(record, sample, root);
+    const dom = await readDom(root, sample.dom?.after, sample.after.sourceSha256);
+    sample.review = toReview(record, sample, dom && dom.skewMs !== null && dom.skewMs <= 50 ? dom.nodes : []);
   }
   assert.ok(reviewers.size <= 1, "Use one reviewer per evaluation.");
   return rows;

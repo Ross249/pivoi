@@ -57,6 +57,8 @@ test("SAL-1 missing or corrupt ONNX graphs degrade gracefully to heuristic and r
   try {
     const corrupt = join(dir, "broken.onnx");
     await writeFile(corrupt, "not a valid onnx protobuf");
+    const required = await createSaliencyEngine({ kind: "sum", path: corrupt, requireModel: true }).analyze(bundle, new AbortController().signal);
+    assert.ok(!required.ok && required.error.code === "SALIENCY_MODEL_UNAVAILABLE");
     const degraded = await createSaliencyEngine({ kind: "sum", path: corrupt }).analyze(bundle, new AbortController().signal);
     assert.equal(degraded.ok, true);
     if (degraded.ok) {
@@ -153,8 +155,14 @@ async function checkOnnxInference(modelPath: string) {
     degradations: [],
   });
   const engine = createSaliencyEngine({ kind: "sum", path: modelPath });
-  const result = await engine.analyze(bundle, new AbortController().signal);
-  const single = await engine.analyze(singleBundle, new AbortController().signal);
+  let result: Awaited<ReturnType<typeof engine.analyze>>;
+  let single: Awaited<ReturnType<typeof engine.analyze>>;
+  try {
+    result = await engine.analyze(bundle, new AbortController().signal);
+    single = await engine.analyze(singleBundle, new AbortController().signal);
+  } finally {
+    await engine.close?.();
+  }
   assert.ok(result.ok && single.ok);
   for (const analysis of [result.value, single.value]) {
     assert.deepEqual(analysis.degradations, []);

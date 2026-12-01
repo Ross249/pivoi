@@ -49,6 +49,7 @@
     "verify:ci-fast": "bun tooling/verify.ts fast --no-review-ui",
     "verify:ci-full": "bun tooling/verify.ts full --no-formal --no-review-ui",
     "verify:review": "bun test ./verification/golden-eval/review.test.ts ./verification/fixtures-server/review-progress.test.ts ./verification/fixtures-server/annotation-ui.test.ts",
+    "verify:model-eval": "bun verification/golden-eval/model-evaluation.ts",
     "verify:jev-eval": "bun verification/golden-eval/eval.ts",
     "check": "bun run verify:full",
     "test": "bun tooling/run-tests.ts",
@@ -63,7 +64,8 @@
   },
   "dependencies": {
     "playwright-core": "1.65.0",
-    "sharp": "0.34.5"
+    "sharp": "0.34.5",
+    "undici": "6.29.1"
   },
   "optionalDependencies": {
     "onnxruntime-node": "1.24.3"

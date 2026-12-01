@@ -78,6 +78,14 @@ test("CLI-9 a consumer without working native dependencies gets a checklist and 
     assert.match(setup.stdout, /READY/u);
     assert.ok(setup.stdout.includes("npx @jimluo/pivoi example.com"));
     assert.doesNotMatch(run("check", "--setup").stderr, /Installing Chromium/u);
+    const missingOrt = run("check", "--setup", "--with-model", "--plain");
+    assert.equal(missingOrt.status, 1);
+    assert.match(missingOrt.stdout, /onnxruntime-node[^\n]*missing/u);
+    assert.doesNotMatch(missingOrt.stderr, /213 MB download/u);
+    const missingModel = run("localhost:1234", "--model", join(cwd, "absent.onnx"), "--plain");
+    assert.equal(missingModel.status, 1);
+    assert.match(missingModel.stderr, /--model must point to a local ONNX file/u);
+    assert.doesNotMatch(missingModel.stderr, /Starting cold capture/u);
     const live = run("localhost:1234", "--jev-mode=ON");
     assert.equal(live.status, 1);
     assert.match(live.stderr, /JEV_API_KEY is not set\.[\s\S]*export JEV_API_KEY="your-api-key"/u);

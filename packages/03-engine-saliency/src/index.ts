@@ -149,32 +149,45 @@ interface Options {
   kind: SaliencyModel;
   path: string | undefined;
   attentionDecay?: boolean;
+  requireModel?: boolean;
 }
 
 export function createSaliencyEngine(options: Options): SaliencyPort {
   const attentionDecay = options.attentionDecay ?? false;
+  let loaded: Promise<Awaited<ReturnType<typeof loadStaticModel>>> | undefined;
+
+  async function resolveModel() {
+    if (!options.path) {
+      throw new Error(`Supply a local ${options.kind.toUpperCase()} ONNX graph to enable model inference.`);
+    }
+    if (!loaded) {
+      const pending = loadStaticModel(options.path);
+      loaded = pending;
+      try {
+        return await pending;
+      } catch (error) {
+        if (loaded === pending) loaded = undefined;
+        throw error;
+      }
+    }
+    return loaded;
+  }
+
   return {
     async analyze(bundle, signal) {
       const degradations: AuditError[] = [];
       try {
         if (options.kind !== "heuristic") {
           try {
-            if (!options.path)
-              throw new Error(
-                `Supply a local ${options.kind.toUpperCase()} ONNX graph to enable model inference.`,
-              );
-            const model = await loadStaticModel(options.path);
-            try {
-              return success({
-                frames: await analyze(bundle, signal, model, attentionDecay),
-                model: options.kind,
-                degradations,
-              });
-            } finally {
-              await model.close();
-            }
+            const model = await resolveModel();
+            return success({
+              frames: await analyze(bundle, signal, model, attentionDecay),
+              model: options.kind,
+              degradations,
+            });
           } catch (error) {
             signal.throwIfAborted();
+            if (options.requireModel) return failure("SALIENCY_MODEL_UNAVAILABLE", errorMessage(error).slice(0, 500));
             degradations.push({
               code: "SALIENCY_MODEL_UNAVAILABLE",
               message: errorMessage(error).slice(0, 500),
@@ -185,6 +198,13 @@ export function createSaliencyEngine(options: Options): SaliencyPort {
       } catch (error) {
         return failure(signal.aborted ? "AUDIT_DEADLINE" : "SALIENCY_FAILED", errorMessage(error));
       }
+    },
+    async close() {
+      const pending = loaded;
+      loaded = undefined;
+      if (!pending) return;
+      const [settled] = await Promise.allSettled([pending]);
+      if (settled?.status === "fulfilled") await settled.value.close();
     },
   };
 }

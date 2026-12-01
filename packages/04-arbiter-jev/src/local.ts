@@ -14,7 +14,7 @@ import { sceneKind, type ArbiterSceneKind } from "./remote.ts";
 /** Identifier reported when focus arbitration runs purely locally without Jev. */
 export const localModelId = "local-saliency";
 
-const localTemperature = 0.4;
+const localTemperature = 0.55;
 
 type Candidate = ArbiterState["candidates"][number];
 
@@ -119,40 +119,22 @@ function localAttribution(
   if (!chosen) return "NORMAL";
   if (scene === "new-overlay" && chosen.overlay && chosen.displacement === undefined) return "CLS_HIJACK";
   if (scene === "layout-expansion" || scene === "abrupt-reveal") return "CLS_HIJACK";
-  const frameChange = state.observation?.change ?? 0.5;
-  const hasLargeShift = state.candidates.some((candidate) => (candidate.displacement ?? 0) >= 0.5);
-  const newCount = state.candidates.filter((candidate) => candidate.displacement === undefined).length;
-  const maxMean = Math.max(0, ...state.candidates.map((candidate) => candidate.visualChange?.mean ?? 0));
-  if (state.transition === "layout") {
-    if (chosen.displacement === undefined && (chosen.role === "banner" || chosen.overlay)) {
-      return "CLS_HIJACK";
-    }
-    if (
-      frameChange >= 0.25 &&
-      state.priorFocus !== undefined &&
-      !state.priorFocus.stationary &&
-      (hasLargeShift || (newCount >= 3 && maxMean >= 1))
-    ) {
-      return "CLS_HIJACK";
-    }
-  }
-  if (isIsolatedEdgeMotion(state, chosen)) {
-    return "PERIPHERAL_MOTION_DISTRACTION";
-  }
-  if (
-    state.transition === "steady" &&
-    frameChange >= 0.5 &&
-    state.priorFocus?.currentIndex === null &&
-    chosen.weight === "strong" &&
-    (chosen.visualChange?.mean ?? 0) >= 0.75 &&
-    (chosen.visualChange?.share ?? 0) >= 0.75
-  ) {
-    return "CLS_HIJACK";
+  if (isIsolatedEdgeMotion(state, chosen)) return "PERIPHERAL_MOTION_DISTRACTION";
+  if (state.transition === "layout" && chosen.displacement === undefined) {
+    if (chosen.role === "banner" || chosen.overlay) return "CLS_HIJACK";
+    const priorIndex = state.priorFocus?.currentIndex;
+    const priorDisplaced =
+      priorIndex !== null &&
+      priorIndex !== undefined &&
+      (state.candidates[priorIndex]?.displacement ?? 0) >= 0.5;
+    const largeShiftCount = state.candidates.filter((candidate) => (candidate.displacement ?? 0) >= 0.5).length;
+    const severeShiftCount = state.candidates.filter((candidate) => (candidate.displacement ?? 0) >= 0.75).length;
+    if ((priorDisplaced && largeShiftCount >= 2) || severeShiftCount >= 2) return "CLS_HIJACK";
   }
   return "NORMAL";
 }
 
-/** Estimate focus and hijacks locally using a softmax temperature of 0.4 fitted on 100 reviewed frame pairs across 63 sites. */
+/** Estimate focus and hijacks locally using calibrated softmax temperature and physical transition rules. */
 export function localChoice(state: ArbiterState): ArbiterChoice {
   const { candidates } = state;
   if (!candidates.length) {
@@ -167,6 +149,8 @@ export function localChoice(state: ArbiterState): ArbiterChoice {
   const scene = sceneKind(state);
   const frameChange = state.observation?.change ?? 0.5;
   const maxMean = Math.max(0, ...candidates.map((candidate) => candidate.visualChange?.mean ?? 0));
+  const newCount = candidates.filter((candidate) => candidate.displacement === undefined).length;
+  const largeShiftCount = candidates.filter((candidate) => (candidate.displacement ?? 0) >= 0.5).length;
   const isZeroChange = frameChange === 0 && maxMean === 0 && scene !== "initial-load";
   const hasMacroChange =
     frameChange >= 0.25 &&
@@ -176,11 +160,10 @@ export function localChoice(state: ArbiterState): ArbiterChoice {
   );
   const bestCandidate = Math.max(...candidateScores);
   let noneScore = bestCandidate - 1.5;
-  if (isZeroChange) {
-    if (scene === "static-or-reflow") noneScore = bestCandidate + 1.2;
-    else if (scene === "settled-view" && candidates.length >= 2) {
-      noneScore = candidates.some((candidate) => candidate.weight === "strong") ? -Infinity : bestCandidate + 0.5;
-    }
+  if (scene === "static-or-reflow" && (isZeroChange || (newCount === 0 && largeShiftCount === 0))) {
+    noneScore = bestCandidate + 1.2;
+  } else if (isZeroChange && scene === "settled-view" && candidates.length >= 2) {
+    noneScore = candidates.some((candidate) => candidate.weight === "strong") ? -Infinity : bestCandidate + 0.5;
   }
   const scores = [...candidateScores, noneScore];
   const probabilities = softmax(scores, localTemperature);

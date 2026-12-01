@@ -15,6 +15,7 @@ export const testSuites = {
     "packages/06-reporter/reporter.test.ts",
     "packages/07-cli/cli.test.ts",
     "verification/fixtures-server/pivoi-cli.test.ts",
+    "verification/fixtures-server/model-setup.test.ts",
     "verification/fixtures-server/output-race.test.ts",
     "verification/fixtures-server/report-output.test.ts",
     "verification/fixtures-server/cassette-recording.test.ts",
