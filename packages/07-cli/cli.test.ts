@@ -3,6 +3,7 @@ import { mkdtemp, readdir, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "bun:test";
+import { auditSummarySchema } from "@pivoi/contracts";
 import sharp from "sharp";
 import {
   arbiterChoiceSchema, auditReportSchema, captureBundleSchema, captureFcpLimitMs, captureLimitMs, count, failure, frameSchema, saliencyFrameSchema, score,
@@ -17,7 +18,7 @@ test("CLI-1 parseArguments handles valid commands and rejects conflicting or mal
   assert.deepEqual(parseArguments([]), { kind: "help" });
   assert.deepEqual(parseArguments(["--help"]), { kind: "help" });
   assert.deepEqual(parseArguments(["--version"]), { kind: "version" });
-  assert.deepEqual(parseArguments(["diff", "a.json", "b.json"]), { kind: "diff", baseline: "a.json", current: "b.json" });
+  assert.deepEqual(parseArguments(["diff", "a.json", "b.json"]), { kind: "diff", baseline: "a.json", current: "b.json", format: "human" });
   assert.deepEqual(parseArguments(["self-verify", "--suite", "full", "--out", "./out"]), {
     kind: "self-verify", suite: "full", directory: "./out",
   });
@@ -242,6 +243,22 @@ test("CLI-2 main enforces metric budgets with exit code 2 while still writing fu
     assert.match(nullTtfa.stderr, /TTFA unobserved/u);
     assert.deepEqual(await readdir(nullTtfaDir), ["report.html"]);
 
+    const formatted = await run(["https://example.test/", "--device", "desktop", "--format", "json",
+      "--out", join(root, "formatted"), "--max-ttfa", "1"]);
+    assert.equal(formatted.code, 2);
+    assert.equal(formatted.stdout.trim().split("\n").length, 1);
+    const compact = auditSummarySchema.parse(JSON.parse(formatted.stdout));
+    assert.equal(compact.devices.desktop?.status, "ok");
+    assert.deepEqual(compact.budgetFailures, [{ device: "desktop", metric: "TTFA", value: 100, limit: 1 }]);
+    assert.equal(compact.filmstripPath, undefined);
+    assert.match(formatted.stderr, /Starting cold capture/u);
+    const markdown = await run(["https://example.test/", "--format=md", "--out", join(root, "markdown")]);
+    assert.equal(markdown.code, 0, markdown.stderr);
+    assert.match(markdown.stdout, /\| desktop \| Pass \|/u);
+    const markdownDiff = await run(["diff", okHtml, overPclsHtml, "--format=md"]);
+    assert.equal(markdownDiff.code, 0, markdownDiff.stderr);
+    assert.match(markdownDiff.stdout, /\| desktop \| pCLS \| 0 \| 0.12 \| 0.12 \|/u);
+
     const diffedFromHtml = await run(["diff", okHtml, overPclsHtml]);
     assert.equal(diffedFromHtml.code, 0, diffedFromHtml.stderr);
     const delta = JSON.parse(diffedFromHtml.stdout);
@@ -269,19 +286,25 @@ test("CLI-3 main returns exit code 1 and writes failure diagnostics when runAudi
   const root = await mkdtemp(join(tmpdir(), "pivoi-cli-fail-"));
   try {
     const out = join(root, "failed");
-    let stderr = "";
+    let stdout = "", stderr = "";
     const ports = await makeMockPorts({ failCapture: true });
-    const code = await main(["https://example.test/", "--saliency", "heuristic", "--no-open", "--artifacts", "--out", out], {
+    const code = await main(["https://example.test/", "--saliency", "heuristic", "--no-open", "--artifacts", "--format=json", "--out", out], {
       version: "0.2.0",
       directory: () => out,
       ports: () => ports,
-      stdout: () => {},
+      stdout: v => { stdout += v; },
       stderr: v => { stderr += v; },
       open: async () => success(true),
       review: async () => 0,
       verify: async () => 0,
     });
     assert.equal(code, 1);
+    const summary = auditSummarySchema.parse(JSON.parse(stdout));
+    assert.equal(summary.reportPath, join(out, "error.json"));
+    assert.equal(summary.devices.desktop?.status, "error");
+    assert.equal(summary.devices.mobile?.status, "error");
+    assert.equal(summary.filmstripPath, undefined);
+    assert.equal(summary.reportJsonPath, undefined);
     assert.match(stderr, /TARGET_GONE/u);
     assert.deepEqual((await readdir(out)).sort(), ["data", "error.json"]);
     const errorFile = auditReportSchema.parse(JSON.parse(await readFile(join(out, "error.json"), "utf8")));

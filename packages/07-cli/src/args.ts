@@ -16,6 +16,8 @@ import {
 
 export const mobileViewport = viewportSchema.parse({ width: 412, height: 839 });
 
+type OutputFormat = "human" | "json" | "md";
+
 type RequestedSaliency = SaliencyModel | "auto";
 
 export interface RunOptions {
@@ -33,6 +35,7 @@ export interface RunOptions {
   attentionDecay: boolean;
   open: boolean;
   plain: boolean;
+  format: OutputFormat;
   budgets: {
     pCLS: Score | undefined;
     TTFA: TimestampMs | undefined;
@@ -42,7 +45,7 @@ export interface RunOptions {
 }
 
 export type Command =
-  | { kind: "help" | "version" }
+  | { kind: "help" | "version" | "mcp" }
   | { kind: "check"; setup: boolean; withModel: boolean; plain: boolean }
   | { kind: "run"; options: RunOptions }
   | {
@@ -54,10 +57,11 @@ export type Command =
       port: number;
       open: boolean;
     }
-  | { kind: "diff"; baseline: string; current: string }
+  | { kind: "diff"; baseline: string; current: string; format: OutputFormat }
   | { kind: "self-verify"; suite: "fast" | "full"; directory: string | undefined };
 
 const values = new Set([
+  "format",
   "viewport",
   "device",
   "throttle",
@@ -141,7 +145,7 @@ export function parseArguments(argv: readonly string[]): Command {
   if (argv.length === 1 && ["--version", "-v"].includes(argv[0] ?? "")) return { kind: "version" };
   const input = [...argv];
   const first = input[0] ?? "";
-  const commands = ["check", "diff", "self-verify", "review"];
+  const commands = ["mcp", "check", "diff", "self-verify", "review"];
   const kind = commands.includes(first)
     ? input.shift()
     : normalizeTargetUrl(first) !== undefined
@@ -169,6 +173,10 @@ export function parseArguments(argv: readonly string[]): Command {
       throw new Error(`Missing value for --${flag}.`);
     }
     flags.set(flag, value);
+  }
+  if (kind === "mcp") {
+    if (positional.length || flags.size) throw new Error("Usage: pivoi mcp");
+    return { kind };
   }
   if (kind === "check") {
     const allowed = ["setup", "with-model", "plain"];
@@ -214,12 +222,16 @@ export function parseArguments(argv: readonly string[]): Command {
   if (flags.has("port") || flags.has("bundle") || flags.has("corpus") || flags.has("annotations")) {
     throw new Error("Use --port, --bundle, --corpus and --annotations with pivoi review.");
   }
+  const format = flags.get("format") ?? "human";
+  if (format !== "human" && format !== "json" && format !== "md") {
+    throw new Error("Choose --format human, json or md.");
+  }
   if (kind === "diff") {
     const [baseline, current] = positional;
-    if (positional.length !== 2 || !baseline || !current || flags.size) {
-      throw new Error("Usage: pivoi diff <baseline> <current>");
+    if (positional.length !== 2 || !baseline || !current || [...flags.keys()].some(key => key !== "format")) {
+      throw new Error("Usage: pivoi diff <baseline> <current> [--format human|json|md]");
     }
-    return { kind, baseline, current };
+    return { kind, baseline, current, format };
   }
   if (kind === "self-verify") {
     const suite = flags.get("suite") ?? "fast";
@@ -306,8 +318,9 @@ export function parseArguments(argv: readonly string[]): Command {
       recapture: flags.has("recapture"),
       filterTailNoise: !flags.has("no-filter-tail-noise"),
       attentionDecay: flags.has("attention-decay"),
-      open: flags.has("open") || (!flags.has("no-open") && process.stdout.isTTY === true),
-      plain: flags.has("plain"),
+      open: flags.has("open") || (format === "human" && !flags.has("no-open") && process.stdout.isTTY === true),
+      plain: flags.has("plain") || format !== "human",
+      format,
       budgets: {
         pCLS: optionalBudget(flags.get("max-pcls"), score),
         TTFA: optionalBudget(flags.get("max-ttfa"), timestampMs),

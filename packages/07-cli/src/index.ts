@@ -2,20 +2,20 @@ import {
   captureLimitMs,
   errorMessage,
   timestampMs,
-  type AuditReport,
-  type CaptureOptions,
-  type DeviceReportEntry,
-  type Result,
   type TimeSeriesMetrics,
+  type CaptureOptions,
+  type Result,
 } from "@pivoi/contracts";
 import { runAudit } from "@pivoi/orchestrator";
-import { readReport, writeAuditReports } from "@pivoi/reporter";
+import { writeAuditReports } from "@pivoi/reporter";
 import { mobileViewport, parseArguments, type RunOptions } from "./args.ts";
 import { formatRunFolderName } from "./output-dir.ts";
+import { compareReports, formatDiffMarkdown, inspectReportFrame } from "./diff.ts";
+import { formatSummaryMarkdown, summarizeRun } from "./summary.ts";
 import { progressPrinter } from "./progress.ts";
 import { createProcessUi, renderCheckReport, supportsProcessUi, type CheckReport, type SummaryRow, type TerminalPort } from "./ui.ts";
 
-export { formatRunFolderName };
+export { compareReports, formatRunFolderName, inspectReportFrame, parseArguments };
 export type { RunOptions } from "./args.ts";
 export type { CheckItem, CheckReport, TerminalPort } from "./ui.ts";
 export type ExitCode = 0 | 1 | 2;
@@ -30,6 +30,7 @@ interface Environment {
   open(path: string): Promise<Result<true>>;
   check?(setup: boolean, withModel: boolean): Promise<CheckReport>;
   terminal?: TerminalPort;
+  mcp?(): Promise<void>;
   review(options: Extract<ReturnType<typeof parseArguments>, { kind: "review" }>): Promise<ExitCode>;
   verify(suite: "fast" | "full", directory: string | undefined): Promise<ExitCode>;
 }
@@ -39,7 +40,8 @@ const usage = `Pivoi · Visual attention audit for web pages
 Usage
   pivoi <url> [options]
   pivoi check [--setup [--with-model]]
-  pivoi diff <baseline> <current>
+  pivoi diff <baseline> <current> [--format human|json|md]
+  pivoi mcp
 
 Examples
   pivoi example.com
@@ -56,6 +58,7 @@ Options
   --out <path>           Output .html file or folder (default: ~/Downloads/pivoi/<time>_<site>-<run-id>.html)
   --artifacts            Also save data/ (report.json, filmstrip, traces) in a folder
   --no-open              Do not open the HTML report automatically
+  --format <format>      human (default) | json | md
   --plain                Plain text progress output
   -h, --help             Show this help
   -v, --version          Show version
@@ -64,46 +67,8 @@ Environment
   export JEV_API_KEY=... Required only when --jev-mode=ON
 `;
 
-function exceeded(budgets: RunOptions["budgets"], values: TimeSeriesMetrics): string[] {
-  return (Object.keys(budgets) as Array<keyof typeof budgets>).flatMap((metric) => {
-    const limit = budgets[metric];
-    const value = values[metric];
-    return limit !== undefined && (value === null || value > limit)
-      ? [`${metric} ${value ?? "unobserved"} (budget ${limit})`]
-      : [];
-  });
-}
-
-function formatMetrics(metrics: TimeSeriesMetrics): string {
+function formatMetrics(metrics: Pick<TimeSeriesMetrics, "TTFA" | "pCLS" | "hijackCount" | "churn">): string {
   return `TTFA ${metrics.TTFA === null ? "unobserved" : `${Math.round(metrics.TTFA)} ms`} · pCLS ${metrics.pCLS.toFixed(3)} · hijacks ${metrics.hijackCount} · churn ${metrics.churn.toFixed(2)}`;
-}
-
-function diffMetrics(baseline: TimeSeriesMetrics, current: TimeSeriesMetrics) {
-  return Object.fromEntries(
-    (["pCLS", "TTFA", "hijackCount", "churn"] as const).map((metric) => {
-      const a = baseline[metric];
-      const b = current[metric];
-      return [metric, { baseline: a, current: b, delta: a === null || b === null ? null : b - a }];
-    }),
-  );
-}
-
-function diffDeviceEntry(baseline: DeviceReportEntry | undefined, current: DeviceReportEntry | undefined) {
-  if (baseline?.status === "ok" && current?.status === "ok") {
-    return diffMetrics(baseline.report.metrics, current.report.metrics);
-  }
-  return {
-    baseline: baseline?.status === "error" ? baseline.error : baseline?.status ?? "missing",
-    current: current?.status === "error" ? current.error : current?.status ?? "missing",
-  };
-}
-
-function diffReportFiles(baseline: AuditReport, current: AuditReport) {
-  return Object.fromEntries((["desktop", "mobile"] as const).flatMap(device => {
-    const before = baseline.devices[device], after = current.devices[device];
-    if (!before && !after) return [];
-    return [[device, diffDeviceEntry(before, after)]];
-  }));
 }
 
 export async function main(argv: readonly string[], env: Environment): Promise<ExitCode> {
@@ -128,129 +93,133 @@ export async function main(argv: readonly string[], env: Environment): Promise<E
       );
       return report.ready ? 0 : 1;
     }
+    if (command.kind === "mcp") {
+      if (!env.mcp) throw new Error("MCP server is unavailable.");
+      await env.mcp();
+      return 0;
+    }
     if (command.kind === "review") return await env.review(command);
     if (command.kind === "self-verify") return await env.verify(command.suite, command.directory);
     if (command.kind === "diff") {
-      const [baseline, current] = await Promise.all([readReport(command.baseline), readReport(command.current)]);
-      if (!baseline.ok || !current.ok) {
-        throw new Error(!baseline.ok ? baseline.error.message : current.ok ? "" : current.error.message);
-      }
-      env.stdout(`${JSON.stringify(diffReportFiles(baseline.value, current.value), null, 2)}\n`);
+      const diff = await compareReports(command.baseline, command.current);
+      env.stdout(command.format === "md" ? formatDiffMarkdown(diff)
+        : JSON.stringify(diff, null, command.format === "human" ? 2 : undefined) + "\n");
       return 0;
     }
     if (command.kind !== "run") throw new Error("Unrecognized command.");
 
-    const { options } = command;
-    const directory = options.directory ?? env.directory(options);
-    const ports = await env.ports(options);
-    const ui = createProcessUi({
-      url: options.capture.url,
-      mode: options.mode,
-      bothDevices: options.bothDevices,
-      primaryDevice: options.capture.device ?? "desktop",
-      replaying: options.mode === "replay" && !options.recapture,
-      artifacts: options.artifacts,
-      viewportLabel: `${options.capture.viewport.width}x${options.capture.viewport.height}`,
-      plain: options.plain,
-      terminal: env.terminal,
-    });
-
-    const auditDevice = async (capture: CaptureOptions) => {
-      const device = capture.device ?? "desktop";
-      if (ui.interactive) {
-        ui.beginDevice(capture);
-      } else {
-        const status = (text: string) => env.stderr(`[${device}] ${text}\n`);
-        status(
-          `${options.mode === "replay" && !options.recapture ? "Replaying" : "Starting cold capture"} · ${capture.viewport.width}×${capture.viewport.height}`,
-        );
-      }
-      const plainProgress = progressPrinter(capture, text => env.stderr(`[${device}] ${text}\n`));
-      const onProgress: typeof plainProgress = event => {
-        if (ui.interactive) ui.update(capture, event);
-        if (!ui.interactive) plainProgress(event);
-      };
-      const result = await runAudit(
-        ports,
-        capture,
-        options.mode,
-        timestampMs(captureLimitMs(capture) + (options.saliency === "heuristic" ? 15_000 : 65_000)),
-        onProgress,
-      );
-      if (ui.interactive) {
-        ui.finishDevice(
-          device,
-          result.report.ok ? `done (${result.report.value.frames.length} frames)` : result.report.error.code,
-          result.report.ok,
-        );
-      }
-      return result;
-    };
-
-    let primary: Awaited<ReturnType<typeof auditDevice>>;
-    let mobile: Awaited<ReturnType<typeof auditDevice>> | undefined;
-    let saved: Result<string>;
-    try {
-      ui.start();
-      primary = await auditDevice(options.capture);
-      mobile = options.bothDevices
-        ? await auditDevice({ ...options.capture, device: "mobile", viewport: mobileViewport })
-        : undefined;
-      if (ui.interactive) ui.writing();
-      saved = await writeAuditReports(directory, { [options.capture.device ?? "desktop"]: primary, ...(mobile ? { mobile } : {}) }, { artifacts: options.artifacts });
-    } finally {
-      ui.stop();
-      await ports.saliency.close?.();
-    }
-
-    if (!saved.ok) throw new Error(`${saved.error.code} ${saved.error.message}`);
-
-    let code: ExitCode = 0;
-    const summaryRows: SummaryRow[] = [];
-    for (const [device, audit] of [
-      [options.capture.device ?? "desktop", primary],
-      ["mobile", mobile],
-    ] as const) {
-      if (!audit) continue;
-      if (!audit.report.ok) {
-        summaryRows.push({ device, ok: false, text: `${audit.report.error.code} ${audit.report.error.message}` });
-        if (!ui.interactive) env.stderr(`[${device}] ${audit.report.error.code} ${audit.report.error.message}\n`);
-        code = 1;
-        continue;
-      }
-      const { metrics } = audit.report.value;
-      const line = formatMetrics(metrics);
-      const limits = exceeded(options.budgets, metrics);
-      summaryRows.push({
-        device,
-        ok: limits.length === 0,
-        text: limits.length ? `${line} · budget exceeded` : line,
-      });
-      if (!ui.interactive) env.stdout(`[${device}] ${line}\n`);
-      if (limits.length) {
-        env.stderr(`[${device}] Budget exceeded · ${limits.join(" · ")}\n`);
-        if (!code) code = 2;
-      }
-    }
-
-    const hasReport = primary.report.ok || mobile?.report.ok === true;
-    const outputFile = saved.value;
-    if (ui.interactive) {
-      env.stdout(ui.signOff(options.capture.url, options.mode, outputFile, summaryRows));
-    } else {
-      env.stdout(`pivoi wrote ${saved.value}\n`);
-    }
-
-    if (options.open && hasReport) {
-      const result = await env.open(outputFile);
-      if (!result.ok) {
-        env.stderr(`${result.error.message}\n`);
-        if (code === 0) return 1;
-      }
-    }
+    const { code, summary } = await executeAudit(command.options, env);
+    if (command.options.format === "json") env.stdout(JSON.stringify(summary) + "\n");
+    if (command.options.format === "md") env.stdout(formatSummaryMarkdown(summary));
     return code;
   } catch (error) {
     env.stderr(`${errorMessage(error)}\n`);
     return 1;
   }
+}
+
+export async function executeAudit(options: RunOptions, env: Environment) {
+  const directory = options.directory ?? env.directory(options);
+  const ports = await env.ports(options);
+  const ui = createProcessUi({
+    url: options.capture.url,
+    mode: options.mode,
+    bothDevices: options.bothDevices,
+    primaryDevice: options.capture.device ?? "desktop",
+    replaying: options.mode === "replay" && !options.recapture,
+    artifacts: options.artifacts,
+    viewportLabel: `${options.capture.viewport.width}x${options.capture.viewport.height}`,
+    plain: options.plain,
+    terminal: env.terminal,
+  });
+
+  const auditDevice = async (capture: CaptureOptions) => {
+    const device = capture.device ?? "desktop";
+    if (ui.interactive) {
+      ui.beginDevice(capture);
+    } else {
+      const status = (text: string) => env.stderr(`[${device}] ${text}\n`);
+      status(
+        `${options.mode === "replay" && !options.recapture ? "Replaying" : "Starting cold capture"} · ${capture.viewport.width}×${capture.viewport.height}`,
+      );
+    }
+    const plainProgress = progressPrinter(capture, text => env.stderr(`[${device}] ${text}\n`));
+    const onProgress: typeof plainProgress = event => {
+      if (ui.interactive) ui.update(capture, event);
+      if (!ui.interactive) plainProgress(event);
+    };
+    const result = await runAudit(
+      ports,
+      capture,
+      options.mode,
+      timestampMs(captureLimitMs(capture) + (options.saliency === "heuristic" ? 15_000 : 65_000)),
+      onProgress,
+    );
+    if (ui.interactive) {
+      ui.finishDevice(
+        device,
+        result.report.ok ? `done (${result.report.value.frames.length} frames)` : result.report.error.code,
+        result.report.ok,
+      );
+    }
+    return result;
+  };
+
+  let primary: Awaited<ReturnType<typeof auditDevice>>;
+  let mobile: Awaited<ReturnType<typeof auditDevice>> | undefined;
+  let saved: Result<string>;
+  try {
+    ui.start();
+    primary = await auditDevice(options.capture);
+    mobile = options.bothDevices
+      ? await auditDevice({ ...options.capture, device: "mobile", viewport: mobileViewport })
+      : undefined;
+    if (ui.interactive) ui.writing();
+    saved = await writeAuditReports(directory, { [options.capture.device ?? "desktop"]: primary, ...(mobile ? { mobile } : {}) }, { artifacts: options.artifacts });
+  } finally {
+    ui.stop();
+    await ports.saliency.close?.();
+  }
+
+  if (!saved.ok) throw new Error(`${saved.error.code} ${saved.error.message}`);
+
+  const summary = summarizeRun(options, saved.value, {
+    [options.capture.device ?? "desktop"]: primary.report, ...(mobile ? { mobile: mobile.report } : {}),
+  });
+  let code: ExitCode = 0;
+  const summaryRows: SummaryRow[] = [];
+  for (const [device, entry] of Object.entries(summary.devices)) {
+    if (!entry) continue;
+    if (entry.status === "error") {
+      const message = `${entry.error.code} ${entry.error.message}`;
+      summaryRows.push({ device, ok: false, text: message });
+      if (!ui.interactive) env.stderr(`[${device}] ${message}\n`);
+      code = 1;
+      continue;
+    }
+    const line = formatMetrics(entry.metrics);
+    const failures = summary.budgetFailures.filter(failure => failure.device === device);
+    summaryRows.push({ device, ok: !failures.length, text: failures.length ? `${line} · budget exceeded` : line });
+    if (!ui.interactive && options.format === "human") env.stdout(`[${device}] ${line}\n`);
+    if (failures.length) {
+      const details = failures.map(({ metric, value, limit }) => `${metric} ${value ?? "unobserved"} (budget ${limit})`);
+      env.stderr(`[${device}] Budget exceeded · ${details.join(" · ")}\n`);
+      if (!code) code = 2;
+    }
+  }
+
+  const hasReport = primary.report.ok || mobile?.report.ok === true;
+  const outputFile = saved.value;
+  if (options.format === "human") env.stdout(ui.interactive
+    ? ui.signOff(options.capture.url, options.mode, outputFile, summaryRows)
+    : `pivoi wrote ${outputFile}\n`);
+
+  if (options.open && hasReport) {
+    const result = await env.open(outputFile);
+    if (!result.ok) {
+      env.stderr(`${result.error.message}\n`);
+      if (code === 0) code = 1;
+    }
+  }
+  return { code, summary };
 }
