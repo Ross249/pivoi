@@ -5,7 +5,7 @@
     "bundle": "dist/pivoi.mjs",
     "commands": {
       "run": {
-        "usage": "pivoi <url> [--jev-mode=OFF|ON] [--device both|desktop|mobile] [--viewport 1440x900] [--throttle none|4g] [--timeout MS] [--out ./report.html] [--artifacts] [--no-open] [--plain]",
+        "usage": "pivoi <url> [--jev-mode=OFF|ON] [--device both|desktop|mobile] [--viewport 1440x900] [--throttle none|4g] [--timeout MS] [--out ./report.html] [--artifacts] [--no-open] [--plain] [--format human|json|md]",
         "targets": "Accept an HTTP(S) URL, bare domain with an optional path, or :port shorthand. Bare domains use HTTPS. Loopback targets (localhost, *.localhost, 127.x.x.x, [::1], 0.0.0.0, :port) use HTTP by default, accept self-signed local HTTPS certificates, bypass system proxies, and ignore persistent HMR/SSE background streams.",
         "exitCodes": {
           "0": "pass",
@@ -19,7 +19,7 @@
           "--throttle": "none|4g",
           "--plain": "Print line-oriented progress. Automatic when stderr is redirected or the terminal is smaller than 80×24.",
           "--saliency": "sum | heuristic. When omitted, select SUM if its model and ONNX runtime are available, otherwise use the built-in heuristic.",
-          "--model": "ONNX file",
+          "--model": "Explicit local SUM ONNX file; invalid graphs fail the audit. Default resolution uses PIVOI_SUM_ONNX, the checkout cache, then the versioned user cache.",
           "--record": "capture and validated live Jev cassettes",
           "--cassettes": "recording directory",
           "--recapture": "fetch the site in replay mode; still replay Jev",
@@ -36,20 +36,21 @@
           "--max-pcls": "score",
           "--max-ttfa": "milliseconds",
           "--max-hijacks": "integer",
-          "--max-churn": "ratio"
+          "--max-churn": "ratio",
+          "--format": "human | json | md. JSON emits a compact pivoi-summary/1 on stdout. Markdown contains per-device metrics and the five highest-ranked findings."
         }
       },
       "check": {
-        "usage": "pivoi check [--setup] [--plain]",
-        "purpose": "Check the runtime, sharp, playwright-core, and Chromium. Report the available saliency model and whether JEV_API_KEY is set. --setup installs missing Chromium and checks again.",
+        "usage": "pivoi check [--setup [--with-model]] [--plain]",
+        "purpose": "Check the runtime, sharp, playwright-core, Chromium, ONNX runtime, active model path and JEV_API_KEY. --setup installs missing Chromium. --setup --with-model downloads the pinned 213 MB FP32 SUM archive to the user cache, verifies compressed and expanded SHA-256, and atomically installs the graph.",
         "exitCodes": {
           "0": "ready",
           "1": "required dependency missing or setup failed"
         }
       },
       "diff": {
-        "usage": "pivoi diff <baseline> <current>",
-        "purpose": "Compare pCLS, TTFA, hijacks and Churn per device across standalone .html reports, audit folders, or explicit report JSON files. Every file uses pivoi-report/2 with devices and matching summary entries; absent devices and failed captures are reported explicitly. Folder inputs read report.html as their sole entry point."
+        "usage": "pivoi diff <baseline> <current> [--format human|json|md]",
+        "purpose": "Compare findings, pCLS, TTFA, hijacks and Churn per device across standalone .html reports, audit folders, or explicit report JSON files. Every file uses pivoi-report/3 with devices and matching summary entries; absent devices and failed captures are reported explicitly. Folder inputs read report.html as their sole entry point."
       },
       "self-verify": {
         "usage": "pivoi self-verify [--suite fast|full]",
@@ -58,6 +59,10 @@
       "review": {
         "usage": "pivoi review [--annotations FILE] [--corpus DIRECTORY] [--port 4173] [--no-open] | pivoi review --bundle [--annotations FILE] [--out FILE]",
         "purpose": "Drag rectangular focus boxes on blinded before/after screenshots, mark attention transfers and export screenshot-bound annotations. Only current rectangle annotations are accepted."
+      },
+      "mcp": {
+        "usage": "pivoi mcp",
+        "purpose": "Expose pivoi_audit, pivoi_diff and pivoi_inspect_frame over MCP stdio. Audit artifacts stay on disk."
       }
     }
   },
@@ -66,7 +71,7 @@
     "03-engine-saliency -> SaliencyFrames + StyleAnomalies",
     "01-core-math -> GroundedCandidates",
     "04-arbiter-jev -> ArbitratedFocusTimeline",
-    "01-core-math -> TimeSeriesMetrics",
+    "01-core-math -> TimeSeriesMetrics + DiagnosticFindings",
     "06-reporter -> JsonReport + SingleFileHtml + FilmstripPng"
   ],
   "compositionRoot": "tooling/entry.ts",
@@ -75,20 +80,21 @@
     "verify:pbt": "fast-check metric invariant suite with 1,000 runs per property",
     "verify:tla": "TLC checks CapturePipeline.tla",
     "verify:lean": "Lake builds MetricsInvariants.lean",
-    "verify:fixtures": "Chromium F01–F17 (including a slow overlay, separate desktop/mobile cold starts, continuous animation, a stalled image and a late render-blocking stylesheet), strict Jev and full audit replay, timeout fault, CLI exit-2 budget gate and CLI diff through the built CLI",
+    "verify:fixtures": "Chromium F01–F20 (including a slow overlay, separate desktop/mobile cold starts, continuous animation, a stalled image a late render-blocking stylesheet, unsized media, injected banners and hydration blocked by a long task), strict Jev and full audit replay, timeout fault, CLI exit-2 budget gate and CLI diff through the built CLI",
     "verify:report-ui": "Playwright property fuzzing of the generated report",
     "verify:jev-eval": "Compare focus and hijack predictions with human annotations. off evaluates local-saliency, on evaluates the Jev provider, and replay evaluates recorded provider responses.",
     "verify:full": "Run the offline gates locally, including TLA+/Lean formal checks, review UI tests, CPU ONNX inference, RGB preprocessing and static frame reuse with synthetic SUM (UI condition 3) graphs; reject invalid image-only graphs; write verification-manifest.json (pivoi-verification/1).",
     "verify:ci-fast": "CI PR verification gate (fast fixtures, skips TLA+/Lean and local-only review UI tests)",
-    "verify:ci-full": "CI main verification gate (all 21 fixtures, skips TLA+/Lean and local-only review UI tests)",
+    "verify:ci-full": "CI main verification gate (full fixture suite, skips TLA+/Lean and local-only review UI tests)",
     "verify:review": "Run local Playwright tests for the internal pivoi review annotation UI",
     "verify:sum": "Compare ONNX UI-condition inference against the upstream PyTorch output for a fixed tensor",
     "review:golden": "Serve the review sheet on loopback. Use --bundle for a self-contained offline HTML file.",
     "setup:formal": "Install the pinned TLC and Lean prerequisites",
     "setup:sum": "Export a pinned SUM checkpoint and verify numerical parity",
-    "corpus:build": "Build a review corpus from consecutive report frames and quarantine low-quality samples. The manifest report field points to a current pivoi-report/2 JSON file; every request requires device: desktop or mobile. Missing or failed device selections are rejected.",
+    "corpus:build": "Build a review corpus from consecutive report frames and quarantine low-quality samples. The manifest report field points to a current pivoi-report/3 JSON file; every request requires device: desktop or mobile. Missing or failed device selections are rejected.",
     "review:synthesize": "Validate rectangle JSONL and produce geometry/DOM associations without changing human annotations.",
-    "clean:artifacts": "Prune stale files under artifacts/ while preserving active .verifying locks, the latest N verify/eval runs (--keep), and recorded cassettes unless --include-cassettes or --all is passed."
+    "clean:artifacts": "Prune stale files under artifacts/ while preserving active .verifying locks, the latest N verify/eval runs (--keep), and recorded cassettes unless --include-cassettes or --all is passed.",
+    "verify:model-eval": "Recompute saliency, grounded candidates and local arbitration from the reviewed frame pairs. Accepts --model FILE or --heuristic, --corpus, --annotations, --out and optional --artifact. Reports accuracy by reviewer and exits 2 when a cohort misses the Top-1 or hijack recall target."
   },
   "schema": "packages/00-contracts/src/index.ts",
   "layers": [
@@ -118,7 +124,10 @@
     "F14": "14-device-cold-starts",
     "F15": "15-always-animating",
     "F16": "16-stalled-image",
-    "F17": "17-delayed-stylesheet"
+    "F17": "17-delayed-stylesheet",
+    "F18": "18-unsized-hero-image",
+    "F19": "19-injected-top-banner",
+    "F20": "20-long-task-dead-gaze"
   },
   "fixtureAssertions": "verification/fixtures-server/verify.ts",
   "evidence": [
@@ -173,9 +182,9 @@
     "continuity": "Local prior saliency estimate; unchanged selected semantic unit suppresses diversion, preserving raw provider choice"
   },
   "reportFormat": {
-    "schemaVersion": "pivoi-report/2",
+    "schemaVersion": "pivoi-report/3",
     "payload": "Single #data JSON script contains the complete devices and summary object, including screenshots, DOM evidence, and capture errors. JSON and HTML round-trip identically.",
-    "deviceReport": "Internal per-device evidence has required device, observation, staticReferenceFrame, dom, and qualityFlags.",
+    "deviceReport": "Each device report carries frame, DOM, observation, static-reference and quality evidence plus ranked root-cause findings with a frame, selectors, explanation and remediation.",
     "traces": "data/desktop-statechart.mmd, data/desktop-state-trace.jsonl and corresponding mobile files."
   }
 }
