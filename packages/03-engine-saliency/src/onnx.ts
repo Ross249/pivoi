@@ -10,11 +10,38 @@ interface StaticModel {
   predictBatch(items: readonly BatchItem[], signal: AbortSignal): Promise<SaliencyWeight[][]>;
   close(): Promise<void>;
 }
+interface WorkerConfig {
+  ortUrl: string;
+  path: string;
+  imageName: string;
+  conditionName: string;
+  outputName: string;
+  w: number;
+  h: number;
+}
+interface WorkerMessage {
+  ready?: boolean;
+  id?: number;
+  width?: number;
+  height?: number;
+  buffer?: ArrayBuffer;
+  error?: string;
+}
+
+interface WorkerListener {
+  entry: PooledWorker;
+  onMsg: (message: WorkerMessage) => void;
+  onErr: (error: unknown) => void;
+  onExit: (code: number) => void;
+}
+
+const staticScale = 0.025;
 
 const workerScript = `
 import { parentPort, workerData } from "node:worker_threads";
 const { InferenceSession, Tensor } = await import(workerData.ortUrl);
 const session = await InferenceSession.create(workerData.path, { executionProviders: ["cpu"], intraOpNumThreads: 2 });
+const condition = new Tensor("float32", new Float32Array([0, 0, 0, 1]), [1, 4]);
 parentPort.on("message", async message => {
   if (message.type === "close") {
     await session.release();
@@ -24,7 +51,7 @@ parentPort.on("message", async message => {
   try {
     const input = new Float32Array(message.buffer);
     const feeds = { [workerData.imageName]: new Tensor("float32", input, [1, 3, workerData.h, workerData.w]) };
-    feeds[workerData.conditionName] = new Tensor("float32", new Float32Array([0, 0, 0, 1]), [1, 4]);
+    feeds[workerData.conditionName] = condition;
     const result = (await session.run(feeds))[workerData.outputName];
     if (!result || result.type !== "float32") throw Error("ONNX output is missing a float32 saliency map.");
     const width = result.dims.at(-1) ?? 0;
@@ -61,105 +88,143 @@ async function preprocess(frame: CapturedFrame, w: number, h: number): Promise<F
 function sampleGrid(data: ArrayLike<number>, width: number, height: number, grid: { columns: number; rows: number }): SaliencyWeight[] {
   let max = 0;
   const values = Array.from({ length: grid.columns * grid.rows }, (_, index) => {
-    const x = Math.min(width - 1, Math.floor((index % grid.columns + 0.5) * width / grid.columns));
-    const y = Math.min(height - 1, Math.floor((Math.floor(index / grid.columns) + 0.5) * height / grid.rows));
-    const observed = Number(data[y * width + x] ?? 0);
-    if (!Number.isFinite(observed)) throw new Error("ONNX produced non-finite saliency.");
-    const value = Math.max(0, observed);
+    const col = index % grid.columns;
+    const row = Math.floor(index / grid.columns);
+    const x0 = Math.floor(col * width / grid.columns);
+    const x1 = Math.max(x0 + 1, Math.floor((col + 1) * width / grid.columns));
+    const y0 = Math.floor(row * height / grid.rows);
+    const y1 = Math.max(y0 + 1, Math.floor((row + 1) * height / grid.rows));
+    let sum = 0;
+    for (let y = y0; y < y1; y++) {
+      for (let x = x0; x < x1; x++) {
+        const observed = Number(data[y * width + x] ?? 0);
+        if (!Number.isFinite(observed)) throw new Error("ONNX produced non-finite saliency.");
+        sum += Math.max(0, observed);
+      }
+    }
+    const value = sum / ((x1 - x0) * (y1 - y0));
     max = Math.max(max, value);
     return value;
   });
-  return values.map(value => saliencyWeight(max ? value / max * 0.22 : 0));
+  return values.map(value => saliencyWeight(max ? value / max * staticScale : 0));
 }
 
-async function runWorkerPool(
-  inputs: Float32Array<ArrayBuffer>[],
-  items: readonly BatchItem[],
-  workerCount: number,
-  workerData: { ortUrl: string; path: string; imageName: string; conditionName: string; outputName: string; w: number; h: number },
-  signal: AbortSignal,
-): Promise<SaliencyWeight[][]> {
-  const outputs = Array.from<SaliencyWeight[]>({ length: items.length });
-  const workers: Worker[] = [];
-  let nextIndex = 0;
-  let completed = 0;
-  let settled = false;
+interface PooledWorker {
+  worker: Worker;
+  ready: boolean;
+  busy: boolean;
+}
 
-  return new Promise<SaliencyWeight[][]>((resolve, reject) => {
-    const terminateAll = () => {
-      void Promise.allSettled(workers.map(worker => worker.terminate()));
-    };
-    const fail = (error: unknown) => {
-      if (settled) return;
-      settled = true;
-      signal.removeEventListener("abort", onAbort);
-      terminateAll();
-      reject(error instanceof Error ? error : new Error(String(error)));
-    };
-    const onAbort = () => fail(signal.reason ?? new Error("ONNX inference was aborted."));
-    if (signal.aborted) {
-      onAbort();
-      return;
-    }
-    signal.addEventListener("abort", onAbort, { once: true });
+function createWorkerPool(workerData: WorkerConfig) {
+  const script = new URL("data:text/javascript," + encodeURIComponent(workerScript));
+  const pool: PooledWorker[] = [];
 
-    const dispatch = (worker: Worker) => {
-      if (settled) return;
-      if (nextIndex >= inputs.length) {
-        worker.postMessage({ type: "close" });
-        return;
+  return {
+    async run(
+      inputs: Float32Array<ArrayBuffer>[],
+      items: readonly BatchItem[],
+      workerCount: number,
+      signal: AbortSignal,
+    ): Promise<SaliencyWeight[][]> {
+      const outputs = Array.from<SaliencyWeight[]>({ length: items.length });
+      let nextIndex = 0;
+      let completed = 0;
+      let settled = false;
+
+      while (pool.length < workerCount) {
+        pool.push({ worker: new Worker(script, { workerData }), ready: false, busy: false });
       }
-      const id = nextIndex++;
-      const input = inputs[id];
-      if (!input) return;
-      const buffer = input.buffer;
-      worker.postMessage({ id, buffer }, [buffer]);
-    };
+      const active = pool.slice(0, workerCount);
+      for (const entry of active) entry.worker.ref();
 
-    const script = new URL("data:text/javascript," + encodeURIComponent(workerScript));
-    for (let i = 0; i < workerCount; i++) {
-      const worker = new Worker(script, { workerData });
-      workers.push(worker);
-      worker.on("message", (message: { ready?: boolean; id?: number; width?: number; height?: number; buffer?: ArrayBuffer; error?: string }) => {
-        if (settled) return;
-        if (message.ready) {
-          dispatch(worker);
-          return;
-        }
-        if (message.error) {
-          fail(new Error(message.error));
-          return;
-        }
-        if (message.id === undefined || !message.buffer || !message.width || !message.height) {
-          fail(new Error("ONNX worker returned an invalid message."));
-          return;
-        }
-        try {
-          const item = items[message.id];
-          if (!item) {
-            fail(new Error("ONNX worker returned an unknown frame id."));
-            return;
+      return new Promise<SaliencyWeight[][]>((resolve, reject) => {
+        const listeners: WorkerListener[] = [];
+        const detachAll = () => {
+          for (const { entry, onMsg, onErr, onExit } of listeners) {
+            entry.worker.off("message", onMsg);
+            entry.worker.off("error", onErr);
+            entry.worker.off("exit", onExit);
+            entry.busy = false;
+            entry.worker.unref();
           }
-          outputs[message.id] = sampleGrid(new Float32Array(message.buffer), message.width, message.height, item.grid);
-          completed++;
-          if (completed === items.length) {
-            settled = true;
-            signal.removeEventListener("abort", onAbort);
-            for (const active of workers) active.postMessage({ type: "close" });
-            resolve(outputs);
-            return;
-          }
-          dispatch(worker);
-        } catch (error) {
-          fail(error);
+        };
+        const fail = (error: unknown) => {
+          if (settled) return;
+          settled = true;
+          signal.removeEventListener("abort", onAbort);
+          detachAll();
+          void Promise.allSettled(pool.splice(0).map(entry => entry.worker.terminate()));
+          reject(error instanceof Error ? error : new Error(String(error)));
+        };
+        const onAbort = () => fail(signal.reason ?? new Error("ONNX inference was aborted."));
+        if (signal.aborted) {
+          onAbort();
+          return;
+        }
+        signal.addEventListener("abort", onAbort, { once: true });
+
+        const dispatch = (entry: PooledWorker) => {
+          if (settled || entry.busy || !entry.ready || nextIndex >= inputs.length) return;
+          const id = nextIndex++;
+          const input = inputs[id];
+          if (!input) return;
+          entry.busy = true;
+          entry.worker.postMessage({ id, buffer: input.buffer }, [input.buffer]);
+        };
+
+        for (const entry of active) {
+          const onMsg = (message: WorkerMessage) => {
+            if (settled) return;
+            if (message.ready) {
+              entry.ready = true;
+              dispatch(entry);
+              return;
+            }
+            entry.busy = false;
+            if (message.error) {
+              fail(new Error(message.error));
+              return;
+            }
+            if (message.id === undefined || !message.buffer || !message.width || !message.height) {
+              fail(new Error("ONNX worker returned an invalid message."));
+              return;
+            }
+            try {
+              const item = items[message.id];
+              if (!item) {
+                fail(new Error("ONNX worker returned an unknown frame id."));
+                return;
+              }
+              outputs[message.id] = sampleGrid(new Float32Array(message.buffer), message.width, message.height, item.grid);
+              completed++;
+              if (completed === items.length) {
+                settled = true;
+                signal.removeEventListener("abort", onAbort);
+                detachAll();
+                resolve(outputs);
+                return;
+              }
+              dispatch(entry);
+            } catch (error) {
+              fail(error);
+            }
+          };
+          const onErr = (error: unknown) => fail(error);
+          const onExit = (code: number) => {
+            if (!settled) fail(new Error(`ONNX worker exited with status ${code}.`));
+          };
+          listeners.push({ entry, onMsg, onErr, onExit });
+          entry.worker.on("message", onMsg);
+          entry.worker.on("error", onErr);
+          entry.worker.on("exit", onExit);
+          if (entry.ready) dispatch(entry);
         }
       });
-      worker.on("error", fail);
-      worker.on("exit", code => {
-        if (!settled && code !== 0) fail(new Error(`ONNX worker exited with status ${code}.`));
-      });
-    }
-  });
+    },
+    async close(): Promise<void> {
+      await Promise.allSettled(pool.splice(0).map(entry => entry.worker.terminate()));
+    },
+  };
 }
 
 export async function loadStaticModel(path: string): Promise<StaticModel> {
@@ -184,10 +249,14 @@ export async function loadStaticModel(path: string): Promise<StaticModel> {
     const inputHeight = h;
     const inputWidth = w;
     const ortUrl = import.meta.resolve("onnxruntime-node");
+    const conditionTensor = new Tensor("float32", new Float32Array([0, 0, 0, 1]), [1, 4]);
+    const pool = createWorkerPool({ ortUrl, path, imageName, conditionName, outputName: outName, w: inputWidth, h: inputHeight });
 
     async function predictOne(input: Float32Array<ArrayBuffer>, grid: { columns: number; rows: number }): Promise<SaliencyWeight[]> {
-      const feeds: Record<string, InstanceType<typeof Tensor>> = { [imageName]: new Tensor("float32", input, [1, 3, inputHeight, inputWidth]) };
-      feeds[conditionName] = new Tensor("float32", new Float32Array([0, 0, 0, 1]), [1, 4]);
+      const feeds: Record<string, InstanceType<typeof Tensor>> = {
+        [imageName]: new Tensor("float32", input, [1, 3, inputHeight, inputWidth]),
+        [conditionName]: conditionTensor,
+      };
       const result = (await session.run(feeds))[outName];
       if (!result || result.type !== "float32") throw new Error("ONNX output is missing a float32 saliency map.");
       const width = result.dims.at(-1) ?? 0, height = result.dims.at(-2) ?? 0;
@@ -203,8 +272,8 @@ export async function loadStaticModel(path: string): Promise<StaticModel> {
         if (!items.length) return [];
         const inputs = await Promise.all(items.map(item => preprocess(item.frame, inputWidth, inputHeight)));
         signal.throwIfAborted();
-        const workerCount = Math.min(items.length, Math.max(1, Math.floor(availableParallelism() / 2)), 4);
-        if (items.length === 1 || workerCount <= 1) {
+        const maxSlots = Math.min(items.length, Math.max(1, Math.floor(availableParallelism() / 2)), 4);
+        if (items.length === 1 || maxSlots <= 1) {
           const outputs: SaliencyWeight[][] = [];
           for (const [index, input] of inputs.entries()) {
             signal.throwIfAborted();
@@ -214,15 +283,18 @@ export async function loadStaticModel(path: string): Promise<StaticModel> {
           }
           return outputs;
         }
-        return runWorkerPool(
-          inputs,
-          items,
-          workerCount,
-          { ortUrl, path, imageName, conditionName, outputName: outName, w: inputWidth, h: inputHeight },
-          signal,
-        );
+        const [firstInput, ...restInputs] = inputs;
+        const [firstItem, ...restItems] = items;
+        if (!firstInput || !firstItem) return [];
+        const [firstOutput, restOutputs] = await Promise.all([
+          predictOne(firstInput, firstItem.grid),
+          pool.run(restInputs, restItems, Math.min(restItems.length, maxSlots - 1), signal),
+        ]);
+        return [firstOutput, ...restOutputs];
       },
-      close: () => session.release(),
+      async close() {
+        await Promise.allSettled([pool.close(), session.release()]);
+      },
     };
   } catch (error) {
     await session.release();

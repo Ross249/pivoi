@@ -338,9 +338,9 @@ test("CLI-5 progressPrinter reports the fixed total limit and omits empty loadin
 
 test("CLI-6 bare domains, --jev-mode=ON/OFF, -h, and check command parse cleanly", () => {
   assert.deepEqual(parseArguments(["-h"]), { kind: "help" });
-  assert.deepEqual(parseArguments(["check"]), { kind: "check", setup: false, plain: false });
+  assert.deepEqual(parseArguments(["check"]), { kind: "check", setup: false, withModel: false, plain: false });
   assert.deepEqual(parseArguments(["check", "--setup", "--plain"]), {
-    kind: "check", setup: true, plain: true,
+    kind: "check", setup: true, withModel: false, plain: true,
   });
   assert.equal(normalizeTargetUrl("example.com"), "https://example.com/");
   assert.equal(normalizeTargetUrl("example.com/pricing?a=1"), "https://example.com/pricing?a=1");

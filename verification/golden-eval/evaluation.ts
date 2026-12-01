@@ -24,6 +24,8 @@ export const defaultThresholds = {
   tokensPer15Frames: 14000,
   p95LatencyMs: 1800,
 };
+export const minimumCalibrationSamples = 30;
+
 function readiness(rows: Sample[]) {
   const reviewed = rows.filter((row) => row.review !== null),
     valid = reviewed.filter((row) => !row.review?.invalid);
@@ -33,7 +35,7 @@ function readiness(rows: Sample[]) {
     status:
       reviewed.length !== rows.length
         ? "awaiting-human-review"
-        : valid.length < 30
+        : valid.length < minimumCalibrationSamples
           ? "insufficient-valid-samples"
           : "ready",
   };

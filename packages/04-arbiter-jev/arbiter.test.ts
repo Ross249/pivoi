@@ -545,8 +545,8 @@ test("JEV-9 local arbiter resists micro-change jitter on near-still frames and s
   assert.equal(injectedBanner.attribution, "CLS_HIJACK");
 });
 
-test("JEV-10 V2-tuned local arbiter retains focus on active reflow, localized media updates, and weak settled views", () => {
-  const activeReflow = localChoice(arbiterStateSchema.parse({
+test("JEV-10 local arbiter aligns static-or-reflow with none, keeps focus on active shifts, and separates real CLS hijacks from normal loads", () => {
+  const pureReflow = localChoice(arbiterStateSchema.parse({
     transition: "layout",
     observation: { beforeBlank: false, change: 0.5, peak: 1 },
     candidates: [
@@ -572,7 +572,110 @@ test("JEV-10 V2-tuned local arbiter retains focus on active reflow, localized me
       },
     ],
   }));
-  assert.notEqual(activeReflow.index, null, "Active reflow with real visual change must keep focus on a changed candidate.");
+  assert.equal(pureReflow.index, null, "Pure reflow without new elements or large shifts returns no clear focus, matching remote Jev.");
+  assert.equal(pureReflow.attribution, "NORMAL");
+
+  const activeShiftWithNew = localChoice(arbiterStateSchema.parse({
+    transition: "layout",
+    observation: { beforeBlank: false, change: 0, peak: 0.5 },
+    candidates: [
+      {
+        label: "New section",
+        role: "heading",
+        position: "center",
+        weight: "strong",
+        motion: false,
+        interactive: false,
+        visualChange: { mean: 0.5, peak: 1, share: 0.5, changedArea: 1 },
+      },
+      {
+        label: "Moved link",
+        role: "link",
+        position: "center",
+        weight: "strong",
+        motion: false,
+        interactive: true,
+        displacement: 0.5,
+        visualChange: { mean: 0.5, peak: 1, share: 0.5, changedArea: 1 },
+      },
+    ],
+  }));
+  assert.notEqual(activeShiftWithNew.index, null, "Layout transition with newly appeared elements and large shifts retains focus.");
+
+  const normalLayoutLoad = localChoice(arbiterStateSchema.parse({
+    transition: "layout",
+    priorFocus: { label: "Logo", role: "image", currentIndex: null, stationary: false },
+    observation: { beforeBlank: false, change: 0.75, peak: 1 },
+    candidates: [
+      {
+        label: "Headline",
+        role: "heading",
+        position: "center",
+        weight: "strong",
+        motion: false,
+        interactive: false,
+        visualChange: { mean: 1, peak: 1, share: 0.5, changedArea: 1 },
+      },
+      {
+        label: "Sign in",
+        role: "button",
+        position: "center",
+        weight: "strong",
+        motion: false,
+        interactive: true,
+        visualChange: { mean: 1, peak: 1, share: 0.25, changedArea: 1 },
+      },
+      {
+        label: "Learn more",
+        role: "link",
+        position: "center",
+        weight: "strong",
+        motion: false,
+        interactive: true,
+        visualChange: { mean: 1, peak: 1, share: 0.25, changedArea: 1 },
+      },
+    ],
+  }));
+  assert.equal(normalLayoutLoad.attribution, "NORMAL", "Normal progressive load with all-new elements must not false-positive as CLS_HIJACK.");
+
+  const displacedPriorHijack = localChoice(arbiterStateSchema.parse({
+    transition: "layout",
+    priorFocus: { label: "Main headline", role: "heading", currentIndex: 1, stationary: false },
+    observation: { beforeBlank: false, change: 0.75, peak: 1 },
+    candidates: [
+      {
+        label: "Accept cookies",
+        role: "button",
+        position: "center",
+        weight: "strong",
+        motion: true,
+        interactive: true,
+        visualChange: { mean: 0.75, peak: 1, share: 0.5, changedArea: 1 },
+      },
+      {
+        label: "Main headline",
+        role: "heading",
+        position: "center",
+        weight: "strong",
+        motion: false,
+        interactive: false,
+        displacement: 0.75,
+        visualChange: { mean: 0.75, peak: 1, share: 0.5, changedArea: 1 },
+      },
+      {
+        label: "Search",
+        role: "button",
+        position: "edge",
+        weight: "moderate",
+        motion: false,
+        interactive: true,
+        displacement: 0.75,
+        visualChange: { mean: 0.75, peak: 1, share: 0.25, changedArea: 1 },
+      },
+    ],
+  }));
+  assert.equal(displacedPriorHijack.index, 0);
+  assert.equal(displacedPriorHijack.attribution, "CLS_HIJACK");
 
   const localizedMedia = localChoice(arbiterStateSchema.parse({
     transition: "steady",

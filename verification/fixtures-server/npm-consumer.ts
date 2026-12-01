@@ -1,13 +1,14 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { readdir, readFile } from "node:fs/promises";
+import { copyFile, mkdir, readdir, readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import type { Browser } from "playwright-core";
 import type sharpNamespace from "sharp";
+import { userModelPath } from "../../tooling/check.ts";
 
 interface ConsumerReport {
   mode: string;
@@ -54,6 +55,16 @@ const noJevEnv: NodeJS.ProcessEnv = {
   PIVOI_JEV_MOCK_ENDPOINT: "",
   PIVOI_SUM_ONNX: "",
 };
+const browserPath = chromium.executablePath();
+const marker = "ms-playwright";
+const browserCache = process.env.PLAYWRIGHT_BROWSERS_PATH || browserPath.slice(0, browserPath.lastIndexOf(marker) + marker.length);
+const cacheEnv: NodeJS.ProcessEnv = {
+  ...noJevEnv, XDG_CACHE_HOME: resolve(output, "user-cache"), LOCALAPPDATA: resolve(output, "user-cache"),
+  PLAYWRIGHT_BROWSERS_PATH: browserCache,
+};
+const cachedModel = userModelPath(cacheEnv);
+await mkdir(dirname(cachedModel), { recursive: true });
+await copyFile(fileURLToPath(new URL("saliency-probe.onnx", import.meta.url)), cachedModel);
 const jevEnv: NodeJS.ProcessEnv = {
   ...process.env,
   PIVOI_SUM_ONNX: "",
@@ -64,6 +75,9 @@ const cli = (args: string[], env: NodeJS.ProcessEnv = noJevEnv) =>
 assert.equal((await cli(["--version"])).stdout.trim(), manifest.version);
 assert.match((await cli(["--help"])).stdout, /--jev-mode=OFF\|ON/u);
 const offlineCheck = (await cli(["check", "--plain"], noJevEnv)).stdout.trim();
+const cachedCheck = (await cli(["check", "--plain"], cacheEnv)).stdout;
+assert.match(cachedCheck, /sum \(onnx · cached\)/u);
+assert.ok(cachedCheck.includes(cachedModel));
 console.log(offlineCheck);
 assert.match(offlineCheck, /chromium/u);
 if (hasLiveKey) {
@@ -243,6 +257,7 @@ try {
   }[] = [
     { name: "no-jev-heuristic", jevMode: "OFF", mode: "off", saliency: "heuristic", env: noJevEnv, verifyHtml: true },
     { name: "no-jev-sum-onnx", jevMode: "OFF", mode: "off", saliency: "sum", file: "saliency-probe.onnx", env: noJevEnv, verifyHtml: false },
+    { name: "user-cache-sum-onnx", jevMode: "OFF", mode: "off", saliency: "sum", env: cacheEnv, verifyHtml: false },
     { name: "live-jev-heuristic", jevMode: "ON", mode: "on", saliency: "heuristic", env: jevEnv, verifyHtml: true },
   ];
   for (const spec of runs) {

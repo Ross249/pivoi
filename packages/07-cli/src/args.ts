@@ -43,7 +43,7 @@ export interface RunOptions {
 
 export type Command =
   | { kind: "help" | "version" }
-  | { kind: "check"; setup: boolean; plain: boolean }
+  | { kind: "check"; setup: boolean; withModel: boolean; plain: boolean }
   | { kind: "run"; options: RunOptions }
   | {
       kind: "review";
@@ -92,6 +92,7 @@ const booleans = new Set([
   "bundle",
   "plain",
   "setup",
+  "with-model",
 ]);
 
 const portOnlyPattern = /^:\d{1,5}(?:[/?#].*)?$/u;
@@ -170,16 +171,19 @@ export function parseArguments(argv: readonly string[]): Command {
     flags.set(flag, value);
   }
   if (kind === "check") {
-    const allowed = ["setup", "plain"];
+    const allowed = ["setup", "with-model", "plain"];
+    if (flags.has("with-model") && !flags.has("setup")) throw new Error("Use --with-model with pivoi check --setup.");
     if (positional.length || [...flags.keys()].some((key) => !allowed.includes(key))) {
-      throw new Error("Usage: pivoi check [--setup] [--plain]");
+      throw new Error("Usage: pivoi check [--setup [--with-model]] [--plain]");
     }
     return {
       kind,
       setup: flags.has("setup"),
+      withModel: flags.has("with-model"),
       plain: flags.has("plain"),
     };
   }
+  if (flags.has("with-model")) throw new Error("Use --with-model with pivoi check --setup.");
   if (flags.has("setup")) {
     throw new Error("Use --setup with pivoi check.");
   }

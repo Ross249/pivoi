@@ -84,6 +84,7 @@ export interface SaliencyResult {
 }
 export interface SaliencyPort {
   analyze(bundle: CaptureBundle, signal: AbortSignal): Promise<Result<SaliencyResult>>;
+  close?(): Promise<void>;
 }
 export interface ArbiterInput {
   candidates: readonly CandidateFocus[];
