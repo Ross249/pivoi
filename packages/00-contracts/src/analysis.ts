@@ -1,6 +1,6 @@
 import * as z from "zod";
 import { auditErrorSchema } from "./errors.ts";
-import { captureEndSchema, captureEventSchema, deviceSchema, domSnapshotSchema, framePhaseSchema } from "./capture.ts";
+import { captureEndSchema, captureEventSchema, deviceSchema, domSnapshotSchema, framePhaseSchema, maxKeyframes } from "./capture.ts";
 import {
   changeMapSchema,
   countSchema,
@@ -19,7 +19,7 @@ import {
 } from "./primitives.ts";
 import { nodeRoleSchema } from "./capture.ts";
 
-export const schemaVersion = "pivoi-report/2";
+export const schemaVersion = "pivoi-report/3";
 export const arbiterSchemaVersion = "pivoi-jev/5";
 export const visualChangeSchema = z.strictObject({
   mean: normalizedRatioSchema,
@@ -155,6 +155,21 @@ export const hijackSchema = z.strictObject({
   category: attributionSchema.exclude(["NORMAL"]),
   distance: pixelSizeSchema,
 });
+export const diagnosticFindingSchema = z.strictObject({
+  id: z.string().min(1).max(1100),
+  code: z.enum(["UNSIZED_MEDIA_SHIFT", "INJECTED_CONTENT_HIJACK", "FONT_REFLOW_SHIFT", "SKELETON_MISMATCH",
+    "PERIPHERAL_ANIMATION_DISTRACTION", "HYDRATION_DEAD_GAZE"]),
+  severity: z.enum(["critical", "warning", "info"]),
+  frameId: frameIdSchema,
+  timestampMs: timestampMsSchema,
+  impactMetric: z.enum(["pCLS", "hijackCount", "focalDeadGazeMs", "churn", "TTFA"]),
+  victimSelector: cssSelectorSchema.nullable(),
+  culpritSelector: cssSelectorSchema.nullable(),
+  title: z.string().min(1).max(120),
+  explanation: z.string().min(1).max(512),
+  remediation: z.string().min(1).max(512),
+});
+export type DiagnosticFinding = z.infer<typeof diagnosticFindingSchema>;
 export const metricsSchema = z.strictObject({
   pCLS: scoreSchema,
   rawCLS: scoreSchema,
@@ -203,6 +218,7 @@ export const deviceReportSchema = z
     shifts: z.array(shiftAttributionSchema),
     hijacks: z.array(hijackSchema),
     anomalies: z.array(anomalySchema),
+    findings: z.array(diagnosticFindingSchema).max(maxKeyframes * diagnosticFindingSchema.shape.code.options.length),
     metrics: metricsSchema,
     degradations: z.array(auditErrorSchema),
   })
@@ -210,6 +226,9 @@ export const deviceReportSchema = z
     (report) =>
       report.metrics.hijackCount === report.hijacks.length &&
       report.metrics.entropy.length === report.frames.length &&
+      new Set(report.findings.map(finding => finding.id)).size === report.findings.length &&
+      report.findings.every(finding => finding.timestampMs <= report.durationMs &&
+        report.frames.some(frame => frame.frameId === finding.frameId)) &&
       report.ttiMs <= report.durationMs &&
       report.metrics.pCLS <= report.metrics.rawCLS + 1e-9 &&
       report.frames.every(

@@ -5,7 +5,7 @@ import {
   type PageScale, type TimestampMs, type Viewport,
 } from "@pivoi/contracts";
 import { waitForFrameAck } from "./barriers.ts";
-import { computedStyles, decodeDom } from "./dom.ts";
+import { computedStyles, decodeDom, type MediaSizes } from "./dom.ts";
 
 const tailMinMeanChange = 0.00025;
 const tailMinPeakChange = 0.04;
@@ -37,6 +37,7 @@ function nearest(frames: CapturedFrame[], time: TimestampMs) {
 
 export class Screencast {
   readonly frames: CapturedFrame[] = [];
+  readonly mediaSizes: MediaSizes = new Map();
   #accepting = true;
   #nextId = 1;
   #generation = 0;
@@ -95,6 +96,7 @@ export class Screencast {
 
   navigate(resetCommitted = false): void {
     this.#generation++;
+    this.mediaSizes.clear();
     this.#latest = undefined;
     this.#lastImage = "";
     this.#firstPaintMs = undefined;
@@ -201,7 +203,7 @@ export class Screencast {
       const skew = Math.max(Math.abs(before - sampleTimestamp), Math.abs(after - sampleTimestamp));
       domSkewMs = timestampMs(skew);
       if (skew <= maxDomSkewMs) {
-        dom = { id: this.#nextId, timestampMs: midpoint, skewMs: timestampMs(skew), nodes: decodeDom(snapshot, this.frame, this.viewport, scale) };
+        dom = { id: this.#nextId, timestampMs: midpoint, skewMs: timestampMs(skew), nodes: decodeDom(snapshot, this.frame, this.viewport, scale, this.mediaSizes) };
       } else if (reportDegradation) {
         this.degrade("DOM_SNAPSHOT_STALE", "One or more frames exceeded the 50ms DOM alignment bound.");
       }

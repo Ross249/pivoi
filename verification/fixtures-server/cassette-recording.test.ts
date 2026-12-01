@@ -36,7 +36,7 @@ test("record:cassettes consumes the current artifact layout for all eight fixtur
           staticPeak: 1, entropy: 0, staleDom: true,
           observation: { beforeBlank: true, change: 0, peak: 0 }, staticReferenceFrame: null, dom: null, qualityFlags: [],
         }],
-        captureEvents: [], shifts: [], hijacks: [], anomalies: [], degradations: [],
+        captureEvents: [], shifts: [], hijacks: [], anomalies: [], findings: [], degradations: [],
         metrics: {
           pCLS: 0, rawCLS: 0, TTFA: 100, AHI: 0, churn: 0, closedLoopDistance: 0,
           hijackCount: 0, focalDeadGazeMs: 0, focalDeadGazeSelector: null,

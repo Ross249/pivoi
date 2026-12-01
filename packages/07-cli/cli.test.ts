@@ -185,7 +185,7 @@ async function makeMockPorts(metricsOverrides: Partial<{
         hijackCount: count(hijackCount), focalDeadGazeMs: timestampMs(0), focalDeadGazeSelector: null,
         entropy: bundle.frames.map(item => ({ frameId: item.id, timestampMs: item.timestampMs, bits: score(0) })),
       },
-      shifts: [],
+      shifts: [], findings: [],
       hijacks: Array.from({ length: hijackCount }, () => ({
         timestampMs: timestampMs(100), frameId: frame.id, selector: null, category: "CLS_HIJACK" as const, distance: 100 as never,
       })),

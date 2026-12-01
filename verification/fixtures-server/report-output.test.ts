@@ -31,7 +31,7 @@ async function report(device: "desktop" | "mobile", ttfa = 100): Promise<DeviceR
       source: "local", attribution: "NORMAL", map: { columns: 1, rows: 1, values: [1] },
       pixelChange: 0, motionPeak: 0, staticPeak: 1, entropy: 0, staleDom: true,
       observation: { beforeBlank: true, change: 0, peak: 0 }, staticReferenceFrame: null, dom: null, qualityFlags: [] }],
-    captureEvents: [], shifts: [], hijacks: [], anomalies: [], degradations: [],
+    captureEvents: [], shifts: [], hijacks: [], anomalies: [], findings: [], degradations: [],
     metrics: { pCLS: 0, rawCLS: 0, TTFA: ttfa, AHI: 0, churn: 1, closedLoopDistance: 0,
       hijackCount: 0, focalDeadGazeMs: 0, focalDeadGazeSelector: null,
       entropy: [{ frameId: 1, timestampMs: 100, bits: 0 }] },
@@ -163,7 +163,7 @@ test("REPORT-IO3 CLI opens the report file inside an HTML-named output folder", 
         }) });
       } },
       math: { qualityFlags: () => [], ground: () => [], measure: () => ({
-        metrics: sample.metrics, shifts: [], hijacks: [], anomalies: [], degradations: [],
+        metrics: sample.metrics, shifts: [], hijacks: [], anomalies: [], findings: [], degradations: [],
       }) },
     };
     let opened = "", stderr = "", stdout = "";

@@ -112,6 +112,7 @@ async function verifyLint(): Promise<void> {
     ["07-cli", "export function first(items: readonly string[]): string { return items[0]!; }", "typescript(no-non-null-assertion)"],
     ["07-cli", 'import { test } from "node:test"; void test;', "eslint(no-restricted-imports)"],
     ["00-contracts", 'export const oldReport = "pivoi-report/1";', "gaze(single-contract-format)"],
+    ["00-contracts", 'export const retiredReport = "pivoi-report/2";', "gaze(single-contract-format)"],
     ["00-contracts", 'export const oldBundle = "pivoi-report-bundle/1";', "gaze(single-contract-format)"],
     ["07-cli", 'export const flag = "--offline-jev";', "gaze(single-contract-format)"],
     ["07-cli", 'export const flag = "--max-wait-for-load";', "gaze(single-contract-format)"],
@@ -149,7 +150,7 @@ async function verifyLint(): Promise<void> {
     written.push({ file: retiredCapture, expected: "gaze(single-contract-format)" });
     const currentContracts = join(toolingDir, "positive-contracts.ts");
     await writeFile(currentContracts, [
-      'export const report = { schemaVersion: "pivoi-report/2", devices: {} };',
+      'export const report = { schemaVersion: "pivoi-report/3", devices: {} };',
       'export const captureVersion = "pivoi-capture/2";',
       'export interface Snapshot { schemaVersion: "pivoi-verification/1"; }',
       'export const port = { fallback: "local", clipboard: "copy" };',

@@ -21,6 +21,17 @@ export const probeSource = `
     const path = steps.join(" > ");
     return path.length <= 1024 ? path : null;
   };
+  const recordMedia = media => {
+    if (!(media instanceof HTMLImageElement || media instanceof HTMLVideoElement) || !media.currentSrc || media.currentSrc.length > 2048) return;
+    const width = media.naturalWidth || media.videoWidth, height = media.naturalHeight || media.videoHeight;
+    const target = selector(media);
+    if (target && width > 0 && height > 0) send("MEDIA_SIZE", performance.now(), {selector:target, src:media.currentSrc, width, height});
+  };
+  document.addEventListener("load", event => recordMedia(event.target), true);
+  document.addEventListener("loadedmetadata", event => recordMedia(event.target), true);
+  document.addEventListener("DOMContentLoaded", () => {
+    for (const media of document.querySelectorAll("img, video")) recordMedia(media);
+  }, {once:true});
    const box = rect => {
      const scale = window.visualViewport?.scale ?? 1;
      return {x:rect.x*scale, y:rect.y*scale, width:rect.width*scale, height:rect.height*scale};

@@ -554,3 +554,142 @@ test("MATH-13 nearestAlignedNodes prefers post-keyframe, closer, or newly mounte
   const shiftedCaseACands = coreMath.ground(shiftedCaseABundle, caseASense);
   assert.equal(shiftedCaseACands.some((c) => c.selector === "#popup"), false, "Must never cross a future layout shift to read forward DOM.");
 });
+
+test("Diagnostics attribute focal displacement only to supported, horizontally aligned causes", async () => {
+  const { captureBundleSchema, focusFrameSchema, saliencyFrameSchema } = await import("@pivoi/contracts");
+  const { coreMath } = await import("./src/index.ts");
+  const box = (x: number, y: number, height: number) => ({ x, y, width: 100, height });
+  const node = (selector: string, tag: string, role: string, rect: ReturnType<typeof box>) => ({
+    selector, tag, label: selector, role, rect, depth: 2, interactive: role === "button",
+    pendingHydration: false, fontSize: 20, color: "", background: "",
+  });
+  function run(kind: "img" | "banner", reserved: boolean, x: number, stale: boolean, diverted: boolean,
+    options: { unloaded?: boolean; outOfFlow?: boolean; noEvent?: boolean; unrelated?: boolean; growth?: number } = {}) {
+    const victim = node("#primary-cta", "button", "button", box(100, 100, 40));
+    const moved = { ...victim, rect: box(100, 200, 40) };
+    const culprit = { ...node("#insert", kind === "img" ? "img" : "div", kind === "img" ? "image" : "banner", box(x, 0, options.growth ?? 100)),
+      ...(options.outOfFlow ? { outOfFlow: true } : {}),
+      ...(kind === "img" && !options.unloaded ? { intrinsicSize: { width: 100, height: 100 } } : {}),
+      ...(kind === "img" ? { hasExplicitAspectRatio: reserved } : {}) };
+    const frames = [[victim], [moved, culprit]].map((nodes, i) => ({
+      id: i + 1, png: "AA==", timestampMs: 100 + 300 * i, staleDom: stale && i === 0,
+      dom: stale && i === 0 ? null : { id: i + 1, timestampMs: 100 + 300 * i, skewMs: 0, nodes },
+    }));
+    const bundle = captureBundleSchema.parse({ url: "https://example.org", viewport, frames,
+      events: options.noEvent ? [] : [{ kind: "LAYOUT_SHIFT", timestampMs: 390, hadRecentInput: false, score: 0.2,
+        sources: [{ selector: victim.selector, previous: victim.rect, current: options.unrelated ? box(180, 100, 40) : moved.rect }] }],
+      ttiMs: 400, durationMs: 400, endedBy: "QUIET", degradations: [] });
+    const senses = frames.map(f => saliencyFrameSchema.parse({ frameId: f.id, map: { columns: 1, rows: 1, values: [1] },
+      motionPeak: 1, staticPeak: 1, change: 0.1, motionPoint: null, entropy: 0, anomalies: [] }));
+    const focused = [victim, diverted ? culprit : moved].map((target, i) => {
+      return focusFrameSchema.parse({ frameId: i + 1, timestampMs: 100 + 300 * i, focus: {
+        frameId: i + 1, selector: target.selector, label: target.label, role: target.role, rect: target.rect,
+        point: { x: target.rect.x + 50, y: target.rect.y + target.rect.height / 2 },
+        saliency: 1, motion: 1, interactive: target.interactive, pendingHydration: false },
+        candidates: [], confidence: 1, source: "local", attribution: diverted ? "CLS_HIJACK" : "NORMAL" });
+    });
+    return coreMath.measure(bundle, senses, focused).findings;
+  }
+  const image = run("img", false, 100, false, false);
+  assert.deepEqual(image.map(f => [f.code, f.culpritSelector, f.victimSelector]), [["UNSIZED_MEDIA_SHIFT", "#insert", "#primary-cta"]]);
+  assert.deepEqual(run("img", true, 100, false, false), []);
+  assert.deepEqual(run("img", false, 350, false, false), []);
+  assert.deepEqual(run("img", false, 100, true, false), []);
+  assert.deepEqual(run("banner", false, 100, false, false), []);
+  assert.deepEqual(run("img", false, 100, false, false, { unloaded: true }), []);
+  assert.deepEqual(run("img", false, 100, false, false, { unrelated: true }), []);
+  assert.deepEqual(run("img", false, 100, false, false, { noEvent: true }), []);
+  assert.deepEqual(run("img", false, 100, false, false, { growth: 10 }), []);
+  assert.deepEqual(run("banner", false, 100, false, true, { outOfFlow: true }), []);
+  fc.assert(fc.property(fc.integer({ min: -50, max: 340 }), fc.boolean(), fc.boolean(), fc.boolean(), (x, stale, diverted, fixed) => {
+    const result = run("banner", false, x, stale, diverted, { outOfFlow: fixed });
+    assert.deepEqual(result, run("banner", false, x, stale, diverted, { outOfFlow: fixed }));
+    const expected = x > 0 && x < 200 && !stale && diverted && !fixed;
+    assert.deepEqual(result.map(f => [f.code, f.culpritSelector, f.victimSelector]),
+      expected ? [["INJECTED_CONTENT_HIJACK", "#insert", "#primary-cta"]] : []);
+    assert.ok(result.length <= 6 * 2);
+  }), settings);
+});
+
+test("Hydration diagnoses use the measured focus window and the longest overlapping task", async () => {
+  const { captureBundleSchema, focusFrameSchema } = await import("@pivoi/contracts");
+  const { coreMath } = await import("./src/index.ts");
+  const focus = focusFrameSchema.parse({ frameId: 1, timestampMs: 100, source: "local", confidence: 1, attribution: "NORMAL",
+    candidates: [], focus: { frameId: 1, selector: "#buy", label: "Buy", role: "button", rect: { x: 5, y: 5, width: 50, height: 20 },
+      point: { x: 30, y: 15 }, saliency: 1, motion: 0, interactive: true, pendingHydration: true } });
+  fc.assert(fc.property(fc.integer({ min: 0, max: 1_000 }), fc.integer({ min: 60, max: 200 }), (duration, length) => {
+    const bundle = captureBundleSchema.parse({ url: "https://example.org", viewport,
+      frames: [{ id: 1, timestampMs: 100, dom: null, staleDom: true, png: "AA==" }],
+      events: [{ kind: "LONG_TASK", timestampMs: 20, durationMs: 80 }, { kind: "LONG_TASK", timestampMs: 100, durationMs: 55 },
+        { kind: "LONG_TASK", timestampMs: 155, durationMs: length }, { kind: "HYDRATED", timestampMs: 100 + duration,
+          selector: "#buy", evidence: "listener" }, { kind: "LONG_TASK", timestampMs: 100 + duration, durationMs: 1200 }]
+        .sort((a, b) => a.timestampMs - b.timestampMs), ttiMs: 2300, durationMs: 2300, endedBy: "QUIET", degradations: [] });
+    const measured = coreMath.measure(bundle, [], [focus]);
+    assert.equal(measured.metrics.focalDeadGazeMs, duration);
+    assert.equal(measured.findings.length, Number(duration >= 250));
+    const finding = measured.findings[0];
+    if (finding) {
+      assert.equal(finding.victimSelector, "#buy");
+      assert.equal(finding.culpritSelector, null);
+      assert.ok(finding.explanation.includes(`A ${length} ms main-thread task began at 155 ms`));
+    }
+  }), settings);
+});
+
+test("A peripheral hijack can diagnose edge motion without a style anomaly, while central movement stays unflagged", async () => {
+  const { diagnose } = await import("./src/diagnostics.ts");
+  const { captureBundleSchema, focusFrameSchema, hijackSchema, saliencyFrameSchema } = await import("@pivoi/contracts");
+  const frames = [100, 200].map((ms, i) => ({ id: i + 1, timestampMs: ms, dom: null, staleDom: true, png: "AA==" }));
+  const bundle = captureBundleSchema.parse({ frames, url: "https://example.org", viewport,
+    events: [], ttiMs: 200, durationMs: 200, endedBy: "QUIET", degradations: [] });
+  const timeline = frames.map(f => focusFrameSchema.parse({ frameId: f.id, timestampMs: f.timestampMs,
+    source: "local", confidence: 0, attribution: "NORMAL", candidates: [], focus: null }));
+  const hijack = hijackSchema.parse({ frameId: 2, timestampMs: 200, category: "PERIPHERAL_MOTION_DISTRACTION",
+    distance: 500, selector: "#bubble" });
+  function detect(x: number, y: number, hasHijack: boolean) {
+    const senses = frames.map(f => saliencyFrameSchema.parse({ frameId: f.id, map: { columns: 1, rows: 1, values: [1] },
+      motionPeak: 1, staticPeak: 1, change: 0.01, motionPoint: { x, y }, entropy: 0, anomalies: [] }));
+    return diagnose(bundle, timeline, senses, { shifts: [], hijacks: hasHijack ? [hijack] : [] }, { frame: undefined, value: timestampMs(0) });
+  }
+  assert.deepEqual(detect(630, 470, true).map(f => [f.code, f.culpritSelector, f.victimSelector]),
+    [["PERIPHERAL_ANIMATION_DISTRACTION", "#bubble", null]]);
+  assert.deepEqual(detect(320, 240, true), []);
+  assert.deepEqual(detect(630, 470, false), []);
+
+  const normalAnomalies = frames.map((f, i) => saliencyFrameSchema.parse({ frameId: f.id, map: { columns: 1, rows: 1, values: [1] },
+    motionPeak: 1, staticPeak: 1, change: 0.05, motionPoint: { x: 630, y: 470 }, entropy: 0,
+    anomalies: i === 1 ? [{ code: "PERIPHERAL_MOTION_DISTRACTION", frameId: f.id, timestampMs: f.timestampMs, selector: "#hero", magnitude: score(0.8) }] : [] }));
+  assert.deepEqual(diagnose(bundle, timeline, normalAnomalies, { shifts: [], hijacks: [] }, { frame: undefined, value: timestampMs(0) }), [],
+    "First-paint or non-hijack peripheral anomalies with NORMAL attribution must not emit false-positive findings.");
+});
+
+test("Diagnostics resolve equal-height wrapper/child banner ties to the outer container", async () => {
+  const { captureBundleSchema, focusFrameSchema, saliencyFrameSchema } = await import("@pivoi/contracts");
+  const { coreMath } = await import("./src/index.ts");
+  const box = (x: number, y: number, height: number) => ({ x, y, width: 100, height });
+  const node = (selector: string, role: string, rect: ReturnType<typeof box>, depth: number) => ({
+    selector, tag: role === "button" ? "button" : "div", label: selector, role, rect, depth,
+    interactive: role === "button", pendingHydration: false, fontSize: 20, color: "", background: "",
+  });
+  const victim = node("#primary-cta", "button", box(100, 100, 40), 2);
+  const moved = { ...victim, rect: box(100, 200, 40) };
+  const outer = node("#promo-banner", "banner", box(100, 0, 100), 2);
+  const inner = node("#promo-banner > div:nth-of-type(1)", "other", box(100, 0, 100), 3);
+  const frames = [[victim], [moved, inner, outer]].map((nodes, i) => ({
+    id: i + 1, png: "AA==", timestampMs: 100 + 300 * i, staleDom: false,
+    dom: { id: i + 1, timestampMs: 100 + 300 * i, skewMs: 0, nodes },
+  }));
+  const bundle = captureBundleSchema.parse({ url: "https://example.org", viewport, frames,
+    events: [{ kind: "LAYOUT_SHIFT", timestampMs: 390, hadRecentInput: false, score: 0.2,
+      sources: [{ selector: victim.selector, previous: victim.rect, current: moved.rect }] }],
+    ttiMs: 400, durationMs: 400, endedBy: "QUIET", degradations: [] });
+  const senses = frames.map(f => saliencyFrameSchema.parse({ frameId: f.id, map: { columns: 1, rows: 1, values: [1] },
+    motionPeak: 1, staticPeak: 1, change: 0.1, motionPoint: null, entropy: 0, anomalies: [] }));
+  const focused = [victim, outer].map((target, i) => focusFrameSchema.parse({ frameId: i + 1, timestampMs: 100 + 300 * i,
+    focus: { frameId: i + 1, selector: target.selector, label: target.label, role: target.role, rect: target.rect,
+      point: { x: target.rect.x + 50, y: target.rect.y + target.rect.height / 2 },
+      saliency: 1, motion: 1, interactive: target.interactive, pendingHydration: false },
+    candidates: [], confidence: 1, source: "local", attribution: i === 1 ? "CLS_HIJACK" : "NORMAL" }));
+  assert.deepEqual(coreMath.measure(bundle, senses, focused).findings.map(f => [f.code, f.culpritSelector, f.victimSelector]),
+    [["INJECTED_CONTENT_HIJACK", "#promo-banner", "#primary-cta"]]);
+});

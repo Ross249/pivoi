@@ -19,6 +19,7 @@ export async function verifyReportTooltips(page: Page, report: DeviceReport): Pr
     ],
     hijacks: [{ timestampMs: 5142, frameId: 2, selector, category: "CLS_HIJACK", distance: 120 }],
     anomalies: [],
+    findings: [],
     metrics: {
       ...report.metrics,
       hijackCount: 1,

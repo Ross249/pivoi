@@ -1851,3 +1851,51 @@ button.ev-code {
 .deg-card-code code {
   font: inherit;
 }
+
+.finding + .finding {
+  border-top: 1px solid var(--line-soft);
+  margin-top: 16px;
+  padding-top: 16px;
+}
+
+.finding-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.finding-severity, .finding-time, .finding-key {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.finding.is-active {
+  background: var(--bg);
+  margin: 0 -10px;
+  padding: 10px;
+  border-radius: var(--radius-chip);
+}
+
+.finding-severity {
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-elevated);
+  text-transform: capitalize;
+  font-weight: 600;
+}
+
+.finding-severity[data-severity="critical"] { color: var(--status-alert); }
+.finding-severity[data-severity="warning"] { color: var(--status-warn); }
+.finding-time {
+  padding: 4px;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.finding h3 { margin: 7px 0 4px; font-size: 15px; color: var(--fg-strong); }
+.finding p { margin: 4px 0 10px; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+.finding-selector .selector-pill { margin: 3px 0 6px; }
+.finding .finding-fix { margin: 10px 0 0; }

@@ -1,6 +1,6 @@
 import type { Browser, CDPSession, Page } from "playwright-core";
 import {
-  captureBundleSchema, captureEventSchema, captureLimitMs, errorMessage, failure, isLoopbackHost, success, timestampMs,
+  captureBundleSchema, captureEventSchema, captureLimitMs, errorMessage, failure, isLoopbackHost, pixelSize, success, timestampMs,
   type AuditError, type CaptureBundle, type CaptureEvent, type CaptureNotification, type CaptureOptions,
   type CapturePort, type CaptureProgress, type Clock, type FrameDelta, type Result,
 } from "@pivoi/contracts";
@@ -166,6 +166,16 @@ async function observe(
       }
       const delta = epochMs - wall, received = elapsed();
       if (delta < -10 || delta > received + 100) return;
+      if ("kind" in value && value.kind === "MEDIA_SIZE") {
+        if ("selector" in value && typeof value.selector === "string" && value.selector.length <= 1024 &&
+          "src" in value && typeof value.src === "string" && value.src.length <= 2048 &&
+          "width" in value && typeof value.width === "number" && Number.isSafeInteger(value.width) && value.width > 0 &&
+          "height" in value && typeof value.height === "number" && Number.isSafeInteger(value.height) && value.height > 0 &&
+          (frames.mediaSizes.size < 900 || frames.mediaSizes.has(value.selector))) {
+          frames.mediaSizes.set(value.selector, { src: value.src, size: { width: pixelSize(value.width), height: pixelSize(value.height) } });
+        }
+        return;
+      }
       const result = captureEventSchema.safeParse({ ...fields, timestampMs: Math.max(0, delta) });
       if (!result.success) { degrade("CAPTURE_FAILED", "Discarded invalid browser timing evidence."); return; }
       const parsed = result.data;

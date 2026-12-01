@@ -38,7 +38,12 @@ export function captureFcpLimitMs(options: CaptureOptions) {
 }
 
 export const nodeRoleSchema = z.enum(["heading", "button", "link", "text", "image", "banner", "section", "skeleton", "other"]);
+export const domTagSchema = z.string().max(64).regex(/^[a-z][a-z0-9._:-]*$/u);
 export const domNodeSchema = z.strictObject({
+  tag: domTagSchema.optional(),
+  outOfFlow: z.literal(true).optional(),
+  intrinsicSize: z.strictObject({ width: pixelSizeSchema, height: pixelSizeSchema }).optional(),
+  hasExplicitAspectRatio: z.boolean().optional(),
   selector: cssSelectorSchema,
   label: z.string().max(160),
   fullLabel: z.string().max(2048).optional(),

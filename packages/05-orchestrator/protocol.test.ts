@@ -68,7 +68,7 @@ function makePorts(overrides: Partial<{
           frameId: item.id, timestampMs: item.timestampMs, bits: senses[i]?.entropy ?? (0 as never),
         })),
       },
-      shifts: [], hijacks: [], anomalies: [], degradations: [],
+      shifts: [], hijacks: [], anomalies: [], findings: [], degradations: [],
     }),
   };
   return {

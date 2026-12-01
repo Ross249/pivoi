@@ -60,6 +60,7 @@ const checks: Record<string, (report: DeviceReport, directory: string) => void |
     assert.ok(report.hijacks.some(event => event.category === "PERIPHERAL_MOTION_DISTRACTION" && event.selector === "#help-bubble"),
       "Expected a grounded peripheral motion hijack.");
     assert.ok(report.frames.some(frame => frame.motionPeak >= 0.22 && frame.focus?.selector === "#help-bubble"));
+    assert.ok(report.findings.some(f => f.code === "PERIPHERAL_ANIMATION_DISTRACTION" && f.culpritSelector === "#help-bubble"));
   },
   "07-dead-gaze-unhydrated"(report) {
     assert.ok(report.metrics.focalDeadGazeMs >= 750, `Hydration window = ${report.metrics.focalDeadGazeMs}`);
@@ -68,6 +69,7 @@ const checks: Record<string, (report: DeviceReport, directory: string) => void |
     const task = report.captureEvents.find(event => event.kind === "LONG_TASK" && event.durationMs >= 850);
     assert.ok(task?.kind === "LONG_TASK");
     assert.ok(report.readyAtMs !== undefined && report.readyAtMs >= task.timestampMs + task.durationMs + 1130);
+    assert.deepEqual(report.findings.map(f => f.code), ["HYDRATION_DEAD_GAZE"]);
   },
   "09-rapid-first-paint"(report) {
     assert.ok(report.frames.length >= 2);
@@ -82,6 +84,7 @@ const checks: Record<string, (report: DeviceReport, directory: string) => void |
       "Expected a Lab color discontinuity >= 18.");
     assert.ok(report.anomalies.some(event => event.code === "SECTION_SPACING_DISCONTINUITY" && event.magnitude >= 35),
       "Expected a section spacing discontinuity >= 35px.");
+    assert.equal(report.findings.some(f => f.code === "PERIPHERAL_ANIMATION_DISTRACTION"), false);
   },
   async "12-portrait-filmstrip"(report, directory) {
     assert.equal(report.viewport.width, 412);
@@ -113,6 +116,7 @@ const checks: Record<string, (report: DeviceReport, directory: string) => void |
       .extract({ left: 5, top: 5, width: 1, height: 1 }).removeAlpha().raw().toBuffer();
     assert.deepEqual([...corner], [17, 43, 66], "The last loading milestone must still show the overlay.");
     assert.ok(report.frames.some(frame => frame.timestampMs > report.readyAtMs! && frame.dom?.nodes.some(node => node.selector === "#hud")));
+    assert.equal(report.findings.some(f => f.code === "PERIPHERAL_ANIMATION_DISTRACTION"), false);
   },
   async "14-device-cold-starts"(desktop, directory) {
     assert.deepEqual((await readdir(directory)).sort(), ["data", "report.html"]);
@@ -146,6 +150,7 @@ const checks: Record<string, (report: DeviceReport, directory: string) => void |
     assert.ok(report.readyAtMs !== undefined && report.ttiMs === report.readyAtMs + 3000);
     assert.ok(report.frames.filter(frame => frame.phase === "loading").length <= 6);
     assert.ok(report.frames.filter(frame => frame.phase === "ready").length >= 9);
+    assert.equal(report.findings.some(f => f.code === "PERIPHERAL_ANIMATION_DISTRACTION"), false);
   },
   "16-stalled-image"(report) {
     assert.equal(report.captureEnd, "QUIET");
@@ -157,6 +162,23 @@ const checks: Record<string, (report: DeviceReport, directory: string) => void |
     const fcp = report.captureEvents.find(event => event.kind === "FIRST_PAINT");
     assert.ok(fcp && fcp.timestampMs >= 8300 && report.readyAtMs !== undefined && report.readyAtMs >= fcp.timestampMs);
     assert.ok(report.frames.some(frame => frame.dom?.nodes.some(node => node.selector === "#slow-hero")));
+  },
+  "18-unsized-hero-image"(report) {
+    assert.deepEqual(report.findings.map(f => [f.code, f.culpritSelector, f.victimSelector]), [
+      ["UNSIZED_MEDIA_SHIFT", "#hero-image", "#primary-cta"],
+    ]);
+  },
+  "19-injected-top-banner"(report) {
+    assert.deepEqual(report.findings.map(f => [f.code, f.culpritSelector, f.victimSelector]), [
+      ["INJECTED_CONTENT_HIJACK", "#promo-banner", "#primary-cta"],
+    ]);
+  },
+  "20-long-task-dead-gaze"(report) {
+    assert.deepEqual(report.findings.map(f => [f.code, f.culpritSelector, f.victimSelector]), [
+      ["HYDRATION_DEAD_GAZE", null, "#primary-cta"],
+    ]);
+    assert.ok(report.captureEvents.some(e => e.kind === "LONG_TASK" && e.durationMs >= 340));
+    assert.match(report.findings[0]!.explanation, /task/u);
   },
 };
 const offlineReplay = "11-offline-audit-replay";
