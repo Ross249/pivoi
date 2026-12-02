@@ -1,39 +1,22 @@
 # Pivoi
 
-Cold-start visual attention auditing for web pages. Pivoi captures first-screen loading in Chromium, aligns visual changes and layout shifts with visible DOM elements, and saves a self-contained offline HTML report.
+Pivoi records a page loading in Chromium and shows which elements are likely to draw attention as the layout changes.
 
 ## Quick Start
 
 Requires Node.js >= 20.12.
 
-Check dependencies and install Chromium.
+Install Chromium, then audit a website or local dev server.
 
 ```sh
 npx @jimluo/pivoi check --setup
-```
-
-To use the neural SUM model, run `npx @jimluo/pivoi check --setup --with-model` once. This opt-in downloads the pinned 213 MB FP32 release, verifies both SHA-256 checksums, and installs the 231 MB graph in the user cache. On the 40 reviewed golden pairs, local SUM arbitration reaches 90% Top-1 agreement (target >= 82%), 100% hijack recall (target >= 90%), 85.7% hijack precision, 3.0% false positive rate, and 0.099 ECE. Run `pivoi check` to see the active path and ONNX runtime status. [Model release and benchmarks](https://github.com/Ross249/pivoi/releases/tag/models-sum-ui-03b6eb88-fp32)
-
-Audits run model inference offline. Model lookup uses `--model <file>`, `PIVOI_SUM_ONNX`, the source checkout’s `.cache/pivoi-models/sum-ui.onnx`, then the user cache under `${XDG_CACHE_HOME:-~/.cache}/pivoi/models` (`%LOCALAPPDATA%/pivoi/models` on Windows). Use `--saliency heuristic` to select the built-in model.
-
-Audit a website or local dev server.
-
-```sh
 npx @jimluo/pivoi example.com
-npx @jimluo/pivoi localhost:3000
 npx @jimluo/pivoi :5173
-npx @jimluo/pivoi https://localhost:3000
 ```
 
-Loopback targets (`localhost`, `*.localhost`, `127.x.x.x`, `[::1]`, `0.0.0.0`, and `:port` shorthand) bypass system proxies, accept self-signed local HTTPS certificates, and ignore persistent dev-server HMR/SSE connections during network quiet detection.
+For a global install, run `npm install -g @jimluo/pivoi` and use `pivoi` for the commands below.
 
-For a global installation, run these commands.
-
-```sh
-npm install -g @jimluo/pivoi
-pivoi check --setup
-pivoi example.com
-```
+The optional SUM model runs locally. Install it with `npx @jimluo/pivoi check --setup --with-model` (213 MB download), or select a local graph with `--model <file>`. Use `--saliency heuristic` for the built-in model. [Model release and benchmarks](https://github.com/Ross249/pivoi/releases/tag/models-sum-ui-03b6eb88-fp32)
 
 ## Jev Mode (`--jev-mode=OFF|ON`)
 
@@ -75,22 +58,12 @@ pivoi --help                              Show help
 
 ## Output
 
-By default, each run saves one offline HTML report in `~/Downloads/pivoi/` (combining desktop and mobile in the same viewer):
+Open the offline HTML report in `~/Downloads/pivoi/` to review desktop and mobile captures.
 
-```text
-~/Downloads/pivoi/2026-11-27_10-12-19_example.com-<id>.html
-```
+- **Candidates** — Hover or focus a candidate to highlight it in the frame. Click to pin it.
+- **Diagnostics** — Click a finding title to see its frame, or **Copy fix prompt** to copy instructions for your agent.
 
-Single-device runs add `_desktop` or `_mobile`. Pass `--out <path>` to choose a custom file or folder.
-
-Add `--artifacts` to save a folder with raw data alongside `report.html`:
-
-- `report.html` — interactive desktop + mobile viewer
-- `data/report.json` — metrics (`TTFA`, `pCLS`, `hijacks`, `churn`, `AHI`, `H(t)`)
-- `data/scanpath-filmstrip.png` — keyframe strip with gaze overlay
-- `data/*statechart.mmd` & `data/*state-trace.jsonl` — capture state traces
-
-HTML and JSON both use `pivoi-report/3`. Each successful device report includes the captured frames, DOM evidence and diagnostic findings. The Studio inspector links each finding to its frame and shows the affected element, the suspected cause and a suggested fix. Regenerate older reports with the current CLI.
+Add `--artifacts` to save `data/report.json` (`pivoi-report/3`), `data/scanpath-filmstrip.png` and the capture traces alongside `report.html`.
 
 ## For scripts and coding agents
 
@@ -99,11 +72,9 @@ pivoi :5173 --device desktop --format json --artifacts --no-open
 pivoi diff before/report.html after/report.html --format md
 ```
 
-JSON audits write a single `pivoi-summary/1` object to stdout. It contains per-device metrics, budget failures, degradations, up to five findings and the report location. With `--artifacts`, the summary also includes paths to the report JSON and filmstrip. Progress goes to stderr.
+JSON audits write a `pivoi-summary/1` object to stdout with per-device metrics, budget failures, degradations, the top findings and the report path. Progress goes to stderr.
 
-Configure an MCP client to launch `pivoi` with the argument `mcp` using stdio. Use `pivoi_audit` to capture a URL, `pivoi_inspect_frame` to inspect one frame, and `pivoi_diff` to compare device metrics and findings between captures. Both diff interfaces accept HTML files, JSON reports and audit folders containing `report.html`.
-
-MCP limits each tool result to 6,400 UTF-8 bytes. If an audit URL or artifact paths exceed the preview budget, a `kind: "compact"` result includes device metrics, counts and exact artifact paths. Open `reportJsonPath` for the full URL and evidence. When space permits only one path, the result retains the JSON path. A `kind: "artifact"` result contains just the exit code and JSON path. If even that path exceeds the budget, the tool returns the error `MCP_RESULT_TOO_LARGE`.
+Run `pivoi mcp` as a stdio server to use `pivoi_audit`, `pivoi_inspect_frame` and `pivoi_diff`. MCP responses are capped at 6,400 bytes. Open the audit’s `reportJsonPath` for the full evidence.
 
 Exit codes: `0` pass, `1` error, `2` budget exceeded.
 

@@ -1,4 +1,4 @@
-import type { DeviceReport } from "@pivoi/contracts";
+import type { CandidateFocus, DeviceReport, DiagnosticFinding } from "@pivoi/contracts";
 import { escapeHtml } from "./escape.ts";
 
 const symbols = {
@@ -101,6 +101,27 @@ function eventsCard(report: DeviceReport): string {
     <div class="events-list">${rows.join("") || '<div class="ev-item" style="cursor:default"><span class="rail-icon"></span><span class="ev-target">No attention events</span></div>'}</div></section>`;
 }
 
+const findingHeadings: Record<DiagnosticFinding["code"], string> = {
+  UNSIZED_MEDIA_SHIFT: "Media shifted the layout",
+  INJECTED_CONTENT_HIJACK: "New content moved the focus",
+  FONT_REFLOW_SHIFT: "Font swap moved text",
+  SKELETON_MISMATCH: "Content shifted after its placeholder",
+  PERIPHERAL_ANIMATION_DISTRACTION: "Motion near the page edge",
+  HYDRATION_DEAD_GAZE: "Focused control wasn’t ready",
+};
+
+function fixPrompt(report: DeviceReport, finding: DiagnosticFinding): string {
+  return [
+    `Fix “${findingHeadings[finding.code]}” on ${report.url}.`,
+    `Pivoi recorded this on ${report.device} (${report.viewport.width} × ${report.viewport.height}) at ${ms(finding.timestampMs)} (frame ${finding.frameId}).`,
+    finding.explanation,
+    finding.culpritSelector && `Suspected source: ${finding.culpritSelector}`,
+    finding.victimSelector && `Affected element: ${finding.victimSelector}`,
+    finding.remediation,
+    `Rerun Pivoi at the same viewport. Check that ${finding.code} no longer appears here and compare ${finding.impactMetric} before and after.`,
+  ].filter(Boolean).join("\n");
+}
+
 function diagnosticsCard(report: DeviceReport): string {
   if (!report.findings.length) return "";
   const selectorRow = (label: string, value: string | null) => value === null ? "" : `
@@ -109,11 +130,19 @@ function diagnosticsCard(report: DeviceReport): string {
       <button type="button" class="copy-btn" aria-label="Copy ${label.toLowerCase()} selector" data-hover-tip="Copy selector">${icon("copy", "ic--sm")}</button>
       <span class="sr-only" role="status"></span></div></div>`;
   const cards = report.findings.map(finding => `<article class="finding">
-    <div class="finding-meta"><span class="finding-severity" data-severity="${finding.severity}">${finding.severity}</span>
-    <button type="button" class="finding-time" data-frame="${finding.frameId}" aria-label="Show evidence at ${ms(finding.timestampMs)}">${ms(finding.timestampMs)}</button></div>
-    <h3>${escapeHtml(finding.title)}</h3><p>${escapeHtml(finding.explanation)}</p>
-    ${selectorRow("Culprit", finding.culpritSelector)}${selectorRow("Victim", finding.victimSelector)}
-    <p class="finding-fix"><strong>Fix</strong> ${escapeHtml(finding.remediation)}</p></article>`);
+    <div class="finding-heading">
+      <h3><button type="button" class="finding-jump" data-frame="${finding.frameId}" data-hover-tip="Show frame at ${ms(finding.timestampMs)}">${escapeHtml(findingHeadings[finding.code])}</button></h3>
+      <span class="finding-severity" data-severity="${finding.severity}">${finding.severity}</span>
+    </div>
+    <div class="finding-actions">
+      <button type="button" class="copy-btn finding-copy" aria-label="Copy fix prompt">${icon("copy", "rail-icon")}<span>Copy fix prompt</span></button>
+      <details class="finding-evidence"><summary aria-label="Diagnostic evidence" data-hover-tip="Diagnostic evidence">${icon("chevron", "ic--sm drawer-chevron")}</summary>
+        <p>${escapeHtml(finding.explanation)}</p>
+        ${selectorRow("Culprit", finding.culpritSelector)}${selectorRow("Victim", finding.victimSelector)}
+      </details>
+    </div>
+    <pre class="finding-prompt" aria-label="Fix prompt" hidden>${escapeHtml(fixPrompt(report, finding))}</pre>
+    <span class="sr-only" role="status"></span></article>`);
   return `<section class="insp-card" aria-label="Diagnostics">
     <div class="card-top"><h2 class="card-heading"><span class="rail-icon">${icon("layout")}</span>Diagnostics</h2><span class="count-pill">${cards.length}</span></div>
     ${cards.join("")}</section>`;
@@ -169,7 +198,7 @@ export function studioPanels(report: DeviceReport): { kpis: string; inspector: s
   return { kpis: metricStrip(report), inspector: `<aside id="studio-inspector" class="inspector-col" aria-label="Frame inspector and diagnostics">${focus}${eventsCard(report)}${diagnosticsCard(report)}${captureCard(report)}</aside>` };
 }
 
-export function mountPanels(report: DeviceReport): FrameChange {
+export function mountPanels(report: DeviceReport, highlight: (candidate: CandidateFocus | null) => void): FrameChange {
   const get = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
   const inspector = get("studio-inspector");
   const label = get("focus");
@@ -227,15 +256,17 @@ export function mountPanels(report: DeviceReport): FrameChange {
 
   let index = -1;
   function bindCopy(button: HTMLButtonElement, field: HTMLElement, feedback: HTMLElement) {
-    const label = button.getAttribute("aria-label") ?? "Copy CSS selector";
+    const symbol = button.querySelector("use");
+    const caption = button.querySelector("span");
+    const isPrompt = field.classList.contains("finding-prompt");
     let attempt = 0;
     let timer: number | undefined;
     function reset() {
       attempt++;
       window.clearTimeout(timer);
-      button.replaceChildren(glyph("copy", "ic--sm"));
-      button.dataset.hoverTip = "Copy selector";
-      button.setAttribute("aria-label", label);
+      symbol?.setAttribute("href", "#studio-icon-copy");
+      if (caption) caption.textContent = "Copy fix prompt";
+      else button.dataset.hoverTip = "Copy selector";
       feedback.textContent = "";
     }
     const onCopy = async () => {
@@ -251,6 +282,7 @@ export function mountPanels(report: DeviceReport): FrameChange {
       } catch { copied = false; }
       if (attempt !== current || !button.isConnected || button.onclick !== onCopy) return;
       if (!copied) {
+        if (isPrompt) field.hidden = false;
         const selection = window.getSelection();
         if (selection) {
           const range = document.createRange();
@@ -261,24 +293,28 @@ export function mountPanels(report: DeviceReport): FrameChange {
           catch { copied = false; }
         }
       }
-      const message = copied ? "Selector copied" : "Select and copy the CSS selector";
-      button.dataset.hoverTip = message;
-      button.setAttribute("aria-label", message);
+      if (isPrompt) field.hidden = copied;
+      const message = isPrompt
+        ? (copied ? "Fix prompt copied" : "Select and copy the fix prompt")
+        : (copied ? "Selector copied" : "Select and copy the CSS selector");
+      if (caption) caption.textContent = copied ? "Copied" : "Copy manually";
+      else button.dataset.hoverTip = message;
       feedback.textContent = message;
-      button.replaceChildren(glyph(copied ? "check" : "copy", "ic--sm"));
+      symbol?.setAttribute("href", copied ? "#studio-icon-check" : "#studio-icon-copy");
       window.clearTimeout(timer);
       timer = window.setTimeout(() => {
         if (button.onclick === onCopy && attempt === current) reset();
       }, 1100);
     };
     button.onclick = onCopy;
+    reset();
     return reset;
   }
   const resetCopyFeedback = bindCopy(copy, selector, status);
-  for (const row of inspector.querySelectorAll(".finding-selector")) {
-    const button = row.querySelector<HTMLButtonElement>("button");
-    const field = row.querySelector<HTMLElement>("code");
-    const feedback = row.querySelector<HTMLElement>('[role="status"]');
+  for (const row of inspector.querySelectorAll(".finding, .finding-selector .selector-pill")) {
+    const button = row.querySelector<HTMLButtonElement>(".copy-btn");
+    const field = row.querySelector<HTMLElement>(":scope > code, :scope > pre");
+    const feedback = row.querySelector<HTMLElement>(':scope > [role="status"]');
     if (button && field && feedback) bindCopy(button, field, feedback);
   }
   for (const button of events) {
@@ -287,12 +323,51 @@ export function mountPanels(report: DeviceReport): FrameChange {
 
   function renderCandidates() {
     const frame = report.frames[index];
-    if (!frame || !drawer.open) return;
-    const rows = frame.candidates.map(candidate => {
-      const row = document.createElement("div");
+    if (!frame) return;
+    const { candidates: choices } = frame;
+    let hovered: number | undefined;
+    let focused: number | undefined;
+    let pinned: number | undefined;
+    function updateHighlight() {
+      const active = hovered ?? focused ?? pinned;
+      for (const [rank, row] of rows.entries()) {
+        row.classList.toggle("is-highlighted", rank === active);
+        row.setAttribute("aria-pressed", String(rank === pinned));
+      }
+      highlight(active === undefined ? null : choices[active] ?? null);
+    }
+    const rows = choices.map((candidate, rank) => {
+      const row = document.createElement("button");
+      row.type = "button";
       row.className = "cand-row";
+      row.setAttribute("aria-pressed", "false");
+      row.onpointerenter = row.onpointermove = event => {
+        if (event.pointerType === "touch" || hovered === rank) return;
+        hovered = rank;
+        updateHighlight();
+      };
+      row.onpointerleave = () => {
+        hovered = undefined;
+        updateHighlight();
+      };
+      row.onfocus = () => {
+        if (row.matches(":focus-visible")) {
+          focused = rank;
+          hovered = undefined;
+        }
+        updateHighlight();
+      };
+      row.onblur = () => {
+        focused = undefined;
+        updateHighlight();
+      };
+      row.onclick = () => {
+        pinned = pinned === rank ? undefined : rank;
+        focused = hovered = undefined;
+        updateHighlight();
+      };
       const role = span("rail-icon");
-      role.dataset.hoverTip = candidate.role.charAt(0).toUpperCase() + candidate.role.slice(1) + " element";
+      role.dataset.hoverTip = candidate.selector ? candidate.role.charAt(0).toUpperCase() + candidate.role.slice(1) + " element" : "Visual region";
       role.append(glyph(candidate.role));
       const text = span("cand-label", candidate.label);
       text.title = candidate.fullLabel ?? candidate.label;
@@ -314,8 +389,9 @@ export function mountPanels(report: DeviceReport): FrameChange {
       empty.append(span("rail-icon"), span("ev-target", "No candidates"));
       candidates.replaceChildren(empty);
     }
+    highlight(null);
   }
-  drawer.ontoggle = renderCandidates;
+  drawer.ontoggle = () => { if (!drawer.open) renderCandidates(); };
   const sources: Record<DeviceReport["frames"][number]["source"], [Icon, string, string]> = {
     local: ["cpu", "Local arbitration", "The local arbiter estimated focus from saliency and changes between frames."],
     live: ["liveWave", "Live Jev arbitration", "The Jev service evaluated the candidates during this capture."],

@@ -73,7 +73,7 @@ function mountStudio(
     }
     checkSiteIcon();
     shell.inert = false;
-    stop = player(report, panels(report), heat, sketch);
+    stop = player(report, panels, heat, sketch);
     current = device;
   }
 

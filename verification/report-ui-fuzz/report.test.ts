@@ -8,6 +8,7 @@ import { chromium } from "playwright-core";
 import fc from "fast-check";
 import { auditReportSchema } from "@pivoi/contracts";
 import { runCli } from "../fixtures-server/verify.ts";
+import { verifyReportCandidates } from "../fixtures-server/report-candidates.ts";
 import { verifyReportControls } from "../fixtures-server/report-controls.ts";
 import { verifyReportSelectors } from "../fixtures-server/report-selectors.ts";
 import { verifyReportTooltips } from "../fixtures-server/report-tooltips.ts";
@@ -132,6 +133,7 @@ test("50 interactions preserve a self-contained, responsive, error-free report",
         await page.screenshot({ path: join(root, `report-${width}.png`), fullPage: true });
       }
     }
+    await verifyReportCandidates(page, report);
     await verifyReportSelectors(page, report);
     await verifyReportControls(page);
     await verifyReportTooltips(page, report);

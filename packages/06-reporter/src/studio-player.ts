@@ -1,13 +1,12 @@
 import type { DeviceReport, Point } from "@pivoi/contracts";
 import type { buildGazeSketch } from "./gaze-sketch.ts";
 import type { heatPixels } from "./heat.ts";
-
-type UpdateFrame = (frameIndex: number) => void;
+import type { mountPanels } from "./studio-panels.ts";
 
 /** Mount the offline capture player and release its timers and listeners when the report changes. */
 export function mountPlayer(
   report: DeviceReport,
-  onFrame: UpdateFrame,
+  panels: typeof mountPanels,
   colorHeat: typeof heatPixels,
   sketchGaze: typeof buildGazeSketch,
 ): () => void {
@@ -56,6 +55,17 @@ export function mountPlayer(
     for (const [key, value] of Object.entries(attributes)) element.setAttribute(key, String(value));
     return element;
   }
+
+  const layersGroup = svg("g", {});
+  const inspectionGroup = svg("g", {});
+  overlay.replaceChildren(layersGroup, inspectionGroup);
+  const onFrame = panels(report, candidate => {
+    inspectionGroup.replaceChildren();
+    if (!candidate) return;
+    const { x, y, width, height } = candidate.rect;
+    inspectionGroup.append(svg("rect", { id: "candidate-highlight", x, y, width, height,
+      "stroke-dasharray": candidate.selector ? "none" : "5 3" }));
+  });
 
   const hijacked = new Set(report.hijacks.map(event => event.frameId));
   const anomalous = new Set(report.anomalies.map(event => event.frameId));
@@ -117,7 +127,7 @@ export function mountPlayer(
       }
     }
     if (gazeButton.getAttribute("aria-pressed") === "true") drawTrail(layers);
-    overlay.replaceChildren(layers);
+    layersGroup.replaceChildren(layers);
   }
 
   const xFor = (time: number) => Math.min(1, Math.max(0, time / duration)) * 1000;
