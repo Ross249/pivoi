@@ -846,7 +846,8 @@ a {
   color: var(--muted);
 }
 
-.copy-btn {
+.copy-btn,
+.finding-evidence summary {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -861,7 +862,8 @@ a {
   flex: none;
 }
 
-.copy-btn:hover:not(:disabled) {
+.copy-btn:hover:not(:disabled),
+.finding-evidence summary:hover {
   background: var(--fg);
   color: var(--bg);
 }
@@ -918,16 +920,17 @@ a {
 }
 
 .drawer,
-.details-accordion {
+.details-accordion,
+.finding-evidence {
   --drawer-motion: 200ms cubic-bezier(0.25, 0.7, 0.3, 1);
 }
 
-.inspector-col details::details-content {
+:is(.drawer, .details-accordion)::details-content {
   display: grid;
   grid-template-rows: 0fr;
 }
 
-.inspector-col details[open]::details-content {
+:is(.drawer, .details-accordion)[open]::details-content {
   grid-template-rows: 1fr;
 }
 
@@ -937,7 +940,7 @@ a {
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .inspector-col details::details-content {
+  :is(.drawer, .details-accordion)::details-content {
     transition: grid-template-rows var(--drawer-motion), content-visibility var(--drawer-motion) allow-discrete;
   }
 }
@@ -962,7 +965,8 @@ a {
   padding: 2px 0;
 }
 
-.drawer summary::-webkit-details-marker {
+.drawer summary::-webkit-details-marker,
+.finding-evidence summary::-webkit-details-marker {
   display: none;
 }
 
@@ -1022,6 +1026,29 @@ details[open] > summary .drawer-chevron {
   font-size: 14px;
 }
 
+button.cand-row {
+  appearance: none;
+  border: 0;
+  text-align: start;
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.cand-row.is-highlighted {
+  background: var(--bg);
+  box-shadow: inset 0 0 0 1px var(--focus);
+}
+
+#candidate-highlight {
+  fill: var(--focus);
+  fill-opacity: .16;
+  stroke: var(--focus);
+  stroke-width: 2px;
+  vector-effect: non-scaling-stroke;
+  filter: drop-shadow(0 0 1px var(--bg));
+}
+
 .cand-row .rail-icon {
   color: var(--muted);
 }
@@ -1066,10 +1093,14 @@ details[open] > summary .drawer-chevron {
   margin-bottom: 10px;
 }
 
+.card-heading,
+.finding-copy {
+  gap: 10px;
+}
+
 .card-heading {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
   font-size: 15px;
   font-weight: 600;
   color: var(--fg-strong);
@@ -1858,13 +1889,14 @@ button.ev-code {
   padding-top: 16px;
 }
 
-.finding-meta {
+.finding-heading {
   display: flex;
-  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 8px;
   align-items: center;
 }
 
-.finding-severity, .finding-time, .finding-key {
+.finding-severity, .finding-key {
   font-size: 12px;
   color: var(--muted);
 }
@@ -1877,6 +1909,7 @@ button.ev-code {
 }
 
 .finding-severity {
+  flex: none;
   padding: 2px 8px;
   border-radius: var(--radius-pill);
   background: var(--surface-elevated);
@@ -1886,16 +1919,56 @@ button.ev-code {
 
 .finding-severity[data-severity="critical"] { color: var(--status-alert); }
 .finding-severity[data-severity="warning"] { color: var(--status-warn); }
-.finding-time {
-  padding: 4px;
+.finding h3 {
+  margin: 0;
+  max-width: 100%;
+  font-size: 15px;
+  color: var(--fg-strong);
+}
+.finding-jump {
+  max-width: 100%;
+  padding: 0;
   background: transparent;
   border: 0;
   cursor: pointer;
-  text-decoration: underline;
+  font: inherit;
+  text-align: start;
+  overflow-wrap: anywhere;
   text-underline-offset: 3px;
 }
-
-.finding h3 { margin: 7px 0 4px; font-size: 15px; color: var(--fg-strong); }
+.finding-jump:hover { text-decoration: underline; }
 .finding p { margin: 4px 0 10px; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
 .finding-selector .selector-pill { margin: 3px 0 6px; }
-.finding .finding-fix { margin: 10px 0 0; }
+
+.finding-actions {
+  position: relative;
+  margin-top: 8px;
+}
+.finding-copy {
+  width: auto;
+  margin: 0;
+  margin-inline-start: calc(-1 * var(--bleed-x));
+  padding-inline: var(--bleed-x);
+  background: var(--surface-elevated);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.finding-evidence summary {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-end: 0;
+  list-style: none;
+}
+
+.finding-prompt {
+  max-height: 12rem;
+  overflow: auto;
+  margin: 8px 0 0;
+  padding: 8px;
+  border-radius: var(--radius-chip);
+  background: var(--surface-elevated);
+  font: 12px/1.5 var(--font-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
